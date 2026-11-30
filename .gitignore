@@ -69,6 +69,7 @@ firebase-service-account.json
 *.jks
 *.keystore
 *.p12.org
+*.p12.old*
 /docs/keystore-prod-base64.txt
 /docs/prod-logs/
 /app/test-logs/
