@@ -405,6 +405,11 @@ class TowerPresenceControllerTest {
                                                                 "공개 글 수 (숨김 제외, 시드 포함) — \"쪽지"
                                                                         + " 128개\"")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].locked")
+                                                        .description(
+                                                                "LUT-882 구독자 전용 NPC 를 구독자가 아닌 사람이"
+                                                                    + " 보는 중 — true 면 lines 는 실제"
+                                                                    + " 대사가 아니라 대체 대사다"),
                                                 fieldWithPath("value.npc_shown")
                                                         .description(
                                                                 "이 요청자가 NPC 노출 그룹인가 (A/B,"

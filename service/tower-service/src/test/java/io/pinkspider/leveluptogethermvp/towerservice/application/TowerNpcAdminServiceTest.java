@@ -31,6 +31,7 @@ import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcView;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerFloor;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpc;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcForm;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcLine;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcCardLinkType;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcFormBodyType;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcFormDisplayMode;
@@ -165,6 +166,8 @@ class TowerNpcAdminServiceTest {
                             null,
                             null,
                             null,
+                            null,
+                            null,
                             null);
             assertThatThrownBy(() -> service.create(10L, request))
                     .isInstanceOf(TowerNpcException.class);
@@ -262,7 +265,9 @@ class TowerNpcAdminServiceTest {
                 interval,
                 b.card(),
                 b.form(),
-                b.motion());
+                b.motion(),
+                null,
+                null);
     }
 
     private static TowerNpcAdminRequest withCard(TowerNpcAdminRequest b, TowerNpcCardDto card) {
@@ -285,7 +290,9 @@ class TowerNpcAdminServiceTest {
                 b.bubbleIntervalSeconds(),
                 card,
                 b.form(),
-                b.motion());
+                b.motion(),
+                null,
+                null);
     }
 
     /** LUT-760 */
@@ -309,7 +316,9 @@ class TowerNpcAdminServiceTest {
                 b.bubbleIntervalSeconds(),
                 b.card(),
                 form,
-                b.motion());
+                b.motion(),
+                null,
+                null);
     }
 
     /** LUT-864 */
@@ -334,7 +343,97 @@ class TowerNpcAdminServiceTest {
                 b.bubbleIntervalSeconds(),
                 b.card(),
                 b.form(),
-                motion);
+                motion,
+                null,
+                null);
+    }
+
+    /** LUT-882 */
+    private static TowerNpcAdminRequest withSubscriber(
+            TowerNpcAdminRequest b, Boolean subscriberOnly, List<TowerNpcLineDto> lockedLines) {
+        return new TowerNpcAdminRequest(
+                b.name(),
+                b.nameEn(),
+                b.nameJa(),
+                b.nameAr(),
+                b.profileImageUrl(),
+                b.statusText(),
+                b.statusTextEn(),
+                b.statusTextJa(),
+                b.statusTextAr(),
+                b.seatX(),
+                b.seatY(),
+                b.lines(),
+                b.isPublic(),
+                b.sortOrder(),
+                b.autoBubble(),
+                b.bubbleIntervalSeconds(),
+                b.card(),
+                b.form(),
+                b.motion(),
+                subscriberOnly,
+                lockedLines);
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-882 구독자 전용: 등록 때 비우면 꺼짐·대체 대사 없음, 넘기면 그 값 · 수정 때 비우면 그대로(구 어드민 호환) · 빈 목록이면"
+                    + " 대체 대사를 비운다 · 대체 대사도 160자 규칙(150404)")
+    void subscriberOnly() throws IOException {
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
+        when(npcRepository.save(any(TowerNpc.class))).thenAnswer(inv -> inv.getArgument(0));
+        TowerNpcAdminRequest base = npcRequest(IMG, 1, 1, "안녕");
+        TowerNpcLineDto whisper = new TowerNpcLineDto("✧ ♪ ✧", "✧ ♪ ✧", "✧ ♪ ✧", "✧ ♪ ✧");
+
+        // 등록 — 기본은 꺼짐
+        TowerNpcAdminResponse plain = service.create(10L, base);
+        assertThat(plain.subscriberOnly()).isFalse();
+        assertThat(plain.lockedLines()).isEmpty();
+
+        // 등록 — 넘긴 값
+        TowerNpcAdminResponse spirit =
+                service.create(10L, withSubscriber(base, true, List.of(whisper)));
+        assertThat(spirit.subscriberOnly()).isTrue();
+        assertThat(spirit.lockedLines()).containsExactly(whisper);
+
+        // 대체 대사 없이 켜도 저장은 막지 않는다(입장 스냅샷이 기본 문장을 쓴다)
+        assertThat(service.create(10L, withSubscriber(base, true, null)).lockedLines()).isEmpty();
+
+        // 수정 — 요청에 없으면 그대로
+        TowerNpc existing = npc(5L, 10L, true);
+        existing.updateSubscriberOnly(true, List.of(new TowerNpcLine("쉿", "Shh", "しっ", "صه")));
+        when(npcRepository.findByIdAndFloorId(5L, 10L)).thenReturn(Optional.of(existing));
+        service.update(10L, 5L, base);
+        assertThat(existing.isSubscriberOnly()).isTrue();
+        assertThat(existing.getLockedLines()).hasSize(1);
+        assertThat(existing.getLockedLines().get(0).getText()).isEqualTo("쉿");
+
+        // 수정 — 한쪽만 넘기면 그 값만 바뀐다
+        service.update(10L, 5L, withSubscriber(base, false, null));
+        assertThat(existing.isSubscriberOnly()).isFalse();
+        assertThat(existing.getLockedLines()).hasSize(1);
+        service.update(10L, 5L, withSubscriber(base, null, List.of(whisper, whisper)));
+        assertThat(existing.isSubscriberOnly()).isFalse();
+        assertThat(existing.getLockedLines()).hasSize(2);
+
+        // 수정 — 빈 목록이면 비운다
+        TowerNpcAdminResponse cleared =
+                service.update(10L, 5L, withSubscriber(base, true, List.of()));
+        assertThat(cleared.subscriberOnly()).isTrue();
+        assertThat(cleared.lockedLines()).isEmpty();
+        assertThat(existing.lockedLinesOrDefault()).hasSize(1);
+        assertThat(existing.lockedLinesOrDefault().get(0).getText())
+                .isEqualTo(TowerNpc.DEFAULT_LOCKED_LINE);
+
+        // 대체 대사 길이 — 대사와 같은 규칙
+        String tooLong = "가".repeat(161);
+        assertCode(
+                withSubscriber(base, true, List.of(new TowerNpcLineDto(tooLong, "a", "a", "a"))),
+                TowerNpcException.LINE_TOO_LONG);
+        assertCode(
+                withSubscriber(base, true, List.of(new TowerNpcLineDto("a", "a", "a", tooLong))),
+                TowerNpcException.LINE_TOO_LONG);
     }
 
     private static final String SHEET = "https://cdn.test/tower/npc-motion/cat.webp";

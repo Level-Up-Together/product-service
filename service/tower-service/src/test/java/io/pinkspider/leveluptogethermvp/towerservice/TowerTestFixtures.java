@@ -151,6 +151,8 @@ public final class TowerTestFixtures {
                 null,
                 null,
                 null,
+                null,
+                null,
                 null);
     }
 

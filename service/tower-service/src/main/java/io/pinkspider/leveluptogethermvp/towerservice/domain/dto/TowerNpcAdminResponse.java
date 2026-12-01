@@ -34,7 +34,11 @@ public record TowerNpcAdminResponse(
         /** LUT-760: 입력 받기 설정 (없으면 null = 안 받음) */
         TowerNpcFormDto form,
         /** LUT-864: 움직이는 그림 (없으면 null = 원형 썸네일) */
-        TowerNpcMotionDto motion) {
+        TowerNpcMotionDto motion,
+        /** LUT-882: 구독자 전용 */
+        Boolean subscriberOnly,
+        /** LUT-882: 구독자가 아닌 사람에게 보여 줄 대체 대사 (비었으면 서버 기본 문장이 쓰인다) */
+        List<TowerNpcLineDto> lockedLines) {
 
     public static TowerNpcAdminResponse from(TowerNpc n) {
         return from(n, null);
@@ -64,6 +68,8 @@ public record TowerNpcAdminResponse(
                 n.getBubbleIntervalSeconds(),
                 TowerNpcCardDto.from(n.getCard()),
                 TowerNpcFormDto.from(form),
-                TowerNpcMotionDto.from(n.getMotion()));
+                TowerNpcMotionDto.from(n.getMotion()),
+                n.isSubscriberOnly(),
+                n.getLockedLines().stream().map(TowerNpcLineDto::from).toList());
     }
 }
