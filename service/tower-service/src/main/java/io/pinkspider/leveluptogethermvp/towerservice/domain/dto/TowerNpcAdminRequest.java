@@ -46,7 +46,11 @@ public record TowerNpcAdminRequest(
         /** LUT-760: 입력 받기 설정 — 등록 때 비우면 없음(안 받음), 수정 때 비우면 그대로, 있으면 통째로 바꾼다 */
         @Valid TowerNpcFormDto form,
         /** LUT-864: 움직이는 그림 — 등록 때 비우면 없음, 수정 때 비우면 그대로, sheet_url 이 비었으면 지운다, 있으면 통째로 바꾼다 */
-        @Valid TowerNpcMotionDto motion) {
+        @Valid TowerNpcMotionDto motion,
+        /** LUT-882: 구독자 전용 — 등록 때 비우면 꺼짐, 수정 때 비우면 그대로 */
+        Boolean subscriberOnly,
+        /** LUT-882: 구독자가 아닌 사람에게 보여 줄 대체 대사 — 등록 때 비우면 없음, 수정 때 비우면 그대로, 빈 목록이면 비운다(서버 기본 문장) */
+        @Size(max = 50) List<@Valid @NotNull TowerNpcLineDto> lockedLines) {
 
     public TowerNpc toEntity(Long floorId) {
         return TowerNpc.builder()
@@ -71,10 +75,20 @@ public record TowerNpcAdminRequest(
                                 : TowerNpc.DEFAULT_BUBBLE_INTERVAL_SECONDS)
                 .card(card != null ? card.toEntityOrNull() : null)
                 .motion(motion != null ? motion.toEntityOrNull() : null)
+                .subscriberOnly(Boolean.TRUE.equals(subscriberOnly))
+                .lockedLines(new java.util.ArrayList<>(lockedLineEntities()))
                 .lines(
                         new java.util.ArrayList<>(
                                 lines.stream().map(TowerNpcLineDto::toEntity).toList()))
                 .build();
+    }
+
+    /** LUT-882: 대체 대사 엔티티 목록 — 요청에 없으면(null) 빈 목록 */
+    public List<io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcLine>
+            lockedLineEntities() {
+        return lockedLines == null
+                ? List.of()
+                : lockedLines.stream().map(TowerNpcLineDto::toEntity).toList();
     }
 
     private static String blankToNull(String value) {

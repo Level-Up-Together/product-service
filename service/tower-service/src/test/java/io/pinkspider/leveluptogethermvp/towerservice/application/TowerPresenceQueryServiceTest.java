@@ -142,6 +142,88 @@ class TowerPresenceQueryServiceTest {
     }
 
     @Test
+    @DisplayName(
+            "LUT-882 구독자 전용 NPC: 구독자가 아니면(비로그인 방문객 포함) 대체 대사 + locked, 구독자는 실제 대사 · 이름·상태는 가리지"
+                    + " 않는다 · 다른 NPC 는 그대로")
+    void subscriberOnlyNpc() {
+        when(occupantRepository.findByUserId("u1"))
+                .thenReturn(
+                        Optional.of(occupant(7L, 9L, 2, "u1", TowerOccupantKind.DIRECT, false)));
+        when(occupantRepository.findByUserId("sub"))
+                .thenReturn(
+                        Optional.of(occupant(6L, 9L, 2, "sub", TowerOccupantKind.DIRECT, false)));
+        when(occupantRepository.findByVisitorKey("k1"))
+                .thenReturn(
+                        Optional.of(occupant(8L, 9L, 2, "k1", TowerOccupantKind.VISITOR, false)));
+        when(floorRepository.findByFloorNumber(2))
+                .thenReturn(Optional.of(TowerTestFixtures.floor(20L, 2, null, true, true)));
+        TowerNpc spirit = TowerTestFixtures.npc(1L, 20L, true);
+        spirit.updateSubscriberOnly(
+                true,
+                List.of(
+                        new io.pinkspider.leveluptogethermvp.towerservice.domain.entity
+                                .TowerNpcLine("쉿", "Shh", "しっ", "صه")));
+        TowerNpc fairy = TowerTestFixtures.npc(2L, 20L, true);
+        when(npcRepository.findAllByFloorIdAndIsPublicTrueOrderBySortOrderAscIdAsc(20L))
+                .thenReturn(List.of(spirit, fairy));
+        when(npcEntryService.isSubscriber("u1")).thenReturn(false);
+        when(npcEntryService.isSubscriber("sub")).thenReturn(true);
+        when(npcEntryService.isSubscriber(null)).thenReturn(false);
+
+        // 로그인한 비구독자 — 실제 대사는 응답에 없다
+        List<TowerNpcView> forUser = service.snapshot(9L, "u1", null).npcs();
+        assertThat(forUser.get(0).locked()).isTrue();
+        assertThat(forUser.get(0).lines()).hasSize(1);
+        assertThat(forUser.get(0).lines().get(0).text()).isEqualTo("쉿");
+        assertThat(forUser.get(0).lines().get(0).textEn()).isEqualTo("Shh");
+        assertThat(forUser.get(0).name()).isEqualTo("탑지기");
+        assertThat(forUser.get(0).statusText()).isEqualTo("조는 중");
+        assertThat(forUser.get(1).locked()).isFalse();
+        assertThat(forUser.get(1).lines()).hasSize(2);
+
+        // 방문객(비로그인)
+        List<TowerNpcView> forVisitor = service.snapshot(9L, null, "k1").npcs();
+        assertThat(forVisitor.get(0).locked()).isTrue();
+        assertThat(forVisitor.get(0).lines().get(0).text()).isEqualTo("쉿");
+        assertThat(forVisitor.get(1).locked()).isFalse();
+
+        // 구독자 — 일반 NPC 와 같다
+        List<TowerNpcView> forSubscriber = service.snapshot(9L, "sub", null).npcs();
+        assertThat(forSubscriber.get(0).locked()).isFalse();
+        assertThat(forSubscriber.get(0).lines()).hasSize(2);
+        assertThat(forSubscriber.get(0).lines().get(0).text()).isEqualTo("어서 와");
+    }
+
+    @Test
+    @DisplayName("LUT-882: 대체 대사를 비워 두면 기본 문장 한 줄 · 구독자 전용 NPC 가 없는 층은 구독 판정을 부르지 않는다")
+    void lockedDefaultLineAndNoSubscriptionLookup() {
+        when(occupantRepository.findByUserId("u1"))
+                .thenReturn(
+                        Optional.of(occupant(7L, 9L, 2, "u1", TowerOccupantKind.DIRECT, false)));
+        when(floorRepository.findByFloorNumber(2))
+                .thenReturn(Optional.of(TowerTestFixtures.floor(20L, 2, null, true, true)));
+        when(npcRepository.findAllByFloorIdAndIsPublicTrueOrderBySortOrderAscIdAsc(20L))
+                .thenReturn(List.of(TowerTestFixtures.npc(2L, 20L, true)));
+
+        List<TowerNpcView> plain = service.snapshot(9L, "u1", null).npcs();
+        assertThat(plain.get(0).locked()).isFalse();
+        verify(npcEntryService, org.mockito.Mockito.never())
+                .isSubscriber(org.mockito.ArgumentMatchers.any());
+
+        TowerNpc spirit = TowerTestFixtures.npc(1L, 20L, true);
+        spirit.updateSubscriberOnly(true, null);
+        when(npcRepository.findAllByFloorIdAndIsPublicTrueOrderBySortOrderAscIdAsc(20L))
+                .thenReturn(List.of(spirit));
+        when(npcEntryService.isSubscriber("u1")).thenReturn(false);
+
+        TowerNpcView locked = service.snapshot(9L, "u1", null).npcs().get(0);
+        assertThat(locked.locked()).isTrue();
+        assertThat(locked.lines()).hasSize(1);
+        assertThat(locked.lines().get(0).text()).isEqualTo(TowerNpc.DEFAULT_LOCKED_LINE);
+        assertThat(locked.lines().get(0).textAr()).isEqualTo(TowerNpc.DEFAULT_LOCKED_LINE);
+    }
+
+    @Test
     @DisplayName("LUT-693 A/B: 같은 유저는 늘 같은 그룹, 비율만큼 나뉜다 · 대상이 없으면 숨김")
     void npcGroup() {
         when(settingService.getNpcExposurePercent()).thenReturn(50);

@@ -61,6 +61,7 @@ class TowerNpcEntryServiceTest {
     @Mock private TowerVisitorSessionStore sessionStore;
     @Mock private TowerVisitorGate visitorGate;
     @Mock private UserQueryFacade userQueryFacade;
+    @Mock private io.pinkspider.global.facade.GamificationQueryFacade gamificationQueryFacade;
 
     @InjectMocks private TowerNpcEntryService service;
 
@@ -109,6 +110,47 @@ class TowerNpcEntryServiceTest {
 
     private void savesEntry() {
         when(entryRepository.save(any(TowerNpcEntry.class))).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-882 구독자 전용 NPC: 구독자가 아닌 유저·방문객의 제출은 403 150418(저장 안 함), 구독자는 그대로 저장 · 구독 판정이"
+                    + " 실패하면 구독자가 아닌 것으로 본다")
+    void submitSubscriberOnly() {
+        npc.updateSubscriberOnly(true, null);
+        givenNpcWithForm(TowerTestFixtures.npcForm(3L));
+        when(gamificationQueryFacade.isSubscriptionEntitled("free")).thenReturn(false);
+        when(gamificationQueryFacade.isSubscriptionEntitled("sub")).thenReturn(true);
+        when(gamificationQueryFacade.isSubscriptionEntitled("broken"))
+                .thenThrow(new IllegalStateException("gamification down"));
+
+        for (String userId : new String[] {"free", "broken", null}) {
+            assertThatThrownBy(
+                            () ->
+                                    service.submit(
+                                            3L, userId, req("안녕", null, null, "k-1"), "1.1.1.1"))
+                    .isInstanceOf(TowerNpcException.class)
+                    .extracting("code")
+                    .isEqualTo(TowerNpcException.ENTRY_SUBSCRIBER_ONLY);
+        }
+        verify(entryRepository, never()).save(any());
+        verifyNoInteractions(visitorGate);
+
+        when(entryRepository.existsByNpcIdAndUserIdAndCreatedAtGreaterThanEqual(
+                        eq(3L), eq("sub"), any(LocalDateTime.class)))
+                .thenReturn(false);
+        cleanModeration();
+        savesEntry();
+        when(userQueryFacade.getUserNickname("sub")).thenReturn("등불지기");
+
+        TowerNpcEntryView view =
+                service.submit(3L, "sub", req("정령아 안녕", null, null, null), "1.1.1.1");
+        assertThat(view.authorName()).isEqualTo("등불지기");
+        verify(entryRepository).save(any(TowerNpcEntry.class));
+
+        assertThat(service.isSubscriber(null)).isFalse();
+        assertThat(service.isSubscriber("sub")).isTrue();
+        assertThat(service.isSubscriber("broken")).isFalse();
     }
 
     @Test

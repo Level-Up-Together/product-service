@@ -107,7 +107,22 @@ public class TowerNpc extends LocalDateTimeBaseEntity {
     @Builder.Default
     private List<TowerNpcLine> lines = new ArrayList<>();
 
+    /** LUT-882: 구독자 전용 — 대사는 구독자만 받고, 나머지(비로그인·방문객 포함)는 대체 대사를 받는다(기본 꺼짐) */
+    @Column(name = "subscriber_only", nullable = false)
+    @Builder.Default
+    private Boolean subscriberOnly = false;
+
+    /** LUT-882: 구독자가 아닌 사람에게 보여 줄 대체 대사 — 비어 있으면 서버 기본 문장({@link #DEFAULT_LOCKED_LINE}) */
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "tower_npc_locked_line", joinColumns = @JoinColumn(name = "npc_id"))
+    @OrderColumn(name = "line_order")
+    @Builder.Default
+    private List<TowerNpcLine> lockedLines = new ArrayList<>();
+
     public static final int DEFAULT_BUBBLE_INTERVAL_SECONDS = 10;
+
+    /** LUT-882: 대체 대사를 비워 둔 구독자 전용 NPC 가 쓰는 문장(4개 언어 같은 값) */
+    public static final String DEFAULT_LOCKED_LINE = "✧ ･ﾟ ♪ … ✧";
 
     public boolean isAutoBubble() {
         return Boolean.TRUE.equals(autoBubble);
@@ -121,6 +136,34 @@ public class TowerNpc extends LocalDateTimeBaseEntity {
         if (intervalSeconds != null) {
             this.bubbleIntervalSeconds = intervalSeconds;
         }
+    }
+
+    public boolean isSubscriberOnly() {
+        return Boolean.TRUE.equals(subscriberOnly);
+    }
+
+    /** LUT-882: 구독자 전용 설정 — 넘긴 값만 바꾼다(null = 그대로, 구 어드민 패스스루 호환). 대체 대사는 목록을 통째로 바꾸고 빈 목록이면 비운다. */
+    public void updateSubscriberOnly(Boolean subscriberOnly, List<TowerNpcLine> lockedLines) {
+        if (subscriberOnly != null) {
+            this.subscriberOnly = subscriberOnly;
+        }
+        if (lockedLines != null) {
+            this.lockedLines.clear();
+            this.lockedLines.addAll(lockedLines);
+        }
+    }
+
+    /** LUT-882: 구독자가 아닌 사람에게 내릴 대사 — 등록한 대체 대사, 없으면 기본 문장 한 줄 */
+    public List<TowerNpcLine> lockedLinesOrDefault() {
+        if (lockedLines != null && !lockedLines.isEmpty()) {
+            return lockedLines;
+        }
+        return List.of(
+                new TowerNpcLine(
+                        DEFAULT_LOCKED_LINE,
+                        DEFAULT_LOCKED_LINE,
+                        DEFAULT_LOCKED_LINE,
+                        DEFAULT_LOCKED_LINE));
     }
 
     /** LUT-733: 창 이미지·링크를 통째로 바꾼다(null = 지움) */

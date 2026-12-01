@@ -68,7 +68,9 @@ class TowerNpcAdminInternalControllerTest {
                 + "\"email_enabled\":false,\"display_mode\":\"TAG\",\"display_mask_url\":\"https://cdn/mask.png\"},"
                 + "\"motion\":{\"sheet_url\":\"https://cdn/tower/npc-motion/cat.webp\",\"frames\":[{\"x\":0,\"y\":0,\"w\":256,\"h\":256,\"duration_ms\":128},"
                 + "{\"x\":256,\"y\":0,\"w\":256,\"h\":256,\"duration_ms\":128}],\"foot_x\":116,\"foot_y\":243,\"content_top\":55,"
-                + "\"height\":64,\"flip\":false,\"play_mode\":\"OCCASIONAL\",\"interval_seconds\":6}}";
+                + "\"height\":64,\"flip\":false,\"play_mode\":\"OCCASIONAL\",\"interval_seconds\":6},\"subscriber_only\":true,\"locked_lines\":[{\"text\":\"✧"
+                + " ♪ … ✧\",\"text_en\":\"✧ ♪ … ✧\",\"text_ja\":\"✧ ♪ … ✧\",\"text_ar\":\"✧ ♪ …"
+                + " ✧\"}]}";
 
     @Autowired private MockMvc mockMvc;
 
@@ -160,7 +162,27 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath(prefix + "created_at").description("등록 시각").optional(),
             fieldWithPath(prefix + "modified_at").description("수정 시각").optional(),
             fieldWithPath(prefix + "auto_bubble").description("자동 말풍선 사용 (LUT-732)"),
-            fieldWithPath(prefix + "bubble_interval_seconds").description("자동 말풍선 대사 간격(초, 5~60)")
+            fieldWithPath(prefix + "bubble_interval_seconds").description("자동 말풍선 대사 간격(초, 5~60)"),
+            fieldWithPath(prefix + "subscriber_only")
+                    .description("LUT-882 구독자 전용 — 대사는 구독자만 받고 나머지는 대체 대사를 받는다"),
+            fieldWithPath(prefix + "locked_lines")
+                    .description("LUT-882 구독자가 아닌 사람에게 보여 줄 대체 대사 (비었으면 서버 기본 문장 ✧ ･ﾟ ♪ … ✧)"),
+            fieldWithPath(prefix + "locked_lines[].text")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (한국어)")
+                    .optional(),
+            fieldWithPath(prefix + "locked_lines[].text_en")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (영어)")
+                    .optional(),
+            fieldWithPath(prefix + "locked_lines[].text_ja")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (일본어)")
+                    .optional(),
+            fieldWithPath(prefix + "locked_lines[].text_ar")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (아랍어)")
+                    .optional()
         };
     }
 
@@ -368,6 +390,32 @@ class TowerNpcAdminInternalControllerTest {
                     .optional(),
             fieldWithPath("bubble_interval_seconds")
                     .description("대사 간격(초) 5~60 — 등록 때 비우면 10, 수정 때 비우면 그대로, 범위 밖 400")
+                    .optional(),
+            fieldWithPath("subscriber_only")
+                    .type(JsonFieldType.BOOLEAN)
+                    .description("LUT-882 구독자 전용 — 등록 때 비우면 꺼짐, 수정 때 비우면 그대로")
+                    .optional(),
+            fieldWithPath("locked_lines")
+                    .type(JsonFieldType.ARRAY)
+                    .description(
+                            "LUT-882 구독자가 아닌 사람에게 보여 줄 대체 대사 (0~50개) — 등록 때 비우면 없음, 수정 때 비우면 그대로, 빈"
+                                    + " 목록이면 비운다(서버 기본 문장이 쓰인다)")
+                    .optional(),
+            fieldWithPath("locked_lines[].text")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (한국어) — 160자를 넘으면 150404")
+                    .optional(),
+            fieldWithPath("locked_lines[].text_en")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (영어)")
+                    .optional(),
+            fieldWithPath("locked_lines[].text_ja")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (일본어)")
+                    .optional(),
+            fieldWithPath("locked_lines[].text_ar")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (아랍어)")
                     .optional(),
             fieldWithPath("card")
                     .type(JsonFieldType.OBJECT)

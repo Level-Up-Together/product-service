@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.towerservice.application;
 
+import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.leveluptogethermvp.towerservice.application.chat.TowerChatModerationService;
 import io.pinkspider.leveluptogethermvp.towerservice.application.chat.TowerChatModerationService.ModerationResult;
@@ -41,11 +42,11 @@ import org.springframework.transaction.annotation.Transactional;
  * LUT-760: NPC 에 글 남기기·공개 조회·신고 (유저 API).
  *
  * <ul>
- *   <li>제출 — 공개 NPC 이고 입력 받기가 켜져 있어야 한다(150401·150410). 로그인 전용이면 방문객은 150411(화면에서 막아도 서버가 다시 막는다).
- *       방문객은 입장 때 받은 {@code visitor_key}(세션)로 본인을 밝히고(없으면 150204) 채팅과 같은 기기·IP 제재·IP 빈도를 지난다. 본문은
- *       비거나 설정 최대 글자 수를 넘으면 150412, 이메일 받기면 형식·동의 150413. <b>같은 NPC 에는 하루(KST) 1회</b> — 로그인 유저는
- *       user_id, 방문객은 visitor_key 와 요청 IP 어느 쪽이든 오늘 글이 있으면 150414. 본문은 채팅과 같은 욕설 가림({@code **},
- *       HIGH 는 150305 거부)을 거쳐 저장한다.
+ *   <li>제출 — 공개 NPC 이고 입력 받기가 켜져 있어야 한다(150401·150410). 구독자 전용 NPC(LUT-882)는 구독자만(150418). 로그인 전용이면
+ *       방문객은 150411(화면에서 막아도 서버가 다시 막는다). 방문객은 입장 때 받은 {@code visitor_key}(세션)로 본인을 밝히고(없으면 150204)
+ *       채팅과 같은 기기·IP 제재·IP 빈도를 지난다. 본문은 비거나 설정 최대 글자 수를 넘으면 150412, 이메일 받기면 형식·동의 150413. <b>같은 NPC
+ *       에는 하루(KST) 1회</b> — 로그인 유저는 user_id, 방문객은 visitor_key 와 요청 IP 어느 쪽이든 오늘 글이 있으면 150414. 본문은
+ *       채팅과 같은 욕설 가림({@code **}, HIGH 는 150305 거부)을 거쳐 저장한다.
  *   <li>공개 조회 — 공개(숨김 아님) 글을 <b>덜 보여 준 글부터</b>(노출 수 오름차순, 같은 수는 무작위) 최대 50개. 내려준 글은 노출 수 +1(정확한 집계일
  *       필요 없음). 공개 방식이 NONE 이거나 꺼졌으면 빈 목록. 이메일은 절대 내리지 않는다.
  *   <li>신고 — 로그인 유저·방문객 모두, 같은 사람의 재신고는 1번. 3건이면 자동 숨김(어드민이 다시 공개할 수 있다).
@@ -73,6 +74,23 @@ public class TowerNpcEntryService {
     private final TowerVisitorSessionStore sessionStore;
     private final TowerVisitorGate visitorGate;
     @Lazy private final UserQueryFacade userQueryFacade;
+    @Lazy private final GamificationQueryFacade gamificationQueryFacade;
+
+    /**
+     * LUT-882: 구독자인가({@code /subscriptions/me} 와 같은 판정 — 체험·유예 포함). 비로그인·방문객은 구독자가 아니다. 판정에 실패하면
+     * 구독자가 아닌 것으로 본다 — 구독자 전용 대사(유료 혜택)가 새는 것보다 잠깐 가려지는 쪽이 낫다.
+     */
+    public boolean isSubscriber(@Nullable String userId) {
+        if (userId == null) {
+            return false;
+        }
+        try {
+            return gamificationQueryFacade.isSubscriptionEntitled(userId);
+        } catch (RuntimeException e) {
+            log.warn("[tower-npc] 구독 판정 실패 — 구독자가 아닌 것으로 본다: {}", e.getMessage());
+            return false;
+        }
+    }
 
     /** 입장 스냅샷용 — 켜진 설정만, 공개 글 수 포함. 조회 실패는 form 없이(스냅샷은 내려간다) */
     public Map<Long, TowerNpcFormView> formViews(Collection<Long> npcIds) {
@@ -109,6 +127,10 @@ public class TowerNpcEntryService {
                         .findByNpcId(npcId)
                         .filter(TowerNpcForm::isEnabled)
                         .orElseThrow(TowerNpcException::formDisabled);
+        // LUT-882: 구독자 전용 NPC 에는 구독자만 글을 남긴다(비로그인·방문객 포함 거절)
+        if (npc.isSubscriberOnly() && !isSubscriber(userId)) {
+            throw TowerNpcException.entrySubscriberOnly();
+        }
 
         TowerVisitorSession visitor = null;
         if (userId == null) {

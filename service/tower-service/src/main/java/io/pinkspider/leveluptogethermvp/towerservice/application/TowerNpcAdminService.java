@@ -38,7 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 설정({@code form}, NPC 당 1행) — 켜진 설정은 버튼 문구 4개 언어 필수, 이메일 받기면 동의 문구 4개 언어 필수 + 로그인 유저만 받기 강제, 공개
  * 방식을 고르면 공개 영역 마스크 필수(150408)이고 배경과 비율이 같아야 한다(150409, 못 읽으면 150109). 안 쓰게 된 공개 영역 마스크도 지운다.
  * LUT-864: 움직이는 그림({@code motion}) — 값 사이 관계({@link TowerNpcMotionRule}, 150416)와 시트가 우리 저장소
- * 파일인지(150417)를 본다. 안 쓰게 된 시트도 지운다.
+ * 파일인지(150417)를 본다. 안 쓰게 된 시트도 지운다. LUT-882: 구독자 전용({@code subscriber_only})·대체 대사({@code
+ * locked_lines}, 대사와 같은 길이 규칙) — 수정 요청에 없으면 그대로. 대체 대사가 비어도 저장은 막지 않는다(입장 스냅샷이 기본 문장을 쓴다).
  */
 @Service
 @RequiredArgsConstructor
@@ -106,6 +107,10 @@ public class TowerNpcAdminService {
         if (request.motion() != null) {
             npc.updateMotion(request.motion().toEntityOrNull());
         }
+        // LUT-882: 구독자 전용·대체 대사 — 요청에 없으면(null) 그대로
+        npc.updateSubscriberOnly(
+                request.subscriberOnly(),
+                request.lockedLines() != null ? request.lockedLineEntities() : null);
         if (request.form() != null) {
             TowerNpcForm source = request.form().toEntity(npcId);
             if (form == null) {
@@ -149,7 +154,19 @@ public class TowerNpcAdminService {
     }
 
     private void validate(TowerFloor floor, TowerNpcAdminRequest request) {
-        for (TowerNpcLineDto line : request.lines()) {
+        validateLineLengths(request.lines());
+        // LUT-882: 대체 대사도 대사와 같은 길이 규칙
+        if (request.lockedLines() != null) {
+            validateLineLengths(request.lockedLines());
+        }
+        validateSeat(floor, request.seatX(), request.seatY());
+        validateCard(request.card());
+        validateForm(floor, request.form());
+        validateMotion(request.motion());
+    }
+
+    private static void validateLineLengths(List<TowerNpcLineDto> lines) {
+        for (TowerNpcLineDto line : lines) {
             if (!TowerNpcTextRule.fitsNpcLine(line.text())
                     || !TowerNpcTextRule.fitsNpcLine(line.textEn())
                     || !TowerNpcTextRule.fitsNpcLine(line.textJa())
@@ -157,10 +174,6 @@ public class TowerNpcAdminService {
                 throw TowerNpcException.lineTooLong();
             }
         }
-        validateSeat(floor, request.seatX(), request.seatY());
-        validateCard(request.card());
-        validateForm(floor, request.form());
-        validateMotion(request.motion());
     }
 
     /** LUT-864: 지우기(시트 주소 비움)는 검사하지 않는다 */
