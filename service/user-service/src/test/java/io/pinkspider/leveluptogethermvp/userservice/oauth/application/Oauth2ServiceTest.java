@@ -731,7 +731,7 @@ class Oauth2ServiceTest {
                 when(userRepository.findActiveByEncryptedEmailAndProvider(
                                 "encrypted-email", "google"))
                         .thenReturn(Optional.empty());
-                when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
                 when(signupTokenService.createOrRefresh(any())).thenReturn("signup-token");
 
                 oauth2Service.createJwtFromMobileToken(
@@ -1452,13 +1452,13 @@ class Oauth2ServiceTest {
                             "UTC",
                             "google-sub-1");
             when(signupTokenService.findByToken("signup-token")).thenReturn(session);
-            when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(false);
+            when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
             mockedCrypto
                     .when(() -> CryptoUtils.encryptAes(TEST_EMAIL))
                     .thenReturn("encrypted-email");
             when(userRepository.findActiveByEncryptedEmailAndProvider("encrypted-email", "google"))
                     .thenReturn(Optional.empty());
-            when(userRepository.save(any(Users.class)))
+            when(userRepository.saveAndFlush(any(Users.class)))
                     .thenReturn(
                             Users.builder()
                                     .id(TEST_USER_ID)
@@ -1486,7 +1486,7 @@ class Oauth2ServiceTest {
                 oauth2Service.completeSignup("signup-token", buildRequest("ko"), httpRequest);
 
                 var captor = org.mockito.ArgumentCaptor.forClass(Users.class);
-                verify(userRepository, org.mockito.Mockito.atLeast(1)).save(captor.capture());
+                verify(userRepository).saveAndFlush(captor.capture());
                 assertThat(captor.getAllValues().get(0).getPreferredLocale()).isEqualTo("ko");
             }
         }
@@ -1500,7 +1500,7 @@ class Oauth2ServiceTest {
                 oauth2Service.completeSignup("signup-token", buildRequest(null), httpRequest);
 
                 var captor = org.mockito.ArgumentCaptor.forClass(Users.class);
-                verify(userRepository, org.mockito.Mockito.atLeast(1)).save(captor.capture());
+                verify(userRepository).saveAndFlush(captor.capture());
                 assertThat(captor.getAllValues().get(0).getPreferredLocale()).isEqualTo("en");
             }
         }
@@ -1959,7 +1959,7 @@ class Oauth2ServiceTest {
                 when(userRepository.findActiveByEncryptedEmailAndProvider(
                                 "encrypted-email", "google"))
                         .thenReturn(Optional.empty());
-                when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
                 when(signupTokenService.createOrRefresh(any())).thenReturn("signup-token");
 
                 SocialLoginResponseDto result =
@@ -2161,7 +2161,7 @@ class Oauth2ServiceTest {
 
                 assertThat(result.isNewUser()).isTrue();
                 assertThat(result.getSuggestedNickname()).isNull();
-                verify(userRepository, never()).existsByNickname(any());
+                verify(userRepository, never()).existsByNicknameIgnoreCase(any());
             }
         }
 
@@ -2174,7 +2174,7 @@ class Oauth2ServiceTest {
                 SocialLoginResponseDto result = mobileLogin(null);
 
                 assertThat(result.getSuggestedNickname()).isNull();
-                verify(userRepository, never()).existsByNickname(any());
+                verify(userRepository, never()).existsByNicknameIgnoreCase(any());
             }
         }
 
@@ -2187,7 +2187,7 @@ class Oauth2ServiceTest {
                 SocialLoginResponseDto result = mobileLogin(null);
 
                 assertThat(result.getSuggestedNickname()).isNull();
-                verify(userRepository, never()).existsByNickname(any());
+                verify(userRepository, never()).existsByNicknameIgnoreCase(any());
             }
         }
 
@@ -2196,8 +2196,8 @@ class Oauth2ServiceTest {
         void duplicateLongNickname_generatesUniqueWithPrefix() {
             try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
                 stubNewGoogleUser(mockedCrypto, TEST_NICKNAME); // "testNick" (8자)
-                when(userRepository.existsByNickname(anyString())).thenReturn(false);
-                when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(true);
+                when(userRepository.existsByNicknameIgnoreCase(anyString())).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(true);
 
                 SocialLoginResponseDto result = mobileLogin(null);
 
@@ -2210,8 +2210,8 @@ class Oauth2ServiceTest {
         void duplicateShortNickname_keepsWholeBase() {
             try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
                 stubNewGoogleUser(mockedCrypto, "abc");
-                when(userRepository.existsByNickname(anyString())).thenReturn(false);
-                when(userRepository.existsByNickname("abc")).thenReturn(true);
+                when(userRepository.existsByNicknameIgnoreCase(anyString())).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase("abc")).thenReturn(true);
 
                 SocialLoginResponseDto result = mobileLogin(null);
 
@@ -2224,14 +2224,14 @@ class Oauth2ServiceTest {
         void allAttemptsDuplicate_fallsBackToUuidSuffix() {
             try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
                 stubNewGoogleUser(mockedCrypto, TEST_NICKNAME);
-                when(userRepository.existsByNickname(anyString())).thenReturn(true);
+                when(userRepository.existsByNicknameIgnoreCase(anyString())).thenReturn(true);
 
                 SocialLoginResponseDto result = mobileLogin(null);
 
                 assertThat(result.getSuggestedNickname()).matches("testNi[0-9a-f]{4}");
                 // (최초 1회 + 루프 100회) × 2 — 세션 저장용·응답용으로 제안 닉네임을 두 번 계산한다
                 verify(userRepository, org.mockito.Mockito.times(202))
-                        .existsByNickname(anyString());
+                        .existsByNicknameIgnoreCase(anyString());
             }
         }
 
@@ -2240,7 +2240,7 @@ class Oauth2ServiceTest {
         void unsupportedLocale_fallsBackToDefault() {
             try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
                 stubNewGoogleUser(mockedCrypto, TEST_NICKNAME);
-                when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
 
                 mobileLogin("xx");
 
@@ -2450,13 +2450,13 @@ class Oauth2ServiceTest {
 
         private void stubSuccessfulSignup(MockedStatic<CryptoUtils> mockedCrypto) {
             when(signupTokenService.findByToken("signup-token")).thenReturn(session());
-            when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(false);
+            when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
             mockedCrypto
                     .when(() -> CryptoUtils.encryptAes(TEST_EMAIL))
                     .thenReturn("encrypted-email");
             when(userRepository.findActiveByEncryptedEmailAndProvider("encrypted-email", "google"))
                     .thenReturn(Optional.empty());
-            when(userRepository.save(any(Users.class)))
+            when(userRepository.saveAndFlush(any(Users.class)))
                     .thenReturn(
                             Users.builder()
                                     .id(TEST_USER_ID)
@@ -2527,14 +2527,14 @@ class Oauth2ServiceTest {
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("code", "NICKNAME_006");
 
-            verify(userRepository, never()).save(any(Users.class));
+            verify(userRepository, never()).saveAndFlush(any(Users.class));
         }
 
         @Test
         @DisplayName("가입 진행 중 닉네임이 선점되면 NICKNAME_001 로 차단한다")
         void nicknameTaken_throws() {
             when(signupTokenService.findByToken("signup-token")).thenReturn(session());
-            when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(true);
 
             assertThatThrownBy(
                             () ->
@@ -2543,7 +2543,7 @@ class Oauth2ServiceTest {
                     .isInstanceOf(CustomException.class)
                     .hasMessageContaining("error.nickname.already_in_use");
 
-            verify(userRepository, never()).save(any(Users.class));
+            verify(userRepository, never()).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -2551,7 +2551,7 @@ class Oauth2ServiceTest {
         void alreadyCompleted_throws() {
             try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
                 when(signupTokenService.findByToken("signup-token")).thenReturn(session());
-                when(userRepository.existsByNickname(TEST_NICKNAME)).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
                 mockedCrypto
                         .when(() -> CryptoUtils.encryptAes(TEST_EMAIL))
                         .thenReturn("encrypted-email");
@@ -2568,7 +2568,66 @@ class Oauth2ServiceTest {
                         .isInstanceOf(CustomException.class)
                         .hasMessageContaining("error.signup.already_completed");
 
-                verify(userRepository, never()).save(any(Users.class));
+                verify(userRepository, never()).saveAndFlush(any(Users.class));
+            }
+        }
+
+        private void stubSignupUntilSave(MockedStatic<CryptoUtils> mockedCrypto) {
+            when(signupTokenService.findByToken("signup-token")).thenReturn(session());
+            when(userRepository.existsByNicknameIgnoreCase(TEST_NICKNAME)).thenReturn(false);
+            mockedCrypto
+                    .when(() -> CryptoUtils.encryptAes(TEST_EMAIL))
+                    .thenReturn("encrypted-email");
+            when(userRepository.findActiveByEncryptedEmailAndProvider("encrypted-email", "google"))
+                    .thenReturn(Optional.empty());
+        }
+
+        @Test
+        @DisplayName("LUT-873: 동시 가입으로 닉네임 유니크 인덱스에 걸리면 NICKNAME_001 로 돌려준다")
+        void nicknameUniqueIndexViolation_throwsNicknameTaken() {
+            try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
+                stubSignupUntilSave(mockedCrypto);
+                when(userRepository.saveAndFlush(any(Users.class)))
+                        .thenThrow(
+                                new org.springframework.dao.DataIntegrityViolationException(
+                                        "could not execute statement",
+                                        new RuntimeException(
+                                                "duplicate key value violates unique constraint"
+                                                        + " \"uk_users_nickname_lower\"")));
+
+                assertThatThrownBy(
+                                () ->
+                                        oauth2Service.completeSignup(
+                                                "signup-token",
+                                                buildRequest(List.of()),
+                                                httpRequest))
+                        .isInstanceOf(CustomException.class)
+                        .hasMessageContaining("error.nickname.already_in_use");
+
+                verify(signupTokenService, never()).delete(any());
+            }
+        }
+
+        @Test
+        @DisplayName("LUT-873: 닉네임 인덱스가 아닌 제약 위반은 그대로 던진다")
+        void otherConstraintViolation_rethrown() {
+            try (MockedStatic<CryptoUtils> mockedCrypto = mockStatic(CryptoUtils.class)) {
+                stubSignupUntilSave(mockedCrypto);
+                when(userRepository.saveAndFlush(any(Users.class)))
+                        .thenThrow(
+                                new org.springframework.dao.DataIntegrityViolationException(
+                                        "could not execute statement",
+                                        new RuntimeException(
+                                                "violates constraint \"users_pkey\"")));
+
+                assertThatThrownBy(
+                                () ->
+                                        oauth2Service.completeSignup(
+                                                "signup-token",
+                                                buildRequest(List.of()),
+                                                httpRequest))
+                        .isInstanceOf(
+                                org.springframework.dao.DataIntegrityViolationException.class);
             }
         }
     }

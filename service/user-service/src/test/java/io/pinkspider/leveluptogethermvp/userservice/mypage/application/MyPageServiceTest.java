@@ -1114,7 +1114,8 @@ class MyPageServiceTest {
         @DisplayName("사용 가능한 닉네임이면 true를 반환한다")
         void isNicknameAvailable_true() {
             // given
-            when(userRepository.existsByNicknameAndIdNot("새닉네임", TEST_USER_ID)).thenReturn(false);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("새닉네임", TEST_USER_ID))
+                    .thenReturn(false);
 
             // when
             boolean result = myPageService.isNicknameAvailable("새닉네임", TEST_USER_ID);
@@ -1127,7 +1128,8 @@ class MyPageServiceTest {
         @DisplayName("이미 사용 중인 닉네임이면 false를 반환한다")
         void isNicknameAvailable_false() {
             // given
-            when(userRepository.existsByNicknameAndIdNot("기존닉네임", TEST_USER_ID)).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("기존닉네임", TEST_USER_ID))
+                    .thenReturn(true);
 
             // when
             boolean result = myPageService.isNicknameAvailable("기존닉네임", TEST_USER_ID);
@@ -1164,10 +1166,10 @@ class MyPageServiceTest {
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String newNickname = "새닉네임";
 
-            when(userRepository.existsByNicknameAndIdNot(newNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(newNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(5);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1178,7 +1180,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
             verify(userProfileCacheService).evictUserProfileCache(TEST_USER_ID);
             verify(eventPublisher).publishEvent(any(UserProfileChangedEvent.class));
         }
@@ -1189,10 +1191,10 @@ class MyPageServiceTest {
             // given
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String englishNickname = "TestUser";
-            when(userRepository.existsByNicknameAndIdNot(englishNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(englishNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1203,7 +1205,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -1212,10 +1214,10 @@ class MyPageServiceTest {
             // given
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String arabicNickname = "محمد";
-            when(userRepository.existsByNicknameAndIdNot(arabicNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(arabicNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1226,7 +1228,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -1235,10 +1237,10 @@ class MyPageServiceTest {
             // given
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String mixedNickname = "테스트User1";
-            when(userRepository.existsByNicknameAndIdNot(mixedNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(mixedNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1249,7 +1251,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -1294,12 +1296,55 @@ class MyPageServiceTest {
         @DisplayName("이미 사용 중인 닉네임이면 예외가 발생한다")
         void updateNickname_duplicate_throwsException() {
             // given
-            when(userRepository.existsByNicknameAndIdNot("중복닉네임", TEST_USER_ID)).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("중복닉네임", TEST_USER_ID))
+                    .thenReturn(true);
 
             // when & then
             assertThatThrownBy(() -> myPageService.updateNickname(TEST_USER_ID, "중복닉네임"))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("code", "NICKNAME_001");
+        }
+
+        @Test
+        @DisplayName("LUT-873: 동시에 들어온 같은 닉네임으로 DB 유니크 인덱스에 걸리면 NICKNAME_001 로 돌려준다")
+        void updateNickname_uniqueIndexViolation_throwsNicknameTaken() {
+            // given — 검사는 통과했지만 저장 순간 다른 요청이 먼저 들어온 경우
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("Kiki", TEST_USER_ID))
+                    .thenReturn(false);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(userRepository.saveAndFlush(any(Users.class)))
+                    .thenThrow(
+                            new org.springframework.dao.DataIntegrityViolationException(
+                                    "could not execute statement",
+                                    new RuntimeException(
+                                            "duplicate key value violates unique constraint"
+                                                    + " \"uk_users_nickname_lower\"")));
+
+            // when & then
+            assertThatThrownBy(() -> myPageService.updateNickname(TEST_USER_ID, "Kiki"))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("code", "NICKNAME_001");
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("LUT-873: 닉네임 인덱스가 아닌 제약 위반은 그대로 던진다")
+        void updateNickname_otherConstraintViolation_rethrown() {
+            // given
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("Kiki", TEST_USER_ID))
+                    .thenReturn(false);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(userRepository.saveAndFlush(any(Users.class)))
+                    .thenThrow(
+                            new org.springframework.dao.DataIntegrityViolationException(
+                                    "could not execute statement",
+                                    new RuntimeException("violates constraint \"users_pkey\"")));
+
+            // when & then
+            assertThatThrownBy(() -> myPageService.updateNickname(TEST_USER_ID, "Kiki"))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         }
     }
 
@@ -2236,22 +2281,23 @@ class MyPageServiceTest {
         @DisplayName("userId가 null이면 전체 중복을 확인한다")
         void isNicknameAvailable_userIdNull_checksAll() {
             // given
-            when(userRepository.existsByNickname("신규닉네임")).thenReturn(false);
+            when(userRepository.existsByNicknameIgnoreCase("신규닉네임")).thenReturn(false);
 
             // when
             boolean result = myPageService.isNicknameAvailable("신규닉네임", null);
 
             // then
             assertThat(result).isTrue();
-            verify(userRepository).existsByNickname("신규닉네임");
-            verify(userRepository, never()).existsByNicknameAndIdNot(anyString(), anyString());
+            verify(userRepository).existsByNicknameIgnoreCase("신규닉네임");
+            verify(userRepository, never())
+                    .existsByNicknameIgnoreCaseAndIdNot(anyString(), anyString());
         }
 
         @Test
         @DisplayName("userId가 null이고 닉네임이 이미 존재하면 false를 반환한다")
         void isNicknameAvailable_userIdNull_alreadyExists() {
             // given
-            when(userRepository.existsByNickname("기존닉네임")).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCase("기존닉네임")).thenReturn(true);
 
             // when
             boolean result = myPageService.isNicknameAvailable("기존닉네임", null);

@@ -67,14 +67,22 @@ public interface UserRepository extends JpaRepository<Users, String> {
     Optional<Users> findActiveByProviderAndProviderUserId(
             @Param("provider") String provider, @Param("providerUserId") String providerUserId);
 
-    // 닉네임 중복 확인 (자신 제외)
-    boolean existsByNicknameAndIdNot(String nickname, String userId);
+    /**
+     * LUT-873: 닉네임 중복 확인 (자신 제외) — 대소문자를 구분하지 않는다(kiki = Kiki). DB 의 부분 유니크 인덱스 {@code
+     * uk_users_nickname_lower}(Flyway user V1_2_0_001)와 같은 {@code lower()} 비교.
+     */
+    @Query(
+            "SELECT COUNT(u) > 0 FROM Users u WHERE LOWER(u.nickname) = LOWER(:nickname) AND u.id"
+                    + " <> :userId")
+    boolean existsByNicknameIgnoreCaseAndIdNot(
+            @Param("nickname") String nickname, @Param("userId") String userId);
 
     // 사용자 존재 여부 확인 (특정 상태 제외)
     boolean existsByIdAndStatusNot(String id, UserStatus status);
 
-    // 닉네임 존재 여부 확인
-    boolean existsByNickname(String nickname);
+    /** LUT-873: 닉네임 존재 여부 확인 — 대소문자를 구분하지 않는다 */
+    @Query("SELECT COUNT(u) > 0 FROM Users u WHERE LOWER(u.nickname) = LOWER(:nickname)")
+    boolean existsByNicknameIgnoreCase(@Param("nickname") String nickname);
 
     // 닉네임으로 사용자 조회
     Optional<Users> findByNickname(String nickname);
