@@ -128,7 +128,7 @@ public class TestLoginService {
                 nickname = nickname.substring(0, 10);
             }
         }
-        if (userRepository.existsByNickname(nickname)) {
+        if (userRepository.existsByNicknameIgnoreCase(nickname)) {
             nickname = generateUniqueNickname(nickname);
         }
 
@@ -161,7 +161,8 @@ public class TestLoginService {
             int randomNum = (int) (Math.random() * 10000);
             uniqueNickname = prefix + String.format("%04d", randomNum);
             attempts++;
-        } while (userRepository.existsByNickname(uniqueNickname) && attempts < maxAttempts);
+        } while (userRepository.existsByNicknameIgnoreCase(uniqueNickname)
+                && attempts < maxAttempts);
 
         if (attempts >= maxAttempts) {
             uniqueNickname = prefix + UUID.randomUUID().toString().substring(0, 4);

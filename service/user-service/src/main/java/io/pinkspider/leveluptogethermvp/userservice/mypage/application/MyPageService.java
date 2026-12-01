@@ -37,6 +37,7 @@ import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.UserTitleL
 import io.pinkspider.leveluptogethermvp.userservice.oauth.application.MultiDeviceTokenService;
 import io.pinkspider.leveluptogethermvp.userservice.profile.application.UserProfileCacheService;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users;
+import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.NicknameUniqueIndex;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.ReservedNicknamePolicy;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
 import java.time.LocalDate;
@@ -47,6 +48,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -563,11 +565,11 @@ public class MyPageService {
         }
 
         if (userId != null) {
-            // 자신 제외하고 중복 확인 (수정 시)
-            return !userRepository.existsByNicknameAndIdNot(nickname, userId);
+            // 자신 제외하고 중복 확인 (수정 시) — LUT-873: 대소문자 무시
+            return !userRepository.existsByNicknameIgnoreCaseAndIdNot(nickname, userId);
         } else {
             // 전체 중복 확인 (회원가입 시)
-            return !userRepository.existsByNickname(nickname);
+            return !userRepository.existsByNicknameIgnoreCase(nickname);
         }
     }
 
@@ -590,7 +592,15 @@ public class MyPageService {
 
         Users user = findUserOrThrow(userId);
         user.updateNickname(nickname);
-        userRepository.save(user);
+        // LUT-873: 동시에 들어온 같은 닉네임(대소문자만 다름)은 DB 유니크 인덱스가 막는다 — 바로 flush 해 여기서 잡는다
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            if (NicknameUniqueIndex.isViolatedBy(e)) {
+                throw new CustomException("NICKNAME_001", "error.nickname.already_in_use");
+            }
+            throw e;
+        }
 
         userProfileCacheService.evictUserProfileCache(userId);
         int level = gamificationQueryFacadeService.getUserLevel(userId);
