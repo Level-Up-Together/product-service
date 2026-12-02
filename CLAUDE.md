@@ -801,6 +801,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   `home_feed_category_ids: number[]` — **빈 배열 = 전체**, null = 변경 없음(부분 업데이트). 쉼표 구분 VARCHAR(500) 컬럼을
   `LongListConverter`로 변환하며 빈 목록은 NULL 저장. 저장 시 **존재하지 않는 카테고리 ID는 400이 아니라 조용히 제거**(클라이언트
   카테고리 캐시 30분 지연 대비), 비활성은 저장하고 클라이언트가 적용 시 걸러낸다. 카테고리 조회(meta_db) 실패 시 검증 없이 저장.
+- **자동 번역** (LUT-893): UI 환경설정 `auto_translate: boolean`(`user_ui_preference.auto_translate` BOOLEAN NOT NULL DEFAULT TRUE, Flyway user `V1_2_0_003`) — 사용자 글(피드·댓글·길드 글)에 번역문을 **기본으로** 보여 줄지. 행이 없는 유저는 `true`, null = 변경 없음. **화면의 기본 표시만 바꾼다** — 서버는 이 값과 상관없이 응답에 `translation` 을 싣는다(끈 유저의 번역 생략은 아직 없음).
 - **나의 미션 길드별 묶음** (LUT-877): 웹 나의 미션이 길드 미션을 길드별 접이식 묶음으로 나눈다. 서버는 두 값만 준다 — ① UI 환경설정 `mission_collapsed_guild_ids: number[]`(접어 둔 길드 ID, `user_ui_preference.mission_collapsed_guild_ids` 쉼표 구분 VARCHAR(1000), Flyway user `V1_2_0_002`): **빈 배열 = 모두 펼침**, null = 변경 없음, 통째로 바꾼다. null·0 이하·중복은 빼고 50개까지, **길드가 지금 있는지는 검사하지 않는다**(탈퇴·해체된 길드 ID 가 남아도 화면이 무시 — 저장이 길드 DB 에 끌려가지 않게). ② `GET /api/v1/bff/mission/today` 의 `joined_guild_ids: number[]` = 내가 가입한 길드 ID, **가입한 순서**(`GuildMemberRepository.findActiveGuildIdsByUserIdOrderByJoined` — `joined_at` 오름차순, 활성 멤버·활성 길드만; JPQL 은 app `GuildJoinedOrderQueryIntegrationTest`). 묶음 순서로 쓰며 조회 실패는 빈 목록(오늘의 미션은 그대로 내려간다). 길드 ID·이름은 원래 `my_missions[].guild_id`(문자열)·`guild_name` 으로 온다.
 - **홈 피드 카테고리 멀티셀렉트** (LUT-548): `GET /api/v1/feeds/public`·`GET /api/v1/bff/home`에 `categoryIds`(쉼표 구분 또는 반복,
   OR 조건) 추가. 비어 있으면 전체, 있으면 구버전 단일 `categoryId`는 무시(앱 호환용 유지). Featured 피드는 선택 카테고리 순서대로

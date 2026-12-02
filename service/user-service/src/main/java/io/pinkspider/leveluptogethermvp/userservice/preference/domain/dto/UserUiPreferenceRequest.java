@@ -32,4 +32,7 @@ public class UserUiPreferenceRequest {
      * 없이 그대로 저장한다(화면이 지금 있는 길드만 쓴다).
      */
     private List<Long> missionCollapsedGuildIds;
+
+    /** LUT-893: 자동 번역 — 사용자 글의 번역문을 기본으로 보여 줄지 (null=변경 없음) */
+    private Boolean autoTranslate;
 }
