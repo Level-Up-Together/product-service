@@ -287,7 +287,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 
 **원문 언어 판정·같은 언어 건너뛰기** (LUT-892): 피드(제목+설명)·피드 댓글·길드 글(제목+본문)·길드 댓글에 `source_locale`(feed_db·guild_db, NULL = 모름).
 엔티티 `@PrePersist`·`@PreUpdate` 가 저장·수정 때 `ContentLanguageDetector` 로 판정한다 — **라이브러리 없이 문자 종류(유니코드 스크립트)로**: 한글 → `ko`,
-가나(한자+가나 중 10% 이상) → `ja`, 아랍 문자 → `ar`(페르시아·우르두 전용 글자가 섞이면 모름). 라틴 문자만·한자만·동률·10자(`MIN_TEXT_LENGTH`) 미만은 NULL —
+가나(한자+가나 중 10% 이상) → `ja`, 아랍 문자 → `ar`(페르시아·우르두 전용 글자가 섞이면 모름). 라틴 문자만·한자만·동률·글자 2개(`MIN_LETTERS`) 미만은 NULL —
 **라틴을 `en` 으로 단정하지 않는다**(스페인어 등을 영어로 잘못 보면 영어 독자 번역을 건너뛴다). 삭제된 피드 댓글은 내용이 안내 문구로 바뀌므로 다시 판정하지 않는다.
 번역 판단은 모든 독자(영어 포함 — 예전엔 `FeedQueryService` 가 `en` 독자를 건너뛰었다)에게 같다:
 
@@ -298,6 +298,9 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 | 모름 | ① 그 글의 같은 원문 해시 행이 `content_translation` 에 감지값(`source_locale`)을 갖고 있으면 그것으로 판단 ② 없으면 Google → 응답 `detectedSourceLanguage` 를 `content_translation.source_locale` 에 저장(지역 표기 `zh-TW` 그대로, 4개 밖 언어도). 조회 경로라 피드·길드 표에는 쓰지 않는다 |
 
 Google 이 읽는 사람 언어로 감지하면 결과 글자가 조금 달라도 "번역 안 됨". 응답 `translation.source_locale` 은 실제 원문 언어(모르면 없음), 언어 비교는 주 언어(`ko-KR` → `ko`)로.
+
+**번역 대상은 "글자 2개 이상"** (LUT-893, `ContentLanguageDetector.hasEnoughLetters` — 원문 언어 판정과 같은 기준): 글자 = 유니코드 letter(코드포인트 기준, 한글 호환 자모 `ㅋㅋ` 도 letter → `ko`), 이모지·숫자·기호·공백만 있는 글은 번역·판정하지 않는다. 예전엔 **본문 길이 10자 이상**만이라 dev 살아 있는 피드 댓글의 85%·피드의 72%(설명이 없거나 짧음 — 제목이 길어도 안 됐다)가 번역되지 않았고, 짧은 한국어 댓글은 원문 언어를 몰라 한국어 독자에게도 Google 을 불렀다.
+제목이 있는 글(피드·길드 글)은 제목 **또는** 본문 하나라도 기준을 넘으면 번역한다 — 본문이 넘으면 지금처럼(제목은 비어 있지 않으면 함께), **본문은 미달이고 제목만 넘으면 제목만 번역**하고 응답 `translation` 은 `is_translated: true`·`title` = 번역문·`content` = **원문 본문 그대로**(없으면 없음 — 웹은 `is_translated` 면 `content` 를 본문으로 쓴다). 이때 원문 언어 감지는 제목에서 가져온다(번역 캐시의 `title` 행 감지값 → Google 의 제목 감지값).
 `content_translation` 은 (글, 필드, 대상 언어)당 1행(유니크 `uk_content_translation_target`, meta `V1_2_0_001` — 예전 유니크는 `source_locale` 을 포함했다), LUT-892 이전 행의 `source_locale`(늘 `en`)은 마이그레이션이 NULL 로 돌렸다.
 Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문해시|원문언어|번역문` — 원문 해시가 다르면(글이 고쳐짐) 미스다(옛 `translation:` 키는 번역문만 담아 수정 뒤 7일간 옛 번역을 돌려줬다, TTL 로 사라진다).
 **기존 글 백필**: 배포 뒤 내부 API `POST /api/internal/feeds/source-locale/backfill`·`POST /api/internal/guilds/source-locale/backfill` 를 한 번 부른다(빈 행만 ID 순 500건씩, 일괄 UPDATE 라 `modified_at` 그대로, 여러 번 돌려도 같다 — `docs/INTERNAL_API.md`). JPQL·콜백은 app `SourceLocaleIntegrationTest`(H2).

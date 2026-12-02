@@ -134,18 +134,89 @@ class ContentLanguageDetectorTest {
         }
 
         @Test
-        @DisplayName("짧은 글(앞뒤 공백 제외 10자 미만)은 판정하지 않는다")
+        @DisplayName("LUT-893: 글자 1개는 판정하지 않고, 2개면 짧아도 판정한다")
         void shortText() {
-            assertThat(ContentLanguageDetector.detect("  안녕하세요 반가워  ")).isNull();
-            assertThat(ContentLanguageDetector.detect("안녕하세요 반가워요")).isEqualTo("ko");
+            assertThat(ContentLanguageDetector.detect("가")).isNull();
+            assertThat(ContentLanguageDetector.detect("  가!! 👍  ")).isNull();
+            assertThat(ContentLanguageDetector.detect("가나")).isEqualTo("ko");
+            assertThat(ContentLanguageDetector.detect("  좋아요  ")).isEqualTo("ko");
         }
 
         @Test
-        @DisplayName("제목과 본문을 합쳐 판정한다 (빈 조각은 무시)")
+        @DisplayName("LUT-893: ㅋㅋ(한글 호환 자모 2개)도 letter·한글이라 ko, ㅋ 하나는 null")
+        void koreanJamoTwo() {
+            assertThat(Character.isLetter('ㅋ')).isTrue();
+            assertThat(Character.UnicodeScript.of('ㅋ')).isEqualTo(Character.UnicodeScript.HANGUL);
+            assertThat(ContentLanguageDetector.detect("ㅋㅋ")).isEqualTo("ko");
+            assertThat(ContentLanguageDetector.detect("ㅎㅎ!")).isEqualTo("ko");
+            assertThat(ContentLanguageDetector.detect("ㅋ")).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-893: 가나·아랍 문자도 2글자면 판정한다")
+        void twoLetterKanaAndArabic() {
+            assertThat(ContentLanguageDetector.detect("はい")).isEqualTo("ja");
+            assertThat(ContentLanguageDetector.detect("ハイ!")).isEqualTo("ja");
+            assertThat(ContentLanguageDetector.detect("لا")).isEqualTo("ar");
+        }
+
+        @Test
+        @DisplayName("LUT-893: 2글자라도 라틴만·한자만은 지금처럼 null, 한글 1 + 라틴 1 은 동률이라 null")
+        void twoLetterLatinOrHanIsUnknown() {
+            assertThat(ContentLanguageDetector.detect("ok")).isNull();
+            assertThat(ContentLanguageDetector.detect("今日")).isNull();
+            assertThat(ContentLanguageDetector.detect("가a")).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-893: 짧은 페르시아어도 전용 글자가 섞이면 null")
+        void shortPersianIsUnknown() {
+            // ی(U+06CC) 는 페르시아어 자판 글자
+            assertThat(ContentLanguageDetector.detect("بی")).isNull();
+        }
+
+        @Test
+        @DisplayName("제목과 본문을 합쳐 판정한다 (빈 조각은 무시) — 제목만 있어도 글자 2개면 판정")
         void joinsParts() {
             assertThat(ContentLanguageDetector.detect("운동 완료", null, "  ", "오늘도 힘냈다"))
                     .isEqualTo("ko");
-            assertThat(ContentLanguageDetector.detect("운동 완료", null)).isNull();
+            assertThat(ContentLanguageDetector.detect("운동 완료", null)).isEqualTo("ko");
+            assertThat(ContentLanguageDetector.detect("👍", "가")).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("hasEnoughLetters — 번역·판정 대상 기준 (LUT-893)")
+    class EnoughLetters {
+
+        @ParameterizedTest
+        @CsvSource({
+            "가나,true",
+            "ㅋㅋ,true",
+            "'a b',true",
+            "はい,true",
+            "لا,true",
+            "'  좋아요  ',true",
+            "가,false",
+            "'가 👍',false",
+            "😀😀😀,false",
+            "1234567890,false",
+            "'!!?? ...',false",
+            "'   ',false",
+            "'',false"
+        })
+        @DisplayName("글자(유니코드 letter) 2개 이상만 true — 이모지·숫자·기호·공백은 글자가 아니다")
+        void counts(String text, boolean expected) {
+            assertThat(ContentLanguageDetector.hasEnoughLetters(text)).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("null 은 false, 보조 평면 글자도 코드포인트 하나를 한 글자로 센다")
+        void nullAndSupplementary() {
+            assertThat(ContentLanguageDetector.hasEnoughLetters(null)).isFalse();
+            // 𝐀(U+1D400) 는 서로게이트 쌍이지만 한 글자 — 하나만 있으면 false
+            assertThat(ContentLanguageDetector.hasEnoughLetters("𝐀")).isFalse();
+            assertThat(ContentLanguageDetector.hasEnoughLetters("𝐀𝐁")).isTrue();
         }
     }
 

@@ -11,16 +11,23 @@ import java.util.Locale;
  *   <li>한글 → {@code ko}
  *   <li>가나(히라가나·가타카나)가 한자+가나 중 {@value #MIN_KANA_PERCENT}% 이상 → {@code ja} (한자는 일본어 쪽으로 센다)
  *   <li>아랍 문자 → {@code ar}. 단 페르시아어·우르두어 전용 글자(پ چ ژ گ ک ی 등)가 섞이면 모름
- *   <li>라틴 문자만·한자만(가나 부족)·그 밖의 문자가 가장 많음·동률·글자가 없음·짧은 글 → {@code null}(모름)
+ *   <li>라틴 문자만·한자만(가나 부족)·그 밖의 문자가 가장 많음·동률·글자가 {@value #MIN_LETTERS}개 미만 → {@code null}(모름)
  * </ul>
+ *
+ * <p>LUT-893: 판정·번역 대상 기준은 <b>글자(유니코드 letter, 코드포인트 기준) {@value #MIN_LETTERS}개 이상</b>이다(예전엔 앞뒤 공백을
+ * 뺀 길이 10자 — 짧은 댓글 대부분이 번역도 판정도 되지 않았다). 그래서 "좋아요"·"ㅋㅋ"(한글 호환 자모도 letter) 같은 짧은 한국어도 {@code ko} 로
+ * 판정돼 한국어 독자에게는 Google 을 부르지 않는다. 이모지·숫자·기호·공백만 있는 글은 글자가 없어 판정·번역하지 않는다.
  *
  * <p>라틴 문자를 {@code en} 으로 단정하지 않는다 — 스페인어 등 다른 라틴 언어를 영어로 잘못 단정하면 영어 독자에게 번역을 건너뛰게 된다. 모르는 글은 번역 때
  * Google 이 감지한 값을 번역 캐시({@code content_translation.source_locale})에 남긴다.
  */
 public final class ContentLanguageDetector {
 
-    /** 이보다 짧은 글(앞뒤 공백 제외)은 판정하지 않는다 — 번역 대상 최소 길이와 같다 */
-    public static final int MIN_TEXT_LENGTH = 10;
+    /**
+     * 글자(유니코드 letter, 코드포인트 기준)가 이보다 적은 글은 판정하지 않는다 — 번역 대상 기준과 같다({@link #hasEnoughLetters}).
+     * 이모지·숫자·기호·공백은 글자가 아니다 (LUT-893, 예전엔 길이 10자)
+     */
+    public static final int MIN_LETTERS = 2;
 
     /** 한자+가나 중 가나가 이 비율(%) 이상이어야 일본어로 본다 (중국어 글에 섞인 の 한두 개를 일본어로 잡지 않게) */
     static final int MIN_KANA_PERCENT = 10;
@@ -34,7 +41,7 @@ public final class ContentLanguageDetector {
      */
     public static String detect(String... parts) {
         String text = join(parts);
-        if (text.length() < MIN_TEXT_LENGTH) {
+        if (!hasEnoughLetters(text)) {
             return null;
         }
 
@@ -92,6 +99,25 @@ public final class ContentLanguageDetector {
             return "ko";
         }
         return ja == best ? "ja" : "ar";
+    }
+
+    /**
+     * 번역·원문 언어 판정 대상인가 — 글자(유니코드 letter, 코드포인트 기준)가 {@value #MIN_LETTERS}개 이상. 한글 호환 자모(ㅋ·ㅎ)도
+     * letter 다. null·빈 값·이모지·숫자·기호·공백만 있는 글은 false.
+     */
+    public static boolean hasEnoughLetters(String text) {
+        if (text == null) {
+            return false;
+        }
+        int letters = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetter(cp) && ++letters >= MIN_LETTERS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
