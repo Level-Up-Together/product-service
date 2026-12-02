@@ -291,4 +291,59 @@ class UserUiPreferenceServiceTest {
         when(preferenceRepository.findByUserId("nobody")).thenReturn(Optional.empty());
         assertThat(preferenceService.getPreferences("nobody").towerAutoSeat()).isTrue();
     }
+
+    @Test
+    @DisplayName(
+            "LUT-877: 접어 둔 길드 묶음 — 통째로 바꾸고, null 은 그대로, 빈 배열은 모두 펼침 · null·0 이하·중복은 빼고 50개까지 · 저장값이"
+                    + " 없으면 빈 목록")
+    void updatePreferences_missionCollapsedGuildIds() {
+        UserUiPreference preference = UserUiPreference.createDefault(TEST_USER_ID);
+        when(preferenceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(preference));
+        assertThat(preferenceService.getPreferences(TEST_USER_ID).missionCollapsedGuildIds())
+                .isEmpty();
+
+        UserUiPreferenceResponse response =
+                preferenceService.updatePreferences(
+                        TEST_USER_ID,
+                        UserUiPreferenceRequest.builder()
+                                .missionCollapsedGuildIds(
+                                        java.util.Arrays.asList(30L, null, 12L, 30L, 0L, -4L))
+                                .build());
+        assertThat(response.missionCollapsedGuildIds()).containsExactly(30L, 12L);
+        assertThat(preference.getMissionCollapsedGuildIds()).containsExactly(30L, 12L);
+
+        // null 필드는 유지 — 다른 설정만 바꿔도 접힘 상태는 그대로
+        preferenceService.updatePreferences(
+                TEST_USER_ID,
+                UserUiPreferenceRequest.builder().missionCompletedSectionCollapsed(true).build());
+        assertThat(preference.getMissionCollapsedGuildIds()).containsExactly(30L, 12L);
+
+        // 상한 50개
+        java.util.List<Long> many = java.util.stream.LongStream.rangeClosed(1, 80).boxed().toList();
+        assertThat(
+                        preferenceService
+                                .updatePreferences(
+                                        TEST_USER_ID,
+                                        UserUiPreferenceRequest.builder()
+                                                .missionCollapsedGuildIds(many)
+                                                .build())
+                                .missionCollapsedGuildIds())
+                .hasSize(UserUiPreferenceService.MAX_COLLAPSED_GUILDS)
+                .startsWith(1L, 2L)
+                .endsWith(50L);
+
+        // 빈 배열 = 모두 펼침
+        assertThat(
+                        preferenceService
+                                .updatePreferences(
+                                        TEST_USER_ID,
+                                        UserUiPreferenceRequest.builder()
+                                                .missionCollapsedGuildIds(java.util.List.of())
+                                                .build())
+                                .missionCollapsedGuildIds())
+                .isEmpty();
+
+        when(preferenceRepository.findByUserId("nobody")).thenReturn(Optional.empty());
+        assertThat(preferenceService.getPreferences("nobody").missionCollapsedGuildIds()).isEmpty();
+    }
 }
