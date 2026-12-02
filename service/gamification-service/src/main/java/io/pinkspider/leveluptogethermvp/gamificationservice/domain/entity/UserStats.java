@@ -25,6 +25,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Comment;
 
 @Entity
@@ -154,6 +155,21 @@ public class UserStats extends LocalDateTimeBaseEntity {
     @Comment("받은 총 좋아요 수")
     @Builder.Default
     private Long totalLikesReceived = 0L;
+
+    /**
+     * LUT-890: 좋아요를 누른 서로 다른 게시물·댓글 수. 취소해도 줄지 않는다.
+     *
+     * <p><b>엔티티로는 쓰지 않는다</b>({@code insertable/updatable = false}, setter 없음) — 값은 {@code
+     * UserStatsRepository.incrementLikesGiven} 의 원자적 UPDATE 만 바꾼다. 이 엔티티에는 {@code @Version} 이 없고
+     * Hibernate 는 UPDATE 때 모든 컬럼을 다시 쓰므로, 쓸 수 있게 두면 같은 유저의 다른 통계 갱신(받은 좋아요·미션 완료 등)이 먼저 읽어 둔 옛 값으로
+     * 이 수를 덮어쓴다. 새 행은 DB 기본값 0 으로 들어간다.
+     */
+    @Column(name = "total_likes_given", nullable = false, insertable = false, updatable = false)
+    @ColumnDefault("0")
+    @Comment("좋아요를 누른 서로 다른 게시물·댓글 수")
+    @Setter(AccessLevel.NONE)
+    @Builder.Default
+    private Long totalLikesGiven = 0L;
 
     @Column(name = "friend_count", nullable = false)
     @Comment("친구 수")

@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-10-29 코드 기준 현행화 — `@RequestMapping("/api/internal…")` 컨트롤러 **50개 = 베이스 경로 50개**(중첩 경로 포함, 2026-11-02 LUT-708 `app-settings` 추가, 2026-11-04 LUT-629/635 `tower/floors`·`tower/settings`, LUT-693 `tower/floors/{floorId}/npcs`, LUT-705 `tower`(방문객 신고·제재), 2026-11-08 LUT-760 `tower/npcs/{npcId}/entries`, 2026-11-11 LUT-775 `widget-messages`·LUT-779 `kpi/first-day-retention`·LUT-782 `recommended-missions` 추가, 2026-11-12 LUT-790 `mission-stats` 추가, 2026-12-02 LUT-887 `shop-gifts` 추가 — 이날 다시 세어 **컨트롤러 54개 · 베이스 경로 53개**: `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다). chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-10-29 코드 기준 현행화 — `@RequestMapping("/api/internal…")` 컨트롤러 **50개 = 베이스 경로 50개**(중첩 경로 포함, 2026-11-02 LUT-708 `app-settings` 추가, 2026-11-04 LUT-629/635 `tower/floors`·`tower/settings`, LUT-693 `tower/floors/{floorId}/npcs`, LUT-705 `tower`(방문객 신고·제재), 2026-11-08 LUT-760 `tower/npcs/{npcId}/entries`, 2026-11-11 LUT-775 `widget-messages`·LUT-779 `kpi/first-day-retention`·LUT-782 `recommended-missions` 추가, 2026-11-12 LUT-790 `mission-stats` 추가, 2026-12-02 LUT-887 `shop-gifts` 추가 — 이날 다시 세어 **컨트롤러 54개 · 베이스 경로 53개**: `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다, 같은 날 LUT-890 `feeds/given-likes` 추가로 **컨트롤러 55개 · 베이스 경로 54개**). chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -62,6 +62,7 @@
 |---|---|---|
 | `/api/internal/feeds` | 피드 검색(`activityType`·`visibility`·`userId`·`categoryId`·`keyword`)·상세·삭제·통계. `GET /`·`/{id}`·`/stats` · `DELETE /{id}`(본문 `{reason(필수), admin_info}`) | Feign 전환(2026-02) |
 | `/api/internal/feed-comments` | 피드 댓글 어드민 삭제(신고 `CONTENT_DELETED`). `DELETE /{commentId}?reason=` | 신고 처리(2026-04) |
+| `/api/internal/feeds/given-likes` | 업적 "좋아요 주기" 백필 — **운영자가 배포 뒤 한 번 수동 실행**(서버 기동 때 자동 실행 없음, 어드민 화면 없음). `POST /backfill`(본문 없음) → 지금 켜져 있는 피드 좋아요·댓글 좋아요 중 **남의 것에 누른 것만** 좋아요 ID 순 500건씩 읽어 gamification `like_given_log` 에 없으면 넣고, 끝에 등장한 유저의 `user_stats.total_likes_given` 을 기록 수로 맞춘다(통계 행이 없으면 만든다). **업적 판정·알림 없음**(그 유저의 다음 좋아요 때 판정 — 이미 넘은 단계 칭호가 그때 한꺼번에 지급된다). 여러 번 돌려도 같다. 응답 `{feed_likes, comment_likes, inserted, users_updated}`(다시 돌리면 `inserted`·`users_updated` 0). 운영 호출은 SSH 로 서버에 들어가 `https://localhost:8443` + 키 | LUT-890 |
 
 ### meta-service (meta_db)
 

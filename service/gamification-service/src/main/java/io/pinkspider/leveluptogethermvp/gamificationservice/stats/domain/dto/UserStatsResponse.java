@@ -28,6 +28,10 @@ public class UserStatsResponse {
     private Long rankingPoints;
     private Integer maxCompletedMissionDuration;
     private Long totalLikesReceived;
+
+    /** LUT-890: 좋아요를 누른 서로 다른 게시물·댓글 수 (추가 필드 — 구 클라이언트는 무시) */
+    private Long totalLikesGiven;
+
     private Integer friendCount;
 
     public static UserStatsResponse from(UserStats stats) {
@@ -44,6 +48,7 @@ public class UserStatsResponse {
                 .rankingPoints(stats.getRankingPoints())
                 .maxCompletedMissionDuration(stats.getMaxCompletedMissionDuration())
                 .totalLikesReceived(stats.getTotalLikesReceived())
+                .totalLikesGiven(stats.getTotalLikesGiven())
                 .friendCount(stats.getFriendCount())
                 .build();
     }

@@ -109,7 +109,7 @@ private final UserTitleRepository userTitleRepository; // 다른 서비스 DB �
 private final GamificationQueryFacade gamificationQueryFacade;
 ```
 
-Facade 인터페이스는 `lut-platform-kernel`에 정의, 각 서비스에서 구현. Facade DTO는 `io.pinkspider.global.facade.dto` (27개). Entity/Enum
+Facade 인터페이스는 `lut-platform-kernel`에 정의, 각 서비스에서 구현. Facade DTO는 `io.pinkspider.global.facade.dto` (31개). Entity/Enum
 import는 현행 유지 (MSA 전환 시 교체).
 
 ### API Response Format
@@ -780,6 +780,23 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   전체 카테고리** — 프론트가 카테고리를 넘기지 않는다. 웹은 로그인 유저의 저장값을 RSC 프리페치(`bff-home-server.ts`)가 먼저 읽어
   첫 피드를 그 카테고리로 받아와 "전체→필터" 플리커를 없앤다.
 
+## 좋아요 주기 업적 (LUT-890, `gamificationservice/stats/application/LikeGivenService`)
+
+업적 판정 필드 **`givenLikeCount`**(표준 이름 `totalLikesGiven`, 데이터 소스 `USER_STATS`, 어드민 선택지 "준 좋아요 수") = 좋아요를 누른 **서로 다른 게시물 수 + 서로 다른 댓글 수** — `user_stats.total_likes_given`(Flyway gamification `V1_2_0_002`).
+받은 좋아요(`receivedLikeCount` = `total_likes_received`)와 달리 **취소해도 줄지 않는다**.
+
+- **세는 규칙**: 좋아요를 **켤 때** `like_given_log`(`user_id, target_type FEED|COMMENT, target_id` 유니크)에 `ON CONFLICT DO NOTHING` 으로 넣어 1행이면 +1(원자적 `UPDATE … + 1` — `UserStats` 에 `@Version` 이 없어 엔티티로 올리면 동시 요청에서 한 건을 잃는다).
+  같은 대상의 취소·재클릭은 다시 세지 않고, 취소는 기록을 지우지도 수를 줄이지도 않는다. 게시물·댓글이 지워져도 그대로(feed_db 와 FK 없음). 게시물과 댓글은 ID 가 겹쳐도 다른 대상.
+  **내 게시물·내 댓글은 세지 않는다** — 판단은 feed(`FeedCommandService`)가 한다(내 피드 좋아요는 원래 `error.feed.self_like` 로 막히고, 내 댓글 좋아요는 눌리지만 파사드에 기록을 넘기지 않는다).
+- **누적 수 컬럼은 엔티티로 쓰지 않는다**: `UserStats.totalLikesGiven` 은 `insertable/updatable = false`·setter 없음 — Hibernate 는 UPDATE 때 쓸 수 있는 컬럼을 전부 다시 쓰므로, 열어 두면 같은 유저의 다른 통계 갱신(받은 좋아요·미션 완료)이 먼저 읽은 옛 값으로 덮어쓴다(app `LikeGivenFlowIntegrationTest` 가 재현).
+  **이 컬럼을 바꾸는 새 경로는 `UserStatsRepository` 의 네이티브 UPDATE 로만** 만들 것.
+- **업적 판정**: +1 됐을 때만 `AchievementCheckRequestedEvent(USER_STATS)` → 커밋 뒤 비동기 판정 → 달성하면 보상 칭호 자동 수령(받은 좋아요·출석과 같은 경로, 웹 칭호 획득 모달). feed 트랜잭션 안에서 불려도 **gamification 커밋 뒤**에 돈다(다른 트랜잭션 매니저가 시작되면 Spring 이 feed 쪽 동기화를 잠시 내려놓는다). feed 쪽이 그 뒤 롤백돼도 기록·+1 은 남는다(같은 대상이라 다시 눌러도 두 번 세지 않는다).
+- **응답** `POST /api/v1/feeds/{id}/like`·`/comments/{commentId}/like` 의 `value.given_like{counted, total, next_required, remaining, achieved}`(추가 필드, 웹 토스트):
+  `counted` = 이번 요청으로 +1 됐는가(재클릭·취소·내 댓글 false) · `total` = 지금 누적 · `next_required` = **활성** `givenLikeCount`/`totalLikesGiven` 업적의 `required_count` 중 total 보다 큰 가장 작은 값(하드코딩 없음, `GivenLikeMilestoneReader` — 숫자만 인스턴스 로컬 60초 메모 `achievement.given-like.milestone-cache-seconds`) · `remaining` = 그 차 · `achieved` = **이번 +1 로 total 이 단계 값과 정확히 같아졌는가**(`counted` false 면 항상 false, 업적 판정 결과가 아니라 단계 값과의 일치만 본다 — 웹은 true 면 토스트 대신 칭호 모달만).
+  전부 달성·업적 없음이면 `next_required`·`remaining` null(마지막 단계를 달성한 요청은 `achieved: true` + 둘 다 null). **게이미피케이션 처리가 실패해도 좋아요는 성공**하고 `given_like` 는 필드는 있되 `null`. 내 통계 응답(`GET /api/v1/achievements/stats/my`)에도 `total_likes_given` 추가.
+- **백필**: 배포 뒤 운영자가 `POST /api/internal/feeds/given-likes/backfill` 을 **한 번** 부른다(서버 기동 자동 실행 없음, `FeedGivenLikeBackfillService`) — 지금 켜져 있는 남의 피드·댓글 좋아요로 기록을 채우고 등장한 유저의 누적 수를 기록 수로 맞춘다. **업적 판정·알림 없음**(배포 직후 칭호 알림이 몰리지 않게 — 그 유저의 다음 새 좋아요 때 판정이 돌며 이미 넘은 단계 칭호가 한꺼번에 지급된다, 그 요청의 `achieved` 는 단계와 정확히 같을 때만 true). 멱등. 상세 `docs/INTERNAL_API.md`.
+- 파사드 `GamificationQueryFacade.recordLikeGiven`·`getGivenLikeProgress`·`backfillGivenLikes`·`syncGivenLikeTotals`(DTO `GivenLikeProgressDto`·`GivenLikeBackfillItem`, enum `LikeTargetType` — platform kernel). 업적 행(체크로직 `USER_STATS`·`givenLikeCount`·`GTE` + 단계별 업적·칭호)은 어드민 마스터 데이터.
+
 ## 홈 화면 위젯 (LUT-775 · 776 · 777 · 778 · 816)
 
 앱 홈 화면 위젯(작은 크기, iOS WidgetKit·안드로이드 Glance — RN LUT-777)이 **연속 실천 일수**와 **시간대·오늘 완료 여부에 따라 바뀌는 문장**을 보여 준다. "지금 n명이 미션 중" 은 없다.
@@ -996,5 +1013,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 53개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불).
+베이스 경로는 코드 기준 54개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`).
 README "Internal API" 절도 같은 40개를 서비스별로 요약한다(2026-10-29).

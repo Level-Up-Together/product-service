@@ -10,10 +10,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ExpSourceType;
+import io.pinkspider.global.enums.LikeTargetType;
 import io.pinkspider.global.enums.TitlePosition;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.facade.dto.DetailedTitleInfoDto;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
+import io.pinkspider.global.facade.dto.GivenLikeBackfillItem;
+import io.pinkspider.global.facade.dto.GivenLikeProgressDto;
 import io.pinkspider.global.facade.dto.SeasonDto;
 import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
 import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
@@ -50,6 +53,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.season.domain.entity
 import io.pinkspider.leveluptogethermvp.gamificationservice.season.domain.entity.SeasonRankReward;
 import io.pinkspider.leveluptogethermvp.gamificationservice.season.domain.enums.SeasonStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.season.infrastructure.SeasonRankRewardRepository;
+import io.pinkspider.leveluptogethermvp.gamificationservice.stats.application.LikeGivenService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.stats.application.UserStatsService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -107,6 +111,8 @@ class GamificationQueryFacadeServiceTest {
                     .EventRepository
             eventRepository;
 
+    @Mock private LikeGivenService likeGivenService;
+
     // @Lazy 파라미터가 있어 @InjectMocks 대신 수동 생성
     private GamificationQueryFacadeService facadeService;
 
@@ -128,7 +134,8 @@ class GamificationQueryFacadeServiceTest {
                         diamondService,
                         missionCategoryService,
                         subscriptionService,
-                        eventRepository);
+                        eventRepository,
+                        likeGivenService);
     }
 
     // ========== 테스트 픽스처 헬퍼 ==========
@@ -622,6 +629,42 @@ class GamificationQueryFacadeServiceTest {
     }
 
     // ========== 스탯 조회 테스트 ==========
+
+    @Nested
+    @DisplayName("좋아요 주기 (LUT-890)")
+    class GivenLikeTest {
+
+        @Test
+        @DisplayName("recordLikeGiven 은 대상 종류·ID 를 그대로 넘기고 진행도를 돌려준다")
+        void recordLikeGiven() {
+            GivenLikeProgressDto progress = new GivenLikeProgressDto(true, 47, 50, 3, false);
+            when(likeGivenService.record(TEST_USER_ID, LikeTargetType.COMMENT, 9L))
+                    .thenReturn(progress);
+
+            assertThat(facadeService.recordLikeGiven(TEST_USER_ID, LikeTargetType.COMMENT, 9L))
+                    .isSameAs(progress);
+        }
+
+        @Test
+        @DisplayName("getGivenLikeProgress 는 세지 않는 조회로 넘긴다")
+        void getGivenLikeProgress() {
+            GivenLikeProgressDto progress = new GivenLikeProgressDto(false, 47, 50, 3, false);
+            when(likeGivenService.getProgress(TEST_USER_ID)).thenReturn(progress);
+
+            assertThat(facadeService.getGivenLikeProgress(TEST_USER_ID)).isSameAs(progress);
+        }
+
+        @Test
+        @DisplayName("백필 두 메서드는 기록 넣기·누적 수 맞추기로 넘기고 건수를 돌려준다")
+        void backfill() {
+            List<GivenLikeBackfillItem> likes = List.of(new GivenLikeBackfillItem("u1", 1L));
+            when(likeGivenService.backfill(LikeTargetType.FEED, likes)).thenReturn(1);
+            when(likeGivenService.syncTotals(List.of("u1"))).thenReturn(1);
+
+            assertThat(facadeService.backfillGivenLikes(LikeTargetType.FEED, likes)).isEqualTo(1);
+            assertThat(facadeService.syncGivenLikeTotals(List.of("u1"))).isEqualTo(1);
+        }
+    }
 
     @Nested
     @DisplayName("getOrCreateUserStats 테스트")

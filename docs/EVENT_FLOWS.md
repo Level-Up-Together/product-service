@@ -33,6 +33,7 @@
 | TitleService                 | `TitleEquippedEvent`               | `FeedProjectionEventListener`        | 칭호 장착/해제 시 내 피드 칭호 일괄 업데이트                |
 | TitleService                 | `TitleEquippedEvent`               | `HomeCacheEvictListener`             | `todayPlayers`·`todayPlayersByCategory`·`seasonMvpData` 무효화 (LUT-427) |
 | UserExperienceService·AttendanceService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 커밋 후 업적 체크 — 경험치 `USER_EXPERIENCE`(+카테고리 `USER_CATEGORY_EXPERIENCE`), 출석 `USER_STATS` (QA-178) |
+| LikeGivenService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 좋아요 주기 +1 된 요청만 커밋 후 `USER_STATS` 업적 체크(`givenLikeCount`) — feed 트랜잭션 안에서 불려도 gamification 커밋 뒤, 백필은 발행 안 함 (LUT-890) |
 | SubscriptionStipendTxService | `SubscriptionStipendGrantedEvent`  | `NotificationEventListener`          | 구독 데일리 스티펜드 지급 알림 — referenceId=지급일 epochDay 로 하루 1회 dedup (LUT-489) |
 | UserItemService·ItemGrantAdminService | `ItemEquippedEvent`       | `HomeCacheEvictListener`             | 아이템 장착/해제(+장착 중 아이템 관리자 회수) 시 MVP·시즌 캐시 무효화 (LUT-427) |
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |

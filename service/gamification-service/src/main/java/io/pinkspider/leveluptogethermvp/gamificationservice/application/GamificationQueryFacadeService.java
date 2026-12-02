@@ -1,10 +1,13 @@
 package io.pinkspider.leveluptogethermvp.gamificationservice.application;
 
 import io.pinkspider.global.enums.ExpSourceType;
+import io.pinkspider.global.enums.LikeTargetType;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.DailyRewardDto;
 import io.pinkspider.global.facade.dto.DetailedTitleInfoDto;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
+import io.pinkspider.global.facade.dto.GivenLikeBackfillItem;
+import io.pinkspider.global.facade.dto.GivenLikeProgressDto;
 import io.pinkspider.global.facade.dto.PracticeStreakDto;
 import io.pinkspider.global.facade.dto.SeasonDto;
 import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
@@ -43,12 +46,14 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.season.infrastructur
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.application.UserItemService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.entity.ShopItem;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.infrastructure.ShopItemRepository;
+import io.pinkspider.leveluptogethermvp.gamificationservice.stats.application.LikeGivenService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.stats.application.UserStatsService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.application.SubscriptionService;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -78,6 +83,7 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
     private final MissionCategoryService missionCategoryService;
     private final SubscriptionService subscriptionService;
     private final EventRepository eventRepository;
+    private final LikeGivenService likeGivenService;
 
     public GamificationQueryFacadeService(
             TitleService titleService,
@@ -92,7 +98,8 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
             DiamondService diamondService,
             MissionCategoryService missionCategoryService,
             SubscriptionService subscriptionService,
-            EventRepository eventRepository) {
+            EventRepository eventRepository,
+            LikeGivenService likeGivenService) {
         this.titleService = titleService;
         this.userItemService = userItemService;
         this.userExperienceService = userExperienceService;
@@ -106,6 +113,7 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
         this.missionCategoryService = missionCategoryService;
         this.subscriptionService = subscriptionService;
         this.eventRepository = eventRepository;
+        this.likeGivenService = likeGivenService;
     }
 
     // ========== 레벨 조회 ==========
@@ -469,6 +477,34 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
     @Transactional(transactionManager = "gamificationTransactionManager")
     public void checkAchievementsByDataSource(String userId, String dataSource) {
         achievementService.checkAchievementsByDataSource(userId, dataSource);
+    }
+
+    // ========== 좋아요 주기 (LUT-890) ==========
+
+    // 클래스 기본이 readOnly 트랜잭션이라 쓰는 메서드는 쓰기 트랜잭션을 따로 건다 (readOnly 에 참여하면 INSERT·UPDATE 가 거절된다)
+
+    @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public GivenLikeProgressDto recordLikeGiven(
+            String userId, LikeTargetType targetType, Long targetId) {
+        return likeGivenService.record(userId, targetType, targetId);
+    }
+
+    @Override
+    public GivenLikeProgressDto getGivenLikeProgress(String userId) {
+        return likeGivenService.getProgress(userId);
+    }
+
+    @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public int backfillGivenLikes(LikeTargetType targetType, List<GivenLikeBackfillItem> likes) {
+        return likeGivenService.backfill(targetType, likes);
+    }
+
+    @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public int syncGivenLikeTotals(Collection<String> userIds) {
+        return likeGivenService.syncTotals(userIds);
     }
 
     // ========== 시즌 조회 ==========

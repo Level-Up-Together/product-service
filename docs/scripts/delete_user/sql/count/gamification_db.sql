@@ -18,6 +18,7 @@ UNION ALL SELECT 'diamond_history',           COUNT(*) FROM diamond_history     
 UNION ALL SELECT 'subscription_stipend',      COUNT(*) FROM subscription_stipend      WHERE user_id = :'uid'
 UNION ALL SELECT 'shop_gift_restriction',     COUNT(*) FROM shop_gift_restriction     WHERE user_id = :'uid'
 UNION ALL SELECT 'shop_gift_restriction_log', COUNT(*) FROM shop_gift_restriction_log WHERE user_id = :'uid'
+UNION ALL SELECT 'like_given_log',            COUNT(*) FROM like_given_log            WHERE user_id = :'uid'
 -- 아래 3개는 결제 기록 — 지우지 않는다(LUT-691 결정 2026-11-02). 참고용 건수.
 UNION ALL SELECT '[보존] user_subscription',             COUNT(*) FROM user_subscription             WHERE user_id = :'uid'
 UNION ALL SELECT '[보존] subscription_payment_history',  COUNT(*) FROM subscription_payment_history  WHERE user_id = :'uid'

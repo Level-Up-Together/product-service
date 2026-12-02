@@ -28,6 +28,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentUpdateRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedLikeResponse;
+import io.pinkspider.leveluptogethermvp.feedservice.api.dto.GivenLikeResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.application.FeedCommandService;
 import io.pinkspider.leveluptogethermvp.feedservice.application.FeedQueryService;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedSearchType;
@@ -1109,7 +1110,8 @@ class ActivityFeedControllerTest {
     void toggleLikeTest() throws Exception {
         // given
         Long feedId = 1L;
-        FeedLikeResponse mockResponse = new FeedLikeResponse(true, 5);
+        FeedLikeResponse mockResponse =
+                new FeedLikeResponse(true, 5, new GivenLikeResponse(true, 47, 50, 3, false));
 
         when(feedCommandService.toggleLike(anyLong(), anyString())).thenReturn(mockResponse);
 
@@ -1153,11 +1155,122 @@ class ActivityFeedControllerTest {
                                                                                     + " 취소)"),
                                                                 fieldWithPath("value.like_count")
                                                                         .type(JsonFieldType.NUMBER)
-                                                                        .description("현재 좋아요 수"))
+                                                                        .description("현재 좋아요 수"),
+                                                                fieldWithPath("value.given_like")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-890 좋아요 주기 업적"
+                                                                                    + " 진행도."
+                                                                                    + " 게이미피케이션 처리가"
+                                                                                    + " 실패하면 null"
+                                                                                    + " (좋아요는 성공)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.given_like.counted")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "이번 요청으로 +1 됐을 때만"
+                                                                                    + " true"
+                                                                                    + " (재클릭·취소·내"
+                                                                                    + " 것은 false)"),
+                                                                fieldWithPath(
+                                                                                "value.given_like.total")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "지금 누적 수 (좋아요를 누른"
+                                                                                    + " 서로 다른 게시물 수"
+                                                                                    + " + 댓글 수)"),
+                                                                fieldWithPath(
+                                                                                "value.given_like.next_required")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "활성 좋아요 주기 업적의 달성"
+                                                                                    + " 기준 중 total"
+                                                                                    + " 보다 큰 가장 작은"
+                                                                                    + " 값. 전부 달성했거나"
+                                                                                    + " 업적이 없으면"
+                                                                                    + " null")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.given_like.remaining")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "next_required −"
+                                                                                    + " total."
+                                                                                    + " next_required"
+                                                                                    + " 가 null 이면"
+                                                                                    + " null")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.given_like.achieved")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "이번 요청으로 +1 된 결과"
+                                                                                    + " total 이 업적"
+                                                                                    + " 달성 기준과"
+                                                                                    + " 같아졌는가 (한 단계"
+                                                                                    + " 달성)."
+                                                                                    + " counted 가"
+                                                                                    + " false 면 항상"
+                                                                                    + " false"))
                                                         .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_liked").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(5))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.counted").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.total").value(47))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.next_required")
+                                .value(50))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.remaining").value(3))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.achieved").value(false));
+    }
+
+    @Test
+    @DisplayName("LUT-890: 좋아요 주기 반영이 실패한 응답 — given_like 필드는 있고 값이 null, 기존 필드는 그대로")
+    void toggleLike_givenLikeNull() throws Exception {
+        when(feedCommandService.toggleLike(anyLong(), anyString()))
+                .thenReturn(new FeedLikeResponse(true, 5));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/feeds/{feedId}/like", 1L)
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_liked").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(5))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like").hasJsonPath())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like").isEmpty());
+    }
+
+    @Test
+    @DisplayName("LUT-890: 모든 단계를 달성했거나 업적이 없으면 next_required·remaining 이 null")
+    void toggleLike_noNextStep() throws Exception {
+        when(feedCommandService.toggleLike(anyLong(), anyString()))
+                .thenReturn(
+                        new FeedLikeResponse(
+                                false, 4, new GivenLikeResponse(false, 120, null, null, false)));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/feeds/{feedId}/like", 1L)
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.counted").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.total").value(120))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.next_required")
+                                .hasJsonPath())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.next_required")
+                                .isEmpty())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.remaining").isEmpty());
     }
 
     @Test
@@ -1718,7 +1831,9 @@ class ActivityFeedControllerTest {
         // given
         Long feedId = 1L;
         Long commentId = 1L;
-        FeedCommentLikeResponse response = new FeedCommentLikeResponse(true, 1);
+        // LUT-890: 이번 좋아요로 10개째 — 한 단계를 달성한 요청(achieved)
+        FeedCommentLikeResponse response =
+                new FeedCommentLikeResponse(true, 1, new GivenLikeResponse(true, 10, 50, 40, true));
 
         when(feedCommandService.toggleCommentLike(anyLong(), anyLong(), anyString()))
                 .thenReturn(response);
@@ -1726,15 +1841,142 @@ class ActivityFeedControllerTest {
         // when
         ResultActions resultActions =
                 mockMvc.perform(
-                        RestDocumentationRequestBuilders.post(
-                                        "/api/v1/feeds/{feedId}/comments/{commentId}/like",
-                                        feedId,
-                                        commentId)
-                                .with(user(MOCK_USER_ID))
-                                .contentType(MediaType.APPLICATION_JSON));
+                                RestDocumentationRequestBuilders.post(
+                                                "/api/v1/feeds/{feedId}/comments/{commentId}/like",
+                                                feedId,
+                                                commentId)
+                                        .with(user(MOCK_USER_ID))
+                                        .contentType(MediaType.APPLICATION_JSON))
+                        .andDo(
+                                MockMvcRestDocumentationWrapper.document(
+                                        "피드-12. 댓글 좋아요 토글",
+                                        preprocessRequest(prettyPrint()),
+                                        preprocessResponse(prettyPrint()),
+                                        resource(
+                                                ResourceSnippetParameters.builder()
+                                                        .tag("Activity Feed")
+                                                        .description(
+                                                                "댓글 좋아요 토글 (좋아요/좋아요 취소) (JWT 토큰"
+                                                                        + " 인증 필요). 내 댓글에도 누를 수"
+                                                                        + " 있지만 좋아요 주기 업적에는 세지"
+                                                                        + " 않는다")
+                                                        .pathParameters(
+                                                                parameterWithName("feedId")
+                                                                        .type(SimpleType.NUMBER)
+                                                                        .description("피드 ID"),
+                                                                parameterWithName("commentId")
+                                                                        .type(SimpleType.NUMBER)
+                                                                        .description("댓글 ID"))
+                                                        .responseFields(
+                                                                fieldWithPath("code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("응답 코드"),
+                                                                fieldWithPath("message")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("응답 메시지"),
+                                                                fieldWithPath("value")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description("좋아요 결과"),
+                                                                fieldWithPath("value.liked")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "좋아요 상태 (true: 좋아요,"
+                                                                                    + " false: 좋아요"
+                                                                                    + " 취소)"),
+                                                                fieldWithPath("value.like_count")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "댓글의 현재 좋아요 수"),
+                                                                fieldWithPath("value.given_like")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-890 좋아요 주기 업적"
+                                                                                    + " 진행도."
+                                                                                    + " 게이미피케이션 처리가"
+                                                                                    + " 실패하면 null"
+                                                                                    + " (좋아요는 성공)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.given_like.counted")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "이번 요청으로 +1 됐을 때만"
+                                                                                    + " true"
+                                                                                    + " (재클릭·취소·내"
+                                                                                    + " 것은 false)"),
+                                                                fieldWithPath(
+                                                                                "value.given_like.total")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "지금 누적 수 (좋아요를 누른"
+                                                                                    + " 서로 다른 게시물 수"
+                                                                                    + " + 댓글 수)"),
+                                                                fieldWithPath(
+                                                                                "value.given_like.next_required")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "활성 좋아요 주기 업적의 달성"
+                                                                                    + " 기준 중 total"
+                                                                                    + " 보다 큰 가장 작은"
+                                                                                    + " 값. 전부 달성했거나"
+                                                                                    + " 업적이 없으면"
+                                                                                    + " null")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.given_like.remaining")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "next_required −"
+                                                                                    + " total."
+                                                                                    + " next_required"
+                                                                                    + " 가 null 이면"
+                                                                                    + " null")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.given_like.achieved")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "이번 요청으로 +1 된 결과"
+                                                                                    + " total 이 업적"
+                                                                                    + " 달성 기준과"
+                                                                                    + " 같아졌는가 (한 단계"
+                                                                                    + " 달성)."
+                                                                                    + " counted 가"
+                                                                                    + " false 면 항상"
+                                                                                    + " false"))
+                                                        .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.liked").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.counted").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.total").value(10))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.next_required")
+                                .value(50))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.remaining").value(40))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.given_like.achieved").value(true));
+    }
+
+    @Test
+    @DisplayName("LUT-890: 댓글 좋아요 — 좋아요 주기 반영이 실패한 응답은 given_like 가 null")
+    void toggleCommentLike_givenLikeNull() throws Exception {
+        when(feedCommandService.toggleCommentLike(anyLong(), anyLong(), anyString()))
+                .thenReturn(new FeedCommentLikeResponse(true, 1));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/feeds/{feedId}/comments/{commentId}/like", 1L, 1L)
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.liked").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like").hasJsonPath())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like").isEmpty());
     }
 
     @Test

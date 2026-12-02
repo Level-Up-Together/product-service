@@ -1,4 +1,4 @@
--- gamification_db: 업적 + 칭호 + 경험치 + 출석 + MVP + 시즌 보상 + 상점/인벤토리 + 다이아 잔액·원장 + 스티펜드 + 아이템 푸시 로그
+-- gamification_db: 업적 + 칭호 + 경험치 + 출석 + MVP + 시즌 보상 + 상점/인벤토리 + 다이아 잔액·원장 + 스티펜드 + 아이템 푸시 로그 + 좋아요 주기 기록
 -- ⚠ 결제 기록은 지우지 않는다 (LUT-691 결정 2026-11-02, 회계·환불 대응 근거):
 --   user_subscription · subscription_payment_history · diamond_bundle_purchase 는 user_id 를 그대로 둔 채 보존한다.
 --   (users 행이 사라져도 이 표들은 FK 가 없어 남는다. 스토어 키 유니크 제약은 유지되어 같은 스토어 구독을 다른 계정이
@@ -32,6 +32,8 @@ DELETE FROM subscription_stipend      WHERE user_id = :'uid';
 -- LUT-887 추가 (선물 제한 — 선물 원장 shop_gift·shop_gift_funding 은 보존)
 DELETE FROM shop_gift_restriction_log WHERE user_id = :'uid';
 DELETE FROM shop_gift_restriction     WHERE user_id = :'uid';
+-- LUT-890 추가 (좋아요 주기 기록 — 누른 사람 기준. 누른 대상의 주인이 지워져도 남의 기록이라 건드리지 않는다)
+DELETE FROM like_given_log            WHERE user_id = :'uid';
 -- 보존: user_subscription / subscription_payment_history / diamond_bundle_purchase / shop_gift / shop_gift_funding (위 주석 참고)
 
 COMMIT;

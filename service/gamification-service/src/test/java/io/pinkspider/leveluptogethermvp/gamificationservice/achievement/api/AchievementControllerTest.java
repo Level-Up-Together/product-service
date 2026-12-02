@@ -823,6 +823,7 @@ class AchievementControllerTest {
                         .totalTitlesAcquired(5)
                         .rankingPoints(3500L)
                         .totalLikesReceived(120L)
+                        .totalLikesGiven(47L)
                         .friendCount(25)
                         .build();
 
@@ -905,6 +906,14 @@ class AchievementControllerTest {
                                                                                 "value.total_likes_received")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("받은 총 좋아요 수"),
+                                                                fieldWithPath(
+                                                                                "value.total_likes_given")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "LUT-890 좋아요를 누른 서로"
+                                                                                    + " 다른 게시물·댓글 수"
+                                                                                    + " (취소해도 줄지"
+                                                                                    + " 않는다)"),
                                                                 fieldWithPath("value.friend_count")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("친구 수"))
