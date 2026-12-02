@@ -96,10 +96,12 @@ class TowerPresenceControllerTest {
                                                 List.of(), 1380, 1010, "REST", null, null)),
                                 List.of(
                                         TowerNpcView.from(
-                                                TowerTestFixtures.npcWithMotion(3L, 1L),
+                                                TowerTestFixtures.npcWithWalk(3L, 1L),
                                                 TowerNpcCardDto.from(TowerTestFixtures.npcCard()),
                                                 TowerNpcFormView.from(
-                                                        TowerTestFixtures.npcForm(3L), 128))),
+                                                        TowerTestFixtures.npcForm(3L), 128)),
+                                        // LUT-879: 걷는 그림만 있고 산책은 꺼진 NPC — walk 는 null
+                                        TowerNpcView.from(walkOffNpc())),
                                 true,
                                 new TowerTraceView(
                                         4, List.of(new TowerTraceView.Point(1300, 980)))));
@@ -118,6 +120,18 @@ class TowerPresenceControllerTest {
                 .andExpect(jsonPath("$.value.npcs[0].form.entry_count").value(128))
                 .andExpect(jsonPath("$.value.npcs[0].motion.frames[1].x").value(256))
                 .andExpect(jsonPath("$.value.npcs[0].motion.play_mode").value("OCCASIONAL"))
+                .andExpect(jsonPath("$.value.npcs[0].walk_motion.frames[1].x").value(256))
+                .andExpect(jsonPath("$.value.npcs[0].walk_motion.play_mode").value("LOOP"))
+                .andExpect(jsonPath("$.value.npcs[0].walk.enabled").value(true))
+                .andExpect(jsonPath("$.value.npcs[0].walk.range_type").value("MASK"))
+                .andExpect(jsonPath("$.value.npcs[0].walk.radius").value(120))
+                .andExpect(jsonPath("$.value.npcs[0].walk.speed").value(40))
+                .andExpect(jsonPath("$.value.npcs[0].walk.rest_min_seconds").value(3))
+                .andExpect(jsonPath("$.value.npcs[0].walk.rest_max_seconds").value(8))
+                .andExpect(jsonPath("$.value.npcs[0].walk.art_facing").value("RIGHT"))
+                .andExpect(jsonPath("$.value.npcs[1].walk").doesNotExist())
+                .andExpect(jsonPath("$.value.npcs[1].walk_motion.sheet_url").exists())
+                .andExpect(jsonPath("$.value.npcs[1].motion").doesNotExist())
                 .andExpect(jsonPath("$.value.npc_shown").value(true))
                 .andExpect(jsonPath("$.value.traces.completed_today").value(4))
                 .andDo(
@@ -431,7 +445,21 @@ class TowerPresenceControllerTest {
                                                         .description("자리 Y"))
                                         .and(
                                                 TowerNpcAdminInternalControllerTest.motionFields(
+                                                        "value.npcs[]."))
+                                        .and(
+                                                TowerNpcAdminInternalControllerTest
+                                                        .walkMotionFields("value.npcs[]."))
+                                        .and(
+                                                TowerNpcAdminInternalControllerTest.walkFields(
                                                         "value.npcs[]."))));
+    }
+
+    /** LUT-879: 걷는 그림은 있지만 산책을 끈 NPC */
+    private static io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpc
+            walkOffNpc() {
+        var npc = TowerTestFixtures.npc(4L, 1L, true);
+        npc.updateWalkMotion(TowerTestFixtures.npcWalkMotion());
+        return npc;
     }
 
     @Test

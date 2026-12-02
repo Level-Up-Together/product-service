@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.towerservice.domain.dto;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpc;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcWalk;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -50,7 +51,14 @@ public record TowerNpcAdminRequest(
         /** LUT-882: 구독자 전용 — 등록 때 비우면 꺼짐, 수정 때 비우면 그대로 */
         Boolean subscriberOnly,
         /** LUT-882: 구독자가 아닌 사람에게 보여 줄 대체 대사 — 등록 때 비우면 없음, 수정 때 비우면 그대로, 빈 목록이면 비운다(서버 기본 문장) */
-        @Size(max = 50) List<@Valid @NotNull TowerNpcLineDto> lockedLines) {
+        @Size(max = 50) List<@Valid @NotNull TowerNpcLineDto> lockedLines,
+        /**
+         * LUT-879: 걷는 동안의 그림 — {@code motion} 과 같은 모양·같은 검사. 등록 때 비우면 없음, 수정 때 비우면 그대로, sheet_url 이
+         * 비었으면 지운다, 있으면 통째로 바꾼다
+         */
+        @Valid TowerNpcMotionDto walkMotion,
+        /** LUT-879: 산책 설정 — 등록 때 비우면 꺼짐(기본값), 수정 때 비우면 그대로, 있으면 통째로 바꾼다(빠진 값은 기본값) */
+        @Valid TowerNpcWalkDto walk) {
 
     public TowerNpc toEntity(Long floorId) {
         return TowerNpc.builder()
@@ -75,6 +83,8 @@ public record TowerNpcAdminRequest(
                                 : TowerNpc.DEFAULT_BUBBLE_INTERVAL_SECONDS)
                 .card(card != null ? card.toEntityOrNull() : null)
                 .motion(motion != null ? motion.toEntityOrNull() : null)
+                .walkMotion(walkMotion != null ? walkMotion.toEntityOrNull() : null)
+                .walk(walk != null ? walk.toEntity() : TowerNpcWalk.disabled())
                 .subscriberOnly(Boolean.TRUE.equals(subscriberOnly))
                 .lockedLines(new java.util.ArrayList<>(lockedLineEntities()))
                 .lines(

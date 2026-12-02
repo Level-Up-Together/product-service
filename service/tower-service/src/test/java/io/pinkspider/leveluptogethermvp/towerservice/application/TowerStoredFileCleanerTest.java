@@ -44,6 +44,33 @@ class TowerStoredFileCleanerTest {
     }
 
     @Test
+    @DisplayName(
+            "LUT-879: 걷는 그림 시트·산책 영역 마스크로 쓰는 파일은 남긴다 — 서 있는 그림에서 빠진 시트도 걷는 그림이 쓰면 유지, 아무도 안"
+                    + " 쓰면 지운다")
+    void walkReferences() {
+        String mask = "https://cdn.test/tower/mask/walk.png";
+        when(imageStorage.isOwned(SHEET)).thenReturn(true);
+        when(imageStorage.isOwned(mask)).thenReturn(true);
+
+        // 서 있는 그림으로는 아무도 안 쓰지만(0) 걷는 그림으로 쓰는 NPC 가 있다
+        when(towerNpcRepository.countByWalkMotionSheetUrl(SHEET)).thenReturn(1L);
+        cleaner.scheduleCleanup(Set.of(SHEET), Set.of());
+        verify(imageStorage, never()).delete(SHEET);
+
+        when(towerNpcRepository.countByWalkMaskUrl(mask)).thenReturn(1L);
+        cleaner.scheduleCleanup(Set.of(mask), Set.of());
+        verify(imageStorage, never()).delete(mask);
+
+        when(towerNpcRepository.countByWalkMotionSheetUrl(SHEET)).thenReturn(0L);
+        cleaner.scheduleCleanup(Set.of(SHEET), Set.of());
+        verify(imageStorage).delete(SHEET);
+
+        when(towerNpcRepository.countByWalkMaskUrl(mask)).thenReturn(0L);
+        cleaner.scheduleCleanup(Set.of(mask), Set.of());
+        verify(imageStorage).delete(mask);
+    }
+
+    @Test
     @DisplayName("아직 쓰는 주소(stillUsed)·우리 저장소가 아닌 주소는 후보가 아니다")
     void notCandidates() {
         cleaner.scheduleCleanup(Set.of(SHEET), Set.of(SHEET));

@@ -292,6 +292,41 @@ class TowerFloorAdminServiceTest {
         verify(imageStorage, org.mockito.Mockito.never()).delete(npcB.getProfileImageUrl());
     }
 
+    @Test
+    @DisplayName(
+            "LUT-879 삭제: 층 NPC 의 걷는 그림 시트·산책 영역 마스크(와 서 있는 그림 시트)도 정리한다 — 그런 파일이 없는 NPC 는 프로필"
+                    + " 이미지만")
+    void deleteCleansNpcWalkFiles() {
+        TowerFloor f1 = floor(1L, 1, null, true, true);
+        TowerFloor f2 = floor(2L, 2, 5, false, false);
+        when(towerFloorRepository.findById(2L)).thenReturn(java.util.Optional.of(f2));
+        when(towerFloorRepository.findAllByOrderByFloorNumberAsc()).thenReturn(List.of(f1, f2));
+        var walking =
+                io.pinkspider.leveluptogethermvp.towerservice.TowerTestFixtures.npcWithWalk(1L, 2L);
+        var plain =
+                io.pinkspider.leveluptogethermvp.towerservice.TowerTestFixtures.npc(2L, 2L, true);
+        // 산책 설정이 아예 없는 행도 견딘다
+        org.springframework.test.util.ReflectionTestUtils.setField(plain, "walk", null);
+        when(towerNpcRepository.findAllByFloorId(2L)).thenReturn(List.of(walking, plain));
+        String idleSheet = walking.getMotion().getSheetUrl();
+        String walkSheet = walking.getWalkMotion().getSheetUrl();
+        String walkMask = walking.getWalk().getMaskUrl();
+        // 우리 저장소 파일은 NPC 의 시트·마스크뿐
+        when(imageStorage.isOwned(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(
+                        inv ->
+                                java.util.Set.of(idleSheet, walkSheet, walkMask)
+                                        .contains(inv.<String>getArgument(0)));
+
+        service.delete(2L);
+
+        verify(imageStorage).delete(idleSheet);
+        verify(imageStorage).delete(walkSheet);
+        verify(imageStorage).delete(walkMask);
+        verify(imageStorage, never()).delete(walking.getProfileImageUrl());
+        verify(imageStorage, never()).delete(plain.getProfileImageUrl());
+    }
+
     private static final String OLD_OCCLUSION = "https://cdn/tower/mask/occlusion-old.png";
     private static final String OLD_SNOW = "https://cdn/tower/mask/snow-old.png";
     private static final String OLD_STAIRS = "https://cdn/tower/mask/stairs-old.png";

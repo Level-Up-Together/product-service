@@ -27,5 +27,11 @@ public interface TowerNpcRepository extends JpaRepository<TowerNpc, Long> {
     /** LUT-864: 움직이는 그림 시트를 아직 쓰는 NPC 수(안 쓰게 된 파일 정리) */
     long countByMotionSheetUrl(String motionSheetUrl);
 
+    /** LUT-879: 걷는 그림 시트로 아직 쓰는 NPC 수 — 같은 시트를 서 있는 그림·걷는 그림이 함께 쓸 수 있어 둘 다 본다 */
+    long countByWalkMotionSheetUrl(String walkMotionSheetUrl);
+
+    /** LUT-879: 산책 영역 마스크로 아직 쓰는 NPC 수 */
+    long countByWalkMaskUrl(String walkMaskUrl);
+
     List<TowerNpc> findAllByFloorId(Long floorId);
 }

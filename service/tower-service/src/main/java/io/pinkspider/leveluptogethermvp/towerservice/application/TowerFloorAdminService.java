@@ -145,6 +145,12 @@ public class TowerFloorAdminService {
             if (npc.getCard() != null && npc.getCard().getImageUrl() != null) {
                 files.add(npc.getCard().getImageUrl()); // LUT-733: 창 이미지도
             }
+            // LUT-879: 걷는 그림 시트·산책 영역 마스크도 (서 있는 그림 시트 LUT-864 포함)
+            files.addAll(
+                    TowerStoredFileCleaner.urls(
+                            npc.getMotion() != null ? npc.getMotion().getSheetUrl() : null,
+                            npc.getWalkMotion() != null ? npc.getWalkMotion().getSheetUrl() : null,
+                            npc.getWalk() != null ? npc.getWalk().getMaskUrl() : null));
         }
         towerFloorRepository.delete(floor);
         maskCache.evict(floor);
