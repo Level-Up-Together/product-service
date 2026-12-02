@@ -4,6 +4,7 @@ import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.DeviceTok
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.DeviceTokenResponse;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken;
 import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.DeviceTokenRepository;
+import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.NotificationRepository;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,8 @@ public class DeviceTokenService {
 
     private final DeviceTokenRepository deviceTokenRepository;
     private final FcmPushService fcmPushService;
+    private final NotificationRepository notificationRepository;
+    private final DeferredBadgeUpdater deferredBadgeUpdater;
 
     /** 디바이스 토큰 등록/업데이트 - 한 유저당 하나의 활성 디바이스만 유지 - 새 디바이스 등록 시 기존 디바이스 비활성화 */
     @Transactional(transactionManager = "notificationTransactionManager")
@@ -146,23 +149,37 @@ public class DeviceTokenService {
                 .toList();
     }
 
-    /** 배지 카운트 초기화 (앱 접속 시) */
+    /**
+     * {@code POST /device-tokens/badge/reset} — 이름은 reset 이지만 뜻은 "앱 아이콘 숫자를 실제 미읽음 수로 맞추기"
+     * (LUT-891).
+     *
+     * <p>예전엔 카운터를 무조건 0 으로 만들어, 미읽음이 남아 있어도 앱을 새로 켜면 아이콘이 지워졌다(헤더 3, 아이콘 0). 이제 카운터 = 알림 summary 의
+     * {@code unread_count} 이고, 같은 수의 badge-only 푸시를 응답 뒤 조금 늦게 보낸다 — 구 앱은 이 응답을 받은 뒤 아이콘을 0 으로 지우므로
+     * 푸시가 그보다 늦게 닿아야 숫자가 되살아난다({@link DeferredBadgeUpdater}). 엔드포인트·응답 모양은 그대로(하위호환).
+     */
     @Transactional(transactionManager = "notificationTransactionManager")
     public void resetBadgeCount(String userId) {
-        log.debug("Resetting badge count for user: {}", userId);
-        deviceTokenRepository.resetBadgeCountByUserId(userId);
+        int unreadCount = notificationRepository.countUnreadByUserId(userId);
+        log.debug(
+                "Aligning badge count to unread for user: {}, unreadCount={}", userId, unreadCount);
+        saveBadgeCount(userId, unreadCount);
+        deferredBadgeUpdater.schedule(userId);
     }
 
     /** 배지 카운트를 실제 읽지 않은 알림 수에 맞춰 동기화 + silent push 전송 */
     @Transactional(transactionManager = "notificationTransactionManager")
     public void syncBadgeCount(String userId, int unreadCount) {
         log.debug("Syncing badge count for user: {}, unreadCount={}", userId, unreadCount);
+        saveBadgeCount(userId, unreadCount);
+        fcmPushService.sendBadgeUpdate(userId, unreadCount);
+    }
+
+    private void saveBadgeCount(String userId, int unreadCount) {
         if (unreadCount == 0) {
             deviceTokenRepository.resetBadgeCountByUserId(userId);
         } else {
             deviceTokenRepository.setBadgeCountByUserId(userId, unreadCount);
         }
-        fcmPushService.sendBadgeUpdate(userId, unreadCount);
     }
 
     /** 사용자를 길드 토픽에 구독 */

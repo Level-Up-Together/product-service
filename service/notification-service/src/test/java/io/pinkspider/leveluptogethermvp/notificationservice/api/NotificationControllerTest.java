@@ -254,7 +254,12 @@ class NotificationControllerTest {
                                                                         .description("알림 요약"),
                                                                 fieldWithPath("value.unread_count")
                                                                         .type(JsonFieldType.NUMBER)
-                                                                        .description("읽지 않은 알림 수"),
+                                                                        .description(
+                                                                                "읽지 않은 알림 수 — 앱 아이콘"
+                                                                                    + " 숫자(푸시"
+                                                                                    + " aps.badge)와"
+                                                                                    + " 같은 출처"
+                                                                                    + " (LUT-891)"),
                                                                 fieldWithPath("value.total_count")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("전체 알림 수"))
@@ -358,7 +363,10 @@ class NotificationControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("Notification")
-                                                        .description("알림 삭제 (JWT 토큰 인증 필요)")
+                                                        .description(
+                                                                "알림 삭제 (JWT 토큰 인증 필요) — 읽지 않은"
+                                                                    + " 알림이었으면 앱 아이콘 숫자도 남은 미읽음 수로"
+                                                                    + " 맞춘다 (LUT-891)")
                                                         .pathParameters(
                                                                 parameterWithName("notificationId")
                                                                         .type(SimpleType.NUMBER)

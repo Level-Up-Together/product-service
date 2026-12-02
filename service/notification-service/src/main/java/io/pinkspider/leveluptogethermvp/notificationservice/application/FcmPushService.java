@@ -4,29 +4,43 @@ import com.google.firebase.messaging.*;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.PushMessageRequest;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken;
 import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.DeviceTokenRepository;
+import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.NotificationRepository;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** FCM 푸시 알림 서비스 */
+/**
+ * FCM 푸시 알림 서비스
+ *
+ * <p>LUT-891: iOS 푸시의 {@code aps.badge}(앱 아이콘 숫자)는 보내는 순간의 알림 미읽음 수({@link
+ * NotificationRepository#countUnreadByUserId}) — 웹 헤더가 읽는 summary {@code unread_count} 와 같은 출처다.
+ * 예전엔 디바이스 토큰 카운터를 푸시마다 +1 해서 실었는데, 읽음·삭제·인앱 알림 없는 푸시에서 카운터가 미읽음 수와 어긋나 "다 읽었는데 아이콘 1" 이 남았다. 이 푸시의
+ * 알림 행은 {@code NotificationService} 가 커밋 뒤에 스트림에 적재하므로 이미 미읽음 수에 들어 있고, 알림 행 없이 나가는 푸시(테스트 푸시 등)는
+ * 숫자를 올리지 않는다. {@code device_token.badge_count} 는 같은 값으로 맞춰 둔다(응답 호환용 기록).
+ */
 @Slf4j
 @Service
 public class FcmPushService {
 
     private final FirebaseMessaging firebaseMessaging;
     private final DeviceTokenRepository deviceTokenRepository;
+    private final NotificationRepository notificationRepository;
 
     @Autowired
     public FcmPushService(
             @Autowired(required = false) FirebaseMessaging firebaseMessaging,
-            DeviceTokenRepository deviceTokenRepository) {
+            DeviceTokenRepository deviceTokenRepository,
+            NotificationRepository notificationRepository) {
         this.firebaseMessaging = firebaseMessaging;
         this.deviceTokenRepository = deviceTokenRepository;
+        this.notificationRepository = notificationRepository;
     }
 
     /** 단일 사용자에게 푸시 알림 전송 */
@@ -43,12 +57,13 @@ public class FcmPushService {
             return;
         }
 
-        // 배지 카운트 증가
-        deviceTokenRepository.incrementBadgeCountByUserId(userId);
+        // LUT-891: 아이콘 숫자 = 지금 미읽음 수 (카운터 +1 이 아니다)
+        int badge = notificationRepository.countUnreadByUserId(userId);
+        tokens.forEach(token -> token.syncBadgeCount(badge));
 
         for (DeviceToken token : tokens) {
             try {
-                Message message = buildMessage(token, request);
+                Message message = buildMessage(token, request, badge);
                 String response = firebaseMessaging.send(message);
                 log.debug("Successfully sent message to user {}: {}", userId, response);
             } catch (FirebaseMessagingException e) {
@@ -57,7 +72,11 @@ public class FcmPushService {
         }
     }
 
-    /** 여러 사용자에게 푸시 알림 전송 */
+    /**
+     * 여러 사용자에게 푸시 알림 전송
+     *
+     * <p>지금은 {@code user_ids} 로 발행하는 곳이 없다(어드민 캠페인도 유저마다 알림을 만들어 {@link #sendToUser} 로 간다).
+     */
     @Transactional(transactionManager = "notificationTransactionManager")
     public void sendToUsers(List<String> userIds, PushMessageRequest request) {
         if (firebaseMessaging == null) {
@@ -71,15 +90,14 @@ public class FcmPushService {
             return;
         }
 
-        // 배지 카운트 증가
-        for (String userId : userIds) {
-            deviceTokenRepository.incrementBadgeCountByUserId(userId);
+        // LUT-891: 유저마다 각자의 미읽음 수 — 유저 수만큼 세지 않고 한 번에 묶어 센다
+        Map<String, Integer> unreadByUser = countUnreadByUser(tokens);
+        List<Message> messages = new ArrayList<>(tokens.size());
+        for (DeviceToken token : tokens) {
+            int badge = unreadByUser.getOrDefault(token.getUserId(), 0);
+            token.syncBadgeCount(badge);
+            messages.add(buildMessage(token, request, badge));
         }
-
-        List<Message> messages =
-                tokens.stream()
-                        .map(token -> buildMessage(token, request))
-                        .collect(Collectors.toList());
 
         try {
             BatchResponse batchResponse = firebaseMessaging.sendEach(messages);
@@ -95,7 +113,12 @@ public class FcmPushService {
         }
     }
 
-    /** 토픽으로 푸시 알림 전송 (길드 채팅 등) */
+    /**
+     * 토픽으로 푸시 알림 전송 (길드 채팅 등)
+     *
+     * <p>LUT-891: 인앱 알림 행이 없는 푸시라 {@code aps.badge} 를 싣지 않는다 — iOS 는 badge 가 없으면 아이콘 숫자를 그대로 둔다.
+     * (지금은 토픽으로 발행하는 곳이 없다.)
+     */
     public void sendToTopic(String topic, PushMessageRequest request) {
         if (firebaseMessaging == null) {
             log.warn("Firebase is not initialized. Skipping push notification.");
@@ -212,8 +235,24 @@ public class FcmPushService {
         }
     }
 
-    /** FCM 메시지 빌드 */
-    private Message buildMessage(DeviceToken token, PushMessageRequest request) {
+    /** 토큰 주인들의 미읽음 수 (한 번의 쿼리). 미읽음이 없는 유저는 맵에 없다. */
+    private Map<String, Integer> countUnreadByUser(List<DeviceToken> tokens) {
+        Set<String> userIds =
+                tokens.stream().map(DeviceToken::getUserId).collect(Collectors.toSet());
+        Map<String, Integer> unreadByUser = new HashMap<>();
+        for (NotificationRepository.UserUnreadCount row :
+                notificationRepository.countUnreadByUserIds(userIds)) {
+            unreadByUser.put(row.getUserId(), Math.toIntExact(row.getUnreadCount()));
+        }
+        return unreadByUser;
+    }
+
+    /**
+     * FCM 메시지 빌드
+     *
+     * @param badge iOS 앱 아이콘 숫자 — 알림 미읽음 수 (LUT-891)
+     */
+    private Message buildMessage(DeviceToken token, PushMessageRequest request, int badge) {
         Message.Builder builder =
                 Message.builder()
                         .setToken(token.getFcmToken())
@@ -233,11 +272,7 @@ public class FcmPushService {
         if (token.getDeviceType() == DeviceToken.DeviceType.IOS) {
             builder.setApnsConfig(
                     ApnsConfig.builder()
-                            .setAps(
-                                    Aps.builder()
-                                            .setBadge(token.getBadgeCount() + 1)
-                                            .setSound("default")
-                                            .build())
+                            .setAps(Aps.builder().setBadge(badge).setSound("default").build())
                             .build());
         } else {
             // LUT-329: click_action 은 Intent action 문자열이라 웹 경로를 넣으면 매칭되는
