@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.feedservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -10,6 +11,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
@@ -73,6 +76,10 @@ public class FeedComment extends LocalDateTimeBaseEntity {
     @Comment("댓글 내용")
     private String content;
 
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-892, 댓글 내용의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
     @Comment("상위 댓글 (NULL이면 최상위 댓글, 1-depth 제한)")
@@ -109,5 +116,15 @@ public class FeedComment extends LocalDateTimeBaseEntity {
         this.isDeleted = true;
         this.deletedAt = LocalDateTime.now();
         this.content = "[삭제된 댓글입니다]";
+    }
+
+    /** LUT-892: 저장·수정 때 원문 언어를 다시 판정한다. 삭제된 댓글은 내용이 안내 문구로 바뀌므로 다시 판정하지 않는다(번역도 하지 않는다). */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        if (Boolean.TRUE.equals(isDeleted)) {
+            return;
+        }
+        this.sourceLocale = ContentLanguageDetector.detect(content);
     }
 }

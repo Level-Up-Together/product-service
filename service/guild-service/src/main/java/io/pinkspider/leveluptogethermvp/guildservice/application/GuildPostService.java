@@ -438,21 +438,28 @@ public class GuildPostService {
     // Helper 메서드
     // =====================================================
 
+    /** LUT-892: 피드와 같은 규칙 — 원문 언어가 읽는 사람 언어와 같으면 Google 을 부르지 않는다 */
     private TranslationInfo translatePost(GuildPost post, String targetLocale) {
         return translationService.translateContent(
                 ContentType.GUILD_POST,
                 post.getId(),
                 post.getTitle(),
                 post.getContent(),
+                post.getSourceLocale(),
                 targetLocale);
     }
 
     private TranslationInfo translateComment(GuildPostComment comment, String targetLocale) {
-        if (comment.getIsDeleted()) {
-            return TranslationInfo.notTranslated("ko");
+        if (Boolean.TRUE.equals(comment.getIsDeleted())) {
+            return TranslationInfo.notTranslated(comment.getSourceLocale());
         }
         return translationService.translateContent(
-                ContentType.GUILD_COMMENT, comment.getId(), comment.getContent(), targetLocale);
+                ContentType.GUILD_COMMENT,
+                comment.getId(),
+                null,
+                comment.getContent(),
+                comment.getSourceLocale(),
+                targetLocale);
     }
 
     private Guild findActiveGuild(Long guildId) {

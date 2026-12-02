@@ -47,6 +47,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -1758,10 +1759,12 @@ class FeedQueryServiceTest {
     class TranslateFeedTest {
 
         @Test
-        @DisplayName("기본 언어(en)로 공개 피드를 조회하면 번역 서비스를 호출하지 않는다")
-        void getPublicFeeds_defaultLocale_noTranslation() {
+        @DisplayName("LUT-892: 영어 독자도 번역 대상 — 피드의 원문 언어를 함께 넘긴다")
+        @SuppressWarnings("unchecked")
+        void getPublicFeeds_englishReader_translates() {
             // given
             ActivityFeed feed = createTestFeed(1L, TEST_USER_ID);
+            feed.setSourceLocale("ko");
             Page<ActivityFeed> feedPage = new PageImpl<>(List.of(feed));
 
             when(activityFeedRepository.findAccessibleFeeds(
@@ -1773,16 +1776,33 @@ class FeedQueryServiceTest {
                     .thenReturn(Collections.emptyMap());
 
             // when
-            feedQueryService.getPublicFeeds(TEST_USER_ID, 0, 10, "en");
+            Page<ActivityFeedResponse> result =
+                    feedQueryService.getPublicFeeds(TEST_USER_ID, 0, 10, "en");
 
-            // then - 기본 언어이므로 translationService 호출 안됨
-            org.mockito.Mockito.verify(translationService, org.mockito.Mockito.never())
-                    .translateContent(any(), any(), any(), any(), any());
+            // then - 영어도 다른 언어와 같은 규칙 (예전엔 en 이면 건너뛰었다)
+            ArgumentCaptor<List<TranslationService.BatchItem>> captor =
+                    ArgumentCaptor.forClass(List.class);
+            verify(translationService)
+                    .translateContents(
+                            eq(io.pinkspider.global.translation.enums.ContentType.FEED),
+                            captor.capture(),
+                            eq("en"));
+            assertThat(captor.getValue())
+                    .singleElement()
+                    .satisfies(
+                            item -> {
+                                assertThat(item.contentId()).isEqualTo(1L);
+                                assertThat(item.sourceLocale()).isEqualTo("ko");
+                            });
+            // 번역 결과가 없으면 원문 언어만 담은 "번역 안 됨"
+            assertThat(result.getContent().get(0).getTranslation().isTranslated()).isFalse();
+            assertThat(result.getContent().get(0).getTranslation().getSourceLocale())
+                    .isEqualTo("ko");
         }
 
         @Test
-        @DisplayName("acceptLanguage가 null이면 기본 언어로 처리되어 번역을 호출하지 않는다")
-        void getPublicFeeds_nullLocale_noTranslation() {
+        @DisplayName("acceptLanguage가 null이면 기본 언어(en)로 번역을 요청한다")
+        void getPublicFeeds_nullLocale_translatesToDefault() {
             // given
             ActivityFeed feed = createTestFeed(1L, TEST_USER_ID);
             Page<ActivityFeed> feedPage = new PageImpl<>(List.of(feed));
@@ -1798,9 +1818,8 @@ class FeedQueryServiceTest {
             // when
             feedQueryService.getPublicFeeds(TEST_USER_ID, 0, 10, null);
 
-            // then - null locale도 기본 언어 처리
-            org.mockito.Mockito.verify(translationService, org.mockito.Mockito.never())
-                    .translateContent(any(), any(), any(), any(), any());
+            // then - null locale 은 기본 언어(en)
+            verify(translationService).translateContents(any(), anyList(), eq("en"));
         }
     }
 
@@ -1842,14 +1861,17 @@ class FeedQueryServiceTest {
             // when
             feedQueryService.getComments(feedId, TEST_USER_ID, 0, 10, "en");
 
-            // then - 삭제된 댓글은 번역 안 함
-            org.mockito.Mockito.verify(translationService, org.mockito.Mockito.never())
-                    .translateContent(any(), any(), any(), any());
+            // then - 삭제된 댓글은 번역 대상에서 빠진다
+            verify(translationService)
+                    .translateContents(
+                            eq(io.pinkspider.global.translation.enums.ContentType.FEED_COMMENT),
+                            eq(List.of()),
+                            eq("en"));
         }
 
         @Test
-        @DisplayName("기본 언어(en) 댓글 조회 시 번역을 호출하지 않는다")
-        void getComments_defaultLocale_noTranslation() {
+        @DisplayName("LUT-892: 영어 독자의 댓글 조회도 번역을 요청한다 — 댓글의 원문 언어를 함께 넘긴다")
+        void getComments_englishReader_translates() {
             // given
             Long feedId = 1L;
             ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
@@ -1861,6 +1883,7 @@ class FeedQueryServiceTest {
                             .userNickname("테스트유저")
                             .content("댓글")
                             .isDeleted(false)
+                            .sourceLocale("ko")
                             .build();
             setId(comment, 2L);
 
@@ -1879,11 +1902,17 @@ class FeedQueryServiceTest {
                     .thenReturn(Collections.emptyMap());
 
             // when
-            feedQueryService.getComments(feedId, TEST_USER_ID, 0, 10, "en");
+            Page<FeedCommentResponse> result =
+                    feedQueryService.getComments(feedId, TEST_USER_ID, 0, 10, "en");
 
-            // then - 기본 언어이므로 번역 안 함
-            org.mockito.Mockito.verify(translationService, org.mockito.Mockito.never())
-                    .translateContent(any(), any(), any(), any());
+            // then
+            verify(translationService)
+                    .translateContents(
+                            eq(io.pinkspider.global.translation.enums.ContentType.FEED_COMMENT),
+                            eq(List.of(new TranslationService.BatchItem(2L, null, "댓글", "ko"))),
+                            eq("en"));
+            assertThat(result.getContent().get(0).getTranslation().getSourceLocale())
+                    .isEqualTo("ko");
         }
     }
 
@@ -2811,8 +2840,12 @@ class FeedQueryServiceTest {
             // when
             feedQueryService.getComments(feedId, TEST_USER_ID, 0, 10, "ja");
 
-            // then — 삭제된 댓글은 번역 호출 안됨
-            verify(translationService, never()).translateContent(any(), any(), any(), any());
+            // then — 삭제된 댓글은 번역 대상에서 빠진다
+            verify(translationService)
+                    .translateContents(
+                            eq(io.pinkspider.global.translation.enums.ContentType.FEED_COMMENT),
+                            eq(List.of()),
+                            eq("ja"));
         }
     }
 
@@ -3601,7 +3634,7 @@ class FeedQueryServiceTest {
         void getFeed_nonDefaultLocale_callsTranslation() {
             ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
             when(activityFeedRepository.findById(1L)).thenReturn(Optional.of(feed));
-            when(translationService.translateContent(any(), eq(1L), any(), any(), eq("ja")))
+            when(translationService.translateContent(any(), eq(1L), any(), any(), any(), eq("ja")))
                     .thenReturn(
                             io.pinkspider.global.translation.dto.TranslationInfo.notTranslated(
                                     "en"));
@@ -3609,7 +3642,27 @@ class FeedQueryServiceTest {
             ActivityFeedResponse result = feedQueryService.getFeed(1L, null, "ja");
 
             assertThat(result).isNotNull();
-            verify(translationService).translateContent(any(), eq(1L), any(), any(), eq("ja"));
+            verify(translationService)
+                    .translateContent(any(), eq(1L), any(), any(), any(), eq("ja"));
+        }
+
+        @Test
+        @DisplayName("LUT-892: 영어(en)로 피드 상세를 조회해도 원문 언어와 함께 번역을 요청한다")
+        void getFeed_englishReader_callsTranslationWithSourceLocale() {
+            ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
+            feed.setSourceLocale("ko");
+            when(activityFeedRepository.findById(1L)).thenReturn(Optional.of(feed));
+
+            feedQueryService.getFeed(1L, null, "en");
+
+            verify(translationService)
+                    .translateContent(
+                            eq(io.pinkspider.global.translation.enums.ContentType.FEED),
+                            eq(1L),
+                            eq(feed.getTitle()),
+                            eq(feed.getDescription()),
+                            eq("ko"),
+                            eq("en"));
         }
 
         // ---------- localizeUserTitles / enrichAuthorLiveInfo ----------

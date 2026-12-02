@@ -56,8 +56,13 @@ public class GoogleTranslationResponse {
 
     /** 모든 번역 결과 텍스트 반환 */
     public List<String> getAllTranslatedTexts() {
+        return getAllTranslations().stream().map(Translation::getTranslatedText).toList();
+    }
+
+    /** 모든 번역 결과 (요청 순서 그대로, 번역문 + 감지된 원문 언어). 없으면 빈 목록 — LUT-892 */
+    public List<Translation> getAllTranslations() {
         if (data != null && data.getTranslations() != null) {
-            return data.getTranslations().stream().map(Translation::getTranslatedText).toList();
+            return data.getTranslations();
         }
         return List.of();
     }

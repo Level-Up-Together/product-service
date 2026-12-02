@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.feedservice.infrastructure;
 
 import io.pinkspider.global.enums.TitleRarity;
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeed;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.ActivityType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
@@ -318,4 +319,20 @@ public interface ActivityFeedRepository extends JpaRepository<ActivityFeed, Long
     // Admin 통계: 특정 시간 이후 생성된 피드 카운트
     @Query("SELECT COUNT(f) FROM ActivityFeed f WHERE f.createdAt >= :since")
     long countByCreatedAtSince(@Param("since") LocalDateTime since);
+
+    /** LUT-892 백필: 원문 언어가 비어 있는 피드를 ID 순으로 (제목·설명만) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(f.id, f.title,"
+                    + " f.description) FROM ActivityFeed f WHERE f.sourceLocale IS NULL AND f.id >"
+                    + " :afterId ORDER BY f.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-892 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "feedTransactionManager")
+    @Query(
+            "UPDATE ActivityFeed f SET f.sourceLocale = :sourceLocale WHERE f.id IN :ids AND"
+                    + " f.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }
