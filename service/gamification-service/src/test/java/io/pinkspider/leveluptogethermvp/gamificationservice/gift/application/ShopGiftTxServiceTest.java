@@ -22,6 +22,7 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondBalanceResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.entity.DiamondBundlePurchase;
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.enums.DiamondPurchaseStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.infrastructure.DiamondBundlePurchaseRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.experience.application.UserExperienceService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.exception.ShopGiftError;
@@ -39,6 +40,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.entity.U
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.enums.ShopItemType;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.infrastructure.ShopItemRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.infrastructure.UserItemRepository;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -108,6 +110,12 @@ class ShopGiftTxServiceTest {
     }
 
     private static DiamondBundlePurchase purchase(Long id, int diamondCount) {
+        return purchase(id, diamondCount, DiamondPurchaseStatus.PAID);
+    }
+
+    /** 결제 시각은 ID 순(1분 간격)으로 둔다 — 순서를 바꿔야 하는 테스트만 따로 고친다 */
+    private static DiamondBundlePurchase purchase(
+            Long id, int diamondCount, DiamondPurchaseStatus status) {
         DiamondBundlePurchase purchase =
                 DiamondBundlePurchase.builder()
                         .userId(SENDER)
@@ -116,8 +124,10 @@ class ShopGiftTxServiceTest {
                         .storeProductId("diamond_box_1")
                         .storeTransactionId("tx-" + id)
                         .diamondCount(diamondCount)
+                        .status(status)
                         .build();
         setId(purchase, id);
+        purchase.setCreatedAt(LocalDateTime.of(2026, 12, 1, 0, 0).plusMinutes(id));
         return purchase;
     }
 
@@ -143,7 +153,7 @@ class ShopGiftTxServiceTest {
                 .thenReturn(UserDiamondBalanceResponse.of(5, 100));
         lenient().when(diamondService.getSpentPinkTotal(SENDER)).thenReturn(0L);
         lenient()
-                .when(purchaseRepository.findByUserIdOrderByCreatedAtAscIdAsc(SENDER))
+                .when(purchaseRepository.findByUserIdForUpdate(SENDER))
                 .thenReturn(List.of(purchase(11L, 100)));
         lenient()
                 .when(diamondService.spendPinkForGift(SENDER, PRICE, ITEM_ID, "별빛 날개"))
@@ -416,14 +426,21 @@ class ShopGiftTxServiceTest {
         }
 
         @Test
-        @DisplayName("핑크 출처는 차감 전에 계산하고, 차감 → 선물 → 출처 → 인벤토리 순서로 쓴다")
+        @DisplayName("결제 건을 잠근 뒤 핑크 출처를 차감 전에 계산하고, 차감 → 선물 → 출처 → 인벤토리 순서로 쓴다")
         void writeOrder() {
             givenAllChecksPass();
 
             service.send(SENDER, request(null), null);
 
             InOrder order =
-                    inOrder(diamondService, giftRepository, fundingRepository, userItemRepository);
+                    inOrder(
+                            purchaseRepository,
+                            diamondService,
+                            giftRepository,
+                            fundingRepository,
+                            userItemRepository);
+            // 결제 건을 먼저 잠근 뒤(환불 처리와 줄 세우기) 쓴 양을 읽어 출처를 계산한다
+            order.verify(purchaseRepository).findByUserIdForUpdate(SENDER);
             order.verify(diamondService).getSpentPinkTotal(SENDER);
             order.verify(diamondService).spendPinkForGift(SENDER, PRICE, ITEM_ID, "별빛 날개");
             order.verify(giftRepository).saveAndFlush(any(ShopGift.class));
@@ -436,7 +453,7 @@ class ShopGiftTxServiceTest {
         void fundingAcrossPurchases() {
             givenAllChecksPass();
             // 결제 1번 20개(15개 이미 씀) + 2번 10개 → 가격 30 = 1번 5 + 2번 10 + 추적 불가 15
-            when(purchaseRepository.findByUserIdOrderByCreatedAtAscIdAsc(SENDER))
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
                     .thenReturn(List.of(purchase(11L, 20), purchase(12L, 10)));
             when(diamondService.getSpentPinkTotal(SENDER)).thenReturn(15L);
 
@@ -466,7 +483,7 @@ class ShopGiftTxServiceTest {
             assertThat(response.pinkSpent()).isZero();
             verify(diamondService).spendPinkForGift(SENDER, 0, ITEM_ID, "별빛 날개");
             verify(fundingRepository, never()).save(any());
-            verify(purchaseRepository, never()).findByUserIdOrderByCreatedAtAscIdAsc(anyString());
+            verify(purchaseRepository, never()).findByUserIdForUpdate(anyString());
         }
 
         @Test
@@ -481,6 +498,138 @@ class ShopGiftTxServiceTest {
                             null);
 
             assertThat(response.recipientUserId()).isEqualTo(RECIPIENT);
+        }
+    }
+
+    @Nested
+    @DisplayName("환불된 결제의 핑크 — 출처에 환불된 결제 건이 걸리면 선물할 수 없다 (121019)")
+    class RefundedPink {
+
+        @Test
+        @DisplayName("이 선물의 핑크가 환불된 결제 건에서 나오면 121019 (403) — 차감·선물·지급·알림 없음")
+        void fundedByRefundedPurchase() {
+            givenAllChecksPass();
+            // 결제 1번(환불됨) 100개 중 아직 하나도 안 썼다 → 가격 30 은 전부 1번에서 나온다
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
+                    .thenReturn(List.of(purchase(11L, 100, DiamondPurchaseStatus.REFUNDED)));
+
+            assertRejected(
+                    () -> service.send(SENDER, request(null), KEY), ShopGiftError.REFUNDED_PINK);
+            verifyNothingWritten();
+        }
+
+        @Test
+        @DisplayName("출처가 환불된 결제 건과 정상 결제 건에 걸쳐 있어도(하나라도) 거절한다")
+        void partlyFundedByRefundedPurchase() {
+            givenAllChecksPass();
+            // 1번(환불됨) 20개 중 10개 씀 → 가격 30 = 1번 남은 10 + 2번 20
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
+                    .thenReturn(
+                            List.of(
+                                    purchase(11L, 20, DiamondPurchaseStatus.REFUNDED),
+                                    purchase(12L, 50)));
+            when(diamondService.getSpentPinkTotal(SENDER)).thenReturn(10L);
+
+            assertRejected(
+                    () -> service.send(SENDER, request(null), null), ShopGiftError.REFUNDED_PINK);
+            verifyNothingWritten();
+        }
+
+        @Test
+        @DisplayName("환불된 결제 건의 핑크를 이미 다 썼으면(출처가 다음 결제 건으로 넘어감) 선물할 수 있다")
+        void refundedPurchaseAlreadyConsumed() {
+            givenAllChecksPass();
+            // 1번(환불됨) 20개를 본인 구매에 다 썼다 → 가격 30 은 전부 2번(정상)에서 나온다
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
+                    .thenReturn(
+                            List.of(
+                                    purchase(11L, 20, DiamondPurchaseStatus.REFUNDED),
+                                    purchase(12L, 50)));
+            when(diamondService.getSpentPinkTotal(SENDER)).thenReturn(20L);
+
+            ShopGiftSendResponse response = service.send(SENDER, request(null), null);
+
+            assertThat(response.giftId()).isEqualTo(501L);
+            ArgumentCaptor<ShopGiftFunding> captor = ArgumentCaptor.forClass(ShopGiftFunding.class);
+            verify(fundingRepository).save(captor.capture());
+            assertThat(captor.getValue().getPurchaseId()).isEqualTo(12L);
+            assertThat(captor.getValue().getPinkAmount()).isEqualTo(PRICE);
+        }
+
+        @Test
+        @DisplayName("이 선물 뒤쪽에 있는 결제 건이 환불됐어도(아직 그 핑크 차례가 아님) 선물할 수 있다")
+        void laterRefundedPurchaseNotReached() {
+            givenAllChecksPass();
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
+                    .thenReturn(
+                            List.of(
+                                    purchase(11L, 100),
+                                    purchase(12L, 50, DiamondPurchaseStatus.REFUNDED)));
+
+            ShopGiftSendResponse response = service.send(SENDER, request(null), null);
+
+            assertThat(response.giftId()).isEqualTo(501L);
+        }
+
+        @Test
+        @DisplayName("결제 건으로 추적되지 않는 핑크(결제 건 없음)는 통과한다 — 출처 행은 purchase_id 없이 남는다")
+        void untrackedPinkPasses() {
+            givenAllChecksPass();
+            when(purchaseRepository.findByUserIdForUpdate(SENDER)).thenReturn(List.of());
+
+            ShopGiftSendResponse response = service.send(SENDER, request(null), null);
+
+            assertThat(response.giftId()).isEqualTo(501L);
+            ArgumentCaptor<ShopGiftFunding> captor = ArgumentCaptor.forClass(ShopGiftFunding.class);
+            verify(fundingRepository).save(captor.capture());
+            assertThat(captor.getValue().getPurchaseId()).isNull();
+            assertThat(captor.getValue().getPinkAmount()).isEqualTo(PRICE);
+        }
+
+        @Test
+        @DisplayName("환불된 결제 건을 다 쓰고 남은 몫이 추적되지 않는 핑크뿐이어도 통과한다")
+        void refundedConsumedThenUntracked() {
+            givenAllChecksPass();
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
+                    .thenReturn(List.of(purchase(11L, 20, DiamondPurchaseStatus.REFUNDED)));
+            when(diamondService.getSpentPinkTotal(SENDER)).thenReturn(25L);
+
+            service.send(SENDER, request(null), null);
+
+            ArgumentCaptor<ShopGiftFunding> captor = ArgumentCaptor.forClass(ShopGiftFunding.class);
+            verify(fundingRepository).save(captor.capture());
+            assertThat(captor.getValue().getPurchaseId()).isNull();
+        }
+
+        @Test
+        @DisplayName("핑크가 들어온 순서는 결제 시각 순이다 — 잠금용 조회(ID 순)와 달라도 결제 시각으로 다시 줄 세운다")
+        void fifoByPaidTimeNotId() {
+            givenAllChecksPass();
+            // ID 는 12 가 크지만 결제 시각은 12 가 먼저 → 가격 30 은 12번(40개)에서 나온다
+            DiamondBundlePurchase later = purchase(11L, 100);
+            DiamondBundlePurchase earlier = purchase(12L, 40);
+            earlier.setCreatedAt(LocalDateTime.of(2026, 11, 1, 0, 0));
+            when(purchaseRepository.findByUserIdForUpdate(SENDER))
+                    .thenReturn(List.of(later, earlier));
+
+            service.send(SENDER, request(null), null);
+
+            ArgumentCaptor<ShopGiftFunding> captor = ArgumentCaptor.forClass(ShopGiftFunding.class);
+            verify(fundingRepository).save(captor.capture());
+            assertThat(captor.getValue().getPurchaseId()).isEqualTo(12L);
+        }
+
+        @Test
+        @DisplayName("핑크 부족을 먼저 본다 — 잔액이 모자라면 결제 건을 잠그지도 않고 121006")
+        void insufficientPinkCheckedFirst() {
+            givenAllChecksPass();
+            when(diamondService.getBalances(SENDER))
+                    .thenReturn(UserDiamondBalanceResponse.of(0, PRICE - 1));
+
+            assertRejected(
+                    () -> service.send(SENDER, request(null), null),
+                    ShopGiftError.INSUFFICIENT_PINK);
+            verify(purchaseRepository, never()).findByUserIdForUpdate(anyString());
         }
     }
 

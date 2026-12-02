@@ -24,6 +24,8 @@ public enum ShopGiftError {
     IN_PROGRESS("121013", "error.gift.in_progress", HttpStatus.CONFLICT),
     GIFT_NOT_FOUND("121014", "error.gift.not_found", HttpStatus.NOT_FOUND),
     ITEM_NOT_AVAILABLE("121015", "error.gift.item_not_available", HttpStatus.NOT_FOUND),
+    // 121016~121018 은 어드민 내부 API 전용(아래). 121019 는 유저 API — 번호는 만든 순서다
+    REFUNDED_PINK("121019", "error.gift.refunded_pink", HttpStatus.FORBIDDEN),
 
     // ---- 어드민 내부 API 전용 ----
     PURCHASE_NOT_FOUND("121016", "error.gift.purchase_not_found", HttpStatus.NOT_FOUND),

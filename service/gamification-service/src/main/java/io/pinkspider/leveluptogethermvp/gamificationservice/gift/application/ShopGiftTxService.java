@@ -5,6 +5,8 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.policy.LevelRarityPolicy;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondBalanceResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.entity.DiamondBundlePurchase;
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.enums.DiamondPurchaseStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.infrastructure.DiamondBundlePurchaseRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.experience.application.UserExperienceService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.PinkFundingAllocator.Allocation;
@@ -24,8 +26,11 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.entity.U
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.infrastructure.ShopItemRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.infrastructure.UserItemRepository;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -40,7 +45,12 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>확인은 전부 차감 전에 끝낸다</b>(순서 고정 — 화면이 먼저 걸리는 사유를 보여 준다): 자기 자신(121010) → 받는 사람 없음·탈퇴·정지(121011)
  * → 보내는 사람 선물 제한(121007) → 차단 관계(121002, 문구는 121001 과 같다) → 친구 아님(121001) → 판매 중이 아닌 아이템(121015) →
  * 메시지 길이(121009)·금칙어(121008) → 받는 사람이 이미 보유(121003) → 보내는 사람 잠금(121004) → 받는 사람 잠금(121005) → 핑크
- * 부족(121006).
+ * 부족(121006) → 환불된 결제의 핑크(121019).
+ *
+ * <p><b>환불된 결제의 핑크로는 선물할 수 없다</b>(121019): 이 선물의 핑크 출처에 이미 환불({@code REFUNDED})된 결제 건이 하나라도 걸리면
+ * 거절한다. 환불 처리는 그 시점에 걸린 선물만 회수하고 끝나므로, 환불 뒤에 남은 핑크로 보낸 선물은 회수할 길이 없기 때문이다. 그 핑크는 본인 구매에는 쓸 수 있고, 다
+ * 쓰여 출처 구간이 다음 결제 건으로 넘어가면 다시 선물할 수 있다. 판정 전에 보낸 사람의 결제 건을 잠가 환불 처리와 줄을 세운다({@code
+ * DiamondBundlePurchaseRepository.findByUserIdForUpdate} 주석).
  *
  * <p><b>결제 재화는 핑크 다이아만</b> — 블루가 있어도 쓰지 않는다(일반 구매의 "블루 먼저" 와 다르다). 가격은 상점 표시가 그대로, 잠금은 상점과 같은 규칙을
  * 보내는 사람·받는 사람 각자의 레벨로 판정한다.
@@ -123,9 +133,10 @@ public class ShopGiftTxService {
             throw new ShopGiftException(ShopGiftError.INSUFFICIENT_PINK);
         }
 
-        // ---- 여기부터 쓰기 ----
-        // 핑크 출처는 차감 전 원장으로 계산한다(이 선물 전에 쓴 양이 기준)
+        // 핑크 출처는 차감 전 원장으로 계산한다(이 선물 전에 쓴 양이 기준). 환불된 결제의 핑크가 걸리면 여기서 거절한다
         List<Allocation> allocations = allocateFunding(senderId, price);
+
+        // ---- 여기부터 쓰기 ----
 
         UserDiamondBalanceResponse balances;
         try {
@@ -176,17 +187,46 @@ public class ShopGiftTxService {
         return toResponse(gift, balances);
     }
 
-    /** 이 선물의 핑크가 어느 결제 건에서 왔는지 — 먼저 들어온 핑크부터 쓴 것으로 본다({@link PinkFundingAllocator}) */
+    /**
+     * 이 선물의 핑크가 어느 결제 건에서 왔는지 — 먼저 들어온 핑크부터 쓴 것으로 본다({@link PinkFundingAllocator}).
+     *
+     * <p>보낸 사람의 결제 건을 잠그고 읽는다(환불 처리와 같은 행 — 둘 중 먼저 온 쪽이 끝난 뒤의 상태를 본다). 출처에 환불된 결제 건이 하나라도 걸리면
+     * 121019 로 거절한다.
+     */
     private List<Allocation> allocateFunding(String senderId, int price) {
         if (price <= 0) {
             return List.of();
         }
-        List<Lot> lots =
-                purchaseRepository.findByUserIdOrderByCreatedAtAscIdAsc(senderId).stream()
-                        .map(p -> new Lot(p.getId(), p.getDiamondCount()))
+        // 잠금은 ID 순, 핑크가 들어온 순서는 결제 시각(같으면 ID) 순
+        List<DiamondBundlePurchase> purchases =
+                purchaseRepository.findByUserIdForUpdate(senderId).stream()
+                        .sorted(
+                                Comparator.comparing(
+                                                DiamondBundlePurchase::getCreatedAt,
+                                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                                        .thenComparing(DiamondBundlePurchase::getId))
                         .toList();
-        return PinkFundingAllocator.allocate(
-                lots, diamondService.getSpentPinkTotal(senderId), price);
+        List<Lot> lots =
+                purchases.stream().map(p -> new Lot(p.getId(), p.getDiamondCount())).toList();
+        List<Allocation> allocations =
+                PinkFundingAllocator.allocate(
+                        lots, diamondService.getSpentPinkTotal(senderId), price);
+
+        Set<Long> refundedPurchaseIds =
+                purchases.stream()
+                        .filter(p -> p.getStatus() == DiamondPurchaseStatus.REFUNDED)
+                        .map(DiamondBundlePurchase::getId)
+                        .collect(Collectors.toSet());
+        boolean fundedByRefunded =
+                allocations.stream()
+                        .anyMatch(
+                                a ->
+                                        a.purchaseId() != null
+                                                && refundedPurchaseIds.contains(a.purchaseId()));
+        if (fundedByRefunded) {
+            throw new ShopGiftException(ShopGiftError.REFUNDED_PINK);
+        }
+        return allocations;
     }
 
     private ShopGift saveGift(

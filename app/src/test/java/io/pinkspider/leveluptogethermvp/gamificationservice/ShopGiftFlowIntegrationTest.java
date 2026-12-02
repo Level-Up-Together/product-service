@@ -451,6 +451,57 @@ class ShopGiftFlowIntegrationTest {
     }
 
     @Test
+    @DisplayName("환불된 결제의 핑크로는 선물할 수 없다 — 그 핑크를 본인 구매에 다 쓴 뒤에는 다음 결제 건의 핑크로 선물할 수 있다")
+    void refundedPinkCannotBeGifted() {
+        // 1번 결제(60개, 50개 사용)가 선물 없이 먼저 환불됐다 — 핑크 50개는 그대로 남아 있다(회수하지 않는다)
+        DiamondRefundResponse refund =
+                refundService.refundByPurchaseId(firstPurchaseId, "test").orElseThrow();
+        entityManager.flush();
+        assertThat(refund.revokedGiftIds()).isEmpty();
+        assertThat(diamondService.getBalances(SENDER).getPinkBalance()).isEqualTo(50);
+
+        // 가격 30 의 출처 [50,80) 에 환불된 1번 결제의 남은 10 개가 걸린다 → 거절, 아무것도 바뀌지 않는다
+        long giftsBefore = giftRepository.count();
+        assertThatThrownBy(
+                        () ->
+                                giftService.send(
+                                        SENDER,
+                                        new ShopGiftSendRequest(wingsId, FRIEND_A, null),
+                                        KEY))
+                .isInstanceOfSatisfying(
+                        ShopGiftException.class,
+                        e -> {
+                            assertThat(e.getError()).isEqualTo(ShopGiftError.REFUNDED_PINK);
+                            assertThat(e.getCode()).isEqualTo("121019");
+                            assertThat(e.getStatus().value()).isEqualTo(403);
+                        });
+        assertThat(giftRepository.count()).isEqualTo(giftsBefore);
+        assertThat(giftRepository.findBySenderIdAndIdempotencyKey(SENDER, KEY)).isEmpty();
+        assertThat(userItemRepository.existsByUserIdAndShopItemId(FRIEND_A, wingsId)).isFalse();
+        assertThat(diamondService.getBalances(SENDER).getPinkBalance()).isEqualTo(50);
+        assertThat(diamondService.getSpentPinkTotal(SENDER)).isEqualTo(50L);
+
+        // 본인 구매로 환불된 결제의 남은 핑크 10 개를 쓴다(블루 50 을 먼저 쓰고 핑크 10) → 쓴 핑크 60 = 1번 결제를 다 썼다
+        diamondService.spendDiamonds(SENDER, 60, hatId, "lut887 본인 구매");
+        entityManager.flush();
+        assertThat(diamondService.getSpentPinkTotal(SENDER)).isEqualTo(60L);
+
+        // 이제 출처 [60,80) 는 정상인 2번 결제에서만 나온다 → 선물할 수 있다
+        ShopGiftSendResponse sent =
+                giftService.send(SENDER, new ShopGiftSendRequest(hatId, FRIEND_B, null), null);
+        assertThat(sent.pinkSpent()).isEqualTo(20);
+        assertThat(sent.pinkBalance()).isEqualTo(20);
+        assertThat(fundingOf(sent.giftId())).containsExactly(tuple(secondPurchaseId, 20));
+
+        // 그 2번 결제가 환불되면 방금 선물은 회수된다(보내기가 먼저였으므로 환불이 출처를 본다)
+        DiamondRefundResponse refund2 =
+                refundService.refundByPurchaseId(secondPurchaseId, "test").orElseThrow();
+        entityManager.flush();
+        assertThat(refund2.revokedGiftIds()).containsExactly(sent.giftId());
+        assertThat(userItemRepository.existsByUserIdAndShopItemId(FRIEND_B, hatId)).isFalse();
+    }
+
+    @Test
     @DisplayName("결제 건 없이 받은 핑크(운영 지급 등)로 한 선물은 추적되지 않는 핑크로 남고, 처음 제한하는 유저는 행을 만들어 제한한다")
     void untrackedPinkAndFirstRestriction() {
         String other = "lut887-untracked";
