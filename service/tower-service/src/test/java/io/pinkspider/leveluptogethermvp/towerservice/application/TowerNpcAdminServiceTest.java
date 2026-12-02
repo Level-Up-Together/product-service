@@ -28,14 +28,18 @@ import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcLineDto;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcMotionDto;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcMotionFrameDto;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcView;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcWalkDto;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerFloor;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpc;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcForm;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcLine;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcWalk;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcCardLinkType;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcFormBodyType;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcFormDisplayMode;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcMotionPlayMode;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcWalkArtFacing;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerNpcWalkRangeType;
 import io.pinkspider.leveluptogethermvp.towerservice.infrastructure.TowerFloorRepository;
 import io.pinkspider.leveluptogethermvp.towerservice.infrastructure.TowerNpcFormRepository;
 import io.pinkspider.leveluptogethermvp.towerservice.infrastructure.TowerNpcRepository;
@@ -168,6 +172,8 @@ class TowerNpcAdminServiceTest {
                             null,
                             null,
                             null,
+                            null,
+                            null,
                             null);
             assertThatThrownBy(() -> service.create(10L, request))
                     .isInstanceOf(TowerNpcException.class);
@@ -267,6 +273,8 @@ class TowerNpcAdminServiceTest {
                 b.form(),
                 b.motion(),
                 null,
+                null,
+                null,
                 null);
     }
 
@@ -291,6 +299,8 @@ class TowerNpcAdminServiceTest {
                 card,
                 b.form(),
                 b.motion(),
+                null,
+                null,
                 null,
                 null);
     }
@@ -317,6 +327,8 @@ class TowerNpcAdminServiceTest {
                 b.card(),
                 form,
                 b.motion(),
+                null,
+                null,
                 null,
                 null);
     }
@@ -345,6 +357,8 @@ class TowerNpcAdminServiceTest {
                 b.form(),
                 motion,
                 null,
+                null,
+                null,
                 null);
     }
 
@@ -372,7 +386,9 @@ class TowerNpcAdminServiceTest {
                 b.form(),
                 b.motion(),
                 subscriberOnly,
-                lockedLines);
+                lockedLines,
+                null,
+                null);
     }
 
     @Test
@@ -985,5 +1001,468 @@ class TowerNpcAdminServiceTest {
         assertThat(list.get(0).form()).isNull();
         assertThat(list.get(1).form()).isNotNull();
         assertThat(list.get(1).form().submitLabel()).isEqualTo("저장");
+    }
+
+    // ---------- LUT-879: 걷는 그림·산책 설정 ----------
+
+    private static final String WALK_SHEET = "https://cdn.test/tower/npc-motion/cat-walk.webp";
+    private static final String WALK_MASK = "https://cdn.test/tower/mask/walk.png";
+    private static final String WALK_MASK2 = "https://cdn.test/tower/mask/walk2.png";
+
+    /** LUT-879: 걷는 그림·산책 설정만 바꾼 요청 (나머지는 그대로) */
+    private static TowerNpcAdminRequest withWalk(
+            TowerNpcAdminRequest b, TowerNpcMotionDto walkMotion, TowerNpcWalkDto walk) {
+        return new TowerNpcAdminRequest(
+                b.name(),
+                b.nameEn(),
+                b.nameJa(),
+                b.nameAr(),
+                b.profileImageUrl(),
+                b.statusText(),
+                b.statusTextEn(),
+                b.statusTextJa(),
+                b.statusTextAr(),
+                b.seatX(),
+                b.seatY(),
+                b.lines(),
+                b.isPublic(),
+                b.sortOrder(),
+                b.autoBubble(),
+                b.bubbleIntervalSeconds(),
+                b.card(),
+                b.form(),
+                b.motion(),
+                b.subscriberOnly(),
+                b.lockedLines(),
+                walkMotion,
+                walk);
+    }
+
+    /** 산책 설정 요청 — 자주 바꾸는 값만 인자, 나머지는 비움(기본값) */
+    private static TowerNpcWalkDto walk(
+            Boolean enabled,
+            TowerNpcWalkRangeType rangeType,
+            String mask,
+            Integer restMin,
+            Integer restMax) {
+        return new TowerNpcWalkDto(enabled, rangeType, null, mask, null, restMin, restMax, null);
+    }
+
+    private static final TowerNpcWalkDto WALK_DEFAULTS =
+            new TowerNpcWalkDto(
+                    false,
+                    TowerNpcWalkRangeType.RADIUS,
+                    90,
+                    null,
+                    30,
+                    4,
+                    10,
+                    TowerNpcWalkArtFacing.LEFT);
+
+    @Test
+    @DisplayName(
+            "LUT-879 걷는 그림: 등록 — motion 과 같은 모양·기본값으로 따로 저장하고 서 있는 그림(motion)은 그대로 · 없거나 시트 주소가"
+                    + " 비면 null · 응답·스냅샷에 같은 값")
+    void walkMotionCreate() throws IOException {
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
+        when(npcRepository.save(any(TowerNpc.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(imageStorage.isOwned(anyString())).thenReturn(true);
+        TowerNpcAdminRequest base =
+                withMotion(npcRequest(IMG, 1, 1, "안녕"), motion(SHEET, frames16(), 116, 243, 55));
+
+        TowerNpcAdminResponse res =
+                service.create(
+                        10L,
+                        withWalk(
+                                base,
+                                motion(
+                                        " " + WALK_SHEET + " ",
+                                        frames16().subList(0, 8),
+                                        120,
+                                        244,
+                                        50),
+                                null));
+
+        ArgumentCaptor<TowerNpc> saved = ArgumentCaptor.forClass(TowerNpc.class);
+        verify(npcRepository).save(saved.capture());
+        assertThat(saved.getValue().getWalkMotion().getSheetUrl()).isEqualTo(WALK_SHEET);
+        assertThat(saved.getValue().getMotion().getSheetUrl()).isEqualTo(SHEET);
+        TowerNpcMotionDto out = res.walkMotion();
+        assertThat(out.sheetUrl()).isEqualTo(WALK_SHEET);
+        assertThat(out.frames()).hasSize(8).containsExactlyElementsOf(frames16().subList(0, 8));
+        assertThat(out.footX()).isEqualTo(120);
+        assertThat(out.footY()).isEqualTo(244);
+        assertThat(out.contentTop()).isEqualTo(50);
+        assertThat(out.height()).isEqualTo(TowerNpcMotionDto.DEFAULT_HEIGHT);
+        assertThat(out.flip()).isFalse();
+        assertThat(out.playMode()).isEqualTo(TowerNpcMotionPlayMode.OCCASIONAL);
+        assertThat(out.intervalSeconds()).isEqualTo(6);
+        // 서 있는 그림은 한 벌 그대로
+        assertThat(res.motion().sheetUrl()).isEqualTo(SHEET);
+        assertThat(res.motion().frames()).hasSize(16);
+        assertThat(res.motion().footX()).isEqualTo(116);
+        // 산책 설정을 넘기지 않았으니 꺼짐 + 기본값 — 스냅샷은 걷는 그림만 내리고 walk 는 null
+        assertThat(res.walk()).isEqualTo(WALK_DEFAULTS);
+        TowerNpcView view = TowerNpcView.from(saved.getValue());
+        assertThat(view.walkMotion()).isEqualTo(out);
+        assertThat(view.motion()).isEqualTo(res.motion());
+        assertThat(view.walk()).isNull();
+
+        // 걷는 그림 없이 등록 = null, 시트 주소가 빈 묶음도 없음 — 서 있는 그림은 그대로
+        TowerNpcAdminResponse idleOnly = service.create(10L, base);
+        assertThat(idleOnly.walkMotion()).isNull();
+        assertThat(idleOnly.motion().sheetUrl()).isEqualTo(SHEET);
+        assertThat(
+                        service.create(
+                                        10L,
+                                        withWalk(base, motion("", null, null, null, null), null))
+                                .walkMotion())
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("LUT-879 걷는 그림: motion 과 같은 검사 — 값 관계가 틀리면 400 150416, 업로드하지 않은 시트는 400 150417")
+    void walkMotionInvalid() throws IOException {
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
+        TowerNpcAdminRequest base = npcRequest(IMG, 1, 1, "안녕");
+        for (TowerNpcMotionDto bad :
+                List.of(
+                        motion(WALK_SHEET, List.of(), 116, 243, 55),
+                        motion(WALK_SHEET, frames16(), 257, 243, 55),
+                        motion(WALK_SHEET, frames16(), 116, 55, 55))) {
+            assertCode(withWalk(base, bad, null), TowerNpcException.MOTION_INVALID);
+        }
+        when(imageStorage.isOwned("https://other.cdn/walk.webp")).thenReturn(false);
+        assertCode(
+                withWalk(
+                        base,
+                        motion("https://other.cdn/walk.webp", frames16(), 116, 243, 55),
+                        null),
+                TowerNpcException.MOTION_SHEET_NOT_UPLOADED);
+        verify(npcRepository, never()).save(any(TowerNpc.class));
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-879 걷는 그림: 수정 — 없으면 그대로(구 어드민), 바꾸면 옛 시트 정리, 시트 주소를 비우면 지운다 · 서 있는 그림과 같은 시트를"
+                    + " 함께 쓰면 한쪽을 지워도 유지 목록에 남는다 · 삭제도 걷는 시트 정리")
+    void walkMotionUpdateAndDelete() throws IOException {
+        String newWalk = "https://cdn.test/tower/npc-motion/cat-walk2.webp";
+        TowerNpc existing = npc(5L, 10L, true);
+        existing.updateMotion(motion(SHEET, frames16(), 116, 243, 55).toEntityOrNull());
+        String image = existing.getProfileImageUrl();
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(npcRepository.findByIdAndFloorId(5L, 10L)).thenReturn(Optional.of(existing));
+        when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
+        when(imageStorage.isOwned(anyString())).thenReturn(true);
+        TowerNpcAdminRequest base = npcRequest(image, 1, 1, "안녕");
+
+        // 걷는 그림만 넘긴다 — 서 있는 그림은 요청에 없으니 그대로
+        service.update(10L, 5L, withWalk(base, motion(WALK_SHEET, frames16(), 120, 244, 50), null));
+        assertThat(existing.getWalkMotion().getSheetUrl()).isEqualTo(WALK_SHEET);
+        assertThat(existing.getMotion().getSheetUrl()).isEqualTo(SHEET);
+        verify(fileCleaner).scheduleCleanup(Set.of(image, SHEET), Set.of(image, SHEET, WALK_SHEET));
+
+        // 요청에 없으면 그대로
+        TowerNpcAdminResponse kept = service.update(10L, 5L, base);
+        assertThat(kept.walkMotion().sheetUrl()).isEqualTo(WALK_SHEET);
+        assertThat(kept.motion().sheetUrl()).isEqualTo(SHEET);
+        verify(fileCleaner)
+                .scheduleCleanup(
+                        Set.of(image, SHEET, WALK_SHEET), Set.of(image, SHEET, WALK_SHEET));
+
+        // 바꾸면 옛 걷는 시트가 정리 후보
+        service.update(10L, 5L, withWalk(base, motion(newWalk, frames16(), 120, 244, 50), null));
+        assertThat(existing.getWalkMotion().getSheetUrl()).isEqualTo(newWalk);
+        verify(fileCleaner)
+                .scheduleCleanup(Set.of(image, SHEET, WALK_SHEET), Set.of(image, SHEET, newWalk));
+
+        // 서 있는 그림과 같은 시트를 걷는 그림으로 — 한 장을 함께 쓴다
+        service.update(10L, 5L, withWalk(base, motion(SHEET, frames16(), 120, 244, 50), null));
+        assertThat(existing.getWalkMotion().getSheetUrl()).isEqualTo(SHEET);
+        verify(fileCleaner).scheduleCleanup(Set.of(image, SHEET, newWalk), Set.of(image, SHEET));
+
+        // 걷는 그림만 지운다(시트 주소 비움) — 서 있는 그림이 아직 쓰는 시트는 유지 목록에 남는다
+        service.update(10L, 5L, withWalk(base, motion(" ", null, null, null, null), null));
+        assertThat(existing.getWalkMotion()).isNull();
+        assertThat(existing.getMotion().getSheetUrl()).isEqualTo(SHEET);
+        assertThat(TowerNpcView.from(existing).walkMotion()).isNull();
+        verify(fileCleaner).scheduleCleanup(Set.of(image, SHEET), Set.of(image, SHEET));
+
+        existing.updateWalkMotion(motion(WALK_SHEET, frames16(), 120, 244, 50).toEntityOrNull());
+        service.delete(10L, 5L);
+        verify(fileCleaner).scheduleCleanup(Set.of(image, SHEET, WALK_SHEET), Set.of());
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-879 산책 설정: 등록 때 없으면 꺼짐 + 기본값, 있으면 빠진 값만 기본값 · 수정 때 없으면 그대로(구 어드민), 있으면 통째로"
+                    + " 바꾼다 · 예전 NPC(값이 비어 있음)도 응답은 기본값으로 채운다")
+    void walkSettings() throws IOException {
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
+        when(npcRepository.save(any(TowerNpc.class))).thenAnswer(inv -> inv.getArgument(0));
+        TowerNpcAdminRequest base = npcRequest(IMG, 1, 1, "안녕");
+
+        // 등록 — 설정 없음: 꺼짐 + 기본값, 걷는 그림 없음
+        TowerNpcAdminResponse plain = service.create(10L, base);
+        assertThat(plain.walk()).isEqualTo(WALK_DEFAULTS);
+        assertThat(plain.walkMotion()).isNull();
+
+        // 등록 — 일부만 넘기면 빠진 값은 기본값
+        TowerNpcAdminResponse partial =
+                service.create(
+                        10L,
+                        withWalk(
+                                base,
+                                null,
+                                new TowerNpcWalkDto(
+                                        true,
+                                        null,
+                                        200,
+                                        null,
+                                        null,
+                                        null,
+                                        30,
+                                        TowerNpcWalkArtFacing.RIGHT)));
+        assertThat(partial.walk())
+                .isEqualTo(
+                        new TowerNpcWalkDto(
+                                true,
+                                TowerNpcWalkRangeType.RADIUS,
+                                200,
+                                null,
+                                30,
+                                4,
+                                30,
+                                TowerNpcWalkArtFacing.RIGHT));
+
+        // 수정 — 요청에 없으면 그대로
+        TowerNpcWalkDto stored =
+                new TowerNpcWalkDto(
+                        true,
+                        TowerNpcWalkRangeType.RADIUS,
+                        200,
+                        null,
+                        60,
+                        2,
+                        5,
+                        TowerNpcWalkArtFacing.RIGHT);
+        TowerNpc existing = npc(5L, 10L, true);
+        existing.updateWalk(stored.toEntity());
+        when(npcRepository.findByIdAndFloorId(5L, 10L)).thenReturn(Optional.of(existing));
+        assertThat(service.update(10L, 5L, base).walk()).isEqualTo(stored);
+        assertThat(existing.isWalkEnabled()).isTrue();
+        assertThat(TowerNpcView.from(existing).walk()).isEqualTo(stored);
+
+        // 수정 — 있으면 통째로: 빠진 값은 예전 값이 아니라 기본값
+        TowerNpcAdminResponse replaced =
+                service.update(
+                        10L,
+                        5L,
+                        withWalk(
+                                base,
+                                null,
+                                new TowerNpcWalkDto(true, null, null, null, 45, null, null, null)));
+        assertThat(replaced.walk())
+                .isEqualTo(
+                        new TowerNpcWalkDto(
+                                true,
+                                TowerNpcWalkRangeType.RADIUS,
+                                90,
+                                null,
+                                45,
+                                4,
+                                10,
+                                TowerNpcWalkArtFacing.LEFT));
+
+        // 끄기 — 값은 저장하고(어드민 응답), 입장 스냅샷에서는 빠진다
+        TowerNpcAdminResponse off =
+                service.update(
+                        10L,
+                        5L,
+                        withWalk(
+                                base,
+                                null,
+                                new TowerNpcWalkDto(
+                                        false, null, 150, null, null, null, null, null)));
+        assertThat(off.walk().enabled()).isFalse();
+        assertThat(off.walk().radius()).isEqualTo(150);
+        assertThat(existing.isWalkEnabled()).isFalse();
+        assertThat(TowerNpcView.from(existing).walk()).isNull();
+
+        // LUT-879 이전에 등록한 NPC — 산책 값이 전부 비어 있어도 응답은 기본값으로 채운다
+        TowerNpc legacy = npc(6L, 10L, true);
+        legacy.updateWalk(TowerNpcWalk.builder().build());
+        TowerNpc noWalk = npc(7L, 10L, true);
+        ReflectionTestUtils.setField(noWalk, "walk", null);
+        when(npcRepository.findAllByFloorIdOrderBySortOrderAscIdAsc(10L))
+                .thenReturn(List.of(legacy, noWalk));
+        assertThat(service.list(10L))
+                .extracting(TowerNpcAdminResponse::walk)
+                .containsExactly(WALK_DEFAULTS, WALK_DEFAULTS);
+        assertThat(noWalk.isWalkEnabled()).isFalse();
+        // 산책 설정이 아예 없는 NPC 를 지워도 정리 후보는 프로필 이미지뿐
+        when(npcRepository.findByIdAndFloorId(7L, 10L)).thenReturn(Optional.of(noWalk));
+        service.delete(10L, 7L);
+        verify(fileCleaner).scheduleCleanup(Set.of(noWalk.getProfileImageUrl()), Set.of());
+        noWalk.updateWalk(null);
+        assertThat(noWalk.getWalk().getRadius()).isEqualTo(TowerNpcWalk.DEFAULT_RADIUS);
+        verify(maskChecker, never()).sameAspectRatio(any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-879 산책 설정 검증: 켜진 설정에서 MASK 인데 마스크 없음·쉬는 시간 최소 > 최대 150419, 마스크 비율 불일치 150420, 못"
+                    + " 읽음 150109 · 꺼진 설정·RADIUS 는 마스크를 보지 않는다")
+    void walkValidation() throws IOException {
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(maskChecker.isInsideImage(floor1.getBackgroundImageUrl(), 1, 1)).thenReturn(true);
+        TowerNpcAdminRequest base = npcRequest(IMG, 1, 1, "안녕");
+
+        for (TowerNpcWalkDto invalid :
+                List.of(
+                        walk(true, TowerNpcWalkRangeType.MASK, null, null, null),
+                        walk(true, TowerNpcWalkRangeType.MASK, "  ", null, null),
+                        walk(true, TowerNpcWalkRangeType.RADIUS, null, 11, 10),
+                        walk(true, null, null, 5, 4),
+                        // 한쪽을 비우면 기본값(4·10)과 비교한다
+                        walk(true, null, null, 11, null),
+                        walk(true, null, null, null, 3))) {
+            assertCode(withWalk(base, null, invalid), TowerNpcException.WALK_INVALID);
+        }
+        verify(maskChecker, never()).sameAspectRatio(any(), any());
+
+        when(maskChecker.sameAspectRatio(WALK_MASK, floor1.getBackgroundImageUrl()))
+                .thenReturn(false);
+        assertCode(
+                withWalk(base, null, walk(true, TowerNpcWalkRangeType.MASK, WALK_MASK, null, null)),
+                TowerNpcException.WALK_MASK_ASPECT_MISMATCH);
+
+        when(maskChecker.sameAspectRatio(WALK_MASK2, floor1.getBackgroundImageUrl()))
+                .thenThrow(new IOException("timeout"));
+        assertThatThrownBy(
+                        () ->
+                                service.create(
+                                        10L,
+                                        withWalk(
+                                                base,
+                                                null,
+                                                walk(
+                                                        true,
+                                                        TowerNpcWalkRangeType.MASK,
+                                                        WALK_MASK2,
+                                                        null,
+                                                        null))))
+                .isInstanceOf(TowerFloorException.class)
+                .extracting("code")
+                .isEqualTo("150109");
+        verify(npcRepository, never()).save(any());
+
+        // 꺼진 설정은 값만 저장한다(다시 켤 때 검사) · 켜져 있어도 RADIUS 면 마스크를 보지 않는다
+        when(npcRepository.save(any(TowerNpc.class))).thenAnswer(inv -> inv.getArgument(0));
+        TowerNpcAdminResponse off =
+                service.create(
+                        10L,
+                        withWalk(base, null, walk(false, TowerNpcWalkRangeType.MASK, null, 20, 5)));
+        assertThat(off.walk().enabled()).isFalse();
+        assertThat(off.walk().rangeType()).isEqualTo(TowerNpcWalkRangeType.MASK);
+        assertThat(off.walk().restMinSeconds()).isEqualTo(20);
+        assertThat(off.walk().restMaxSeconds()).isEqualTo(5);
+        service.create(
+                10L,
+                withWalk(
+                        base,
+                        null,
+                        walk(false, TowerNpcWalkRangeType.MASK, WALK_MASK, null, null)));
+        TowerNpcAdminResponse radius =
+                service.create(
+                        10L,
+                        withWalk(
+                                base,
+                                null,
+                                walk(true, TowerNpcWalkRangeType.RADIUS, WALK_MASK, 4, 4)));
+        assertThat(radius.walk().maskUrl()).isEqualTo(WALK_MASK); // 값은 그대로 둔다
+        verify(maskChecker, times(2)).sameAspectRatio(any(), any());
+
+        // 비율이 같으면 저장 — 주소 앞뒤 공백은 뗀다
+        when(maskChecker.sameAspectRatio(WALK_MASK, floor1.getBackgroundImageUrl()))
+                .thenReturn(true);
+        TowerNpcAdminResponse ok =
+                service.create(
+                        10L,
+                        withWalk(
+                                base,
+                                null,
+                                walk(
+                                        true,
+                                        TowerNpcWalkRangeType.MASK,
+                                        " " + WALK_MASK + " ",
+                                        0,
+                                        1)));
+        assertThat(ok.walk().enabled()).isTrue();
+        assertThat(ok.walk().maskUrl()).isEqualTo(WALK_MASK);
+        assertThat(ok.walk().rangeType()).isEqualTo(TowerNpcWalkRangeType.MASK);
+        verify(maskChecker, times(3)).sameAspectRatio(any(), any());
+
+        // 마스크 검사가 꺼져 있으면(local) 비율을 보지 않는다 — 마스크 필수는 그대로
+        ReflectionTestUtils.setField(service, "maskCheckEnabled", false);
+        service.create(
+                10L,
+                withWalk(
+                        base,
+                        null,
+                        walk(true, TowerNpcWalkRangeType.MASK, WALK_MASK2, null, null)));
+        assertCode(
+                withWalk(base, null, walk(true, TowerNpcWalkRangeType.MASK, null, null, null)),
+                TowerNpcException.WALK_INVALID);
+        verify(maskChecker, times(3)).sameAspectRatio(any(), any());
+    }
+
+    @Test
+    @DisplayName("LUT-879 파일 정리: 바뀐 산책 영역 마스크는 정리 후보·새 마스크는 유지 목록 · 삭제하면 걷는 그림 시트·산책 마스크도 정리 후보")
+    void walkMaskCleanup() throws IOException {
+        TowerNpc existing = npc(5L, 10L, true);
+        String image = existing.getProfileImageUrl();
+        existing.updateWalk(
+                walk(true, TowerNpcWalkRangeType.MASK, WALK_MASK, null, null).toEntity());
+        when(floorRepository.findById(10L)).thenReturn(Optional.of(floor1));
+        when(npcRepository.findByIdAndFloorId(5L, 10L)).thenReturn(Optional.of(existing));
+        when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
+        when(maskChecker.sameAspectRatio(WALK_MASK2, floor1.getBackgroundImageUrl()))
+                .thenReturn(true);
+        TowerNpcAdminRequest base = npcRequest(image, 1, 1, "안녕");
+
+        // 요청에 없으면 그대로 — 마스크는 유지 목록
+        service.update(10L, 5L, base);
+        verify(fileCleaner).scheduleCleanup(Set.of(image, WALK_MASK), Set.of(image, WALK_MASK));
+
+        // 마스크를 바꾸면 옛 마스크가 정리 후보
+        service.update(
+                10L,
+                5L,
+                withWalk(
+                        base,
+                        null,
+                        walk(true, TowerNpcWalkRangeType.MASK, WALK_MASK2, null, null)));
+        assertThat(existing.getWalk().getMaskUrl()).isEqualTo(WALK_MASK2);
+        verify(fileCleaner).scheduleCleanup(Set.of(image, WALK_MASK), Set.of(image, WALK_MASK2));
+
+        // 반경으로 바꾸며 마스크를 비우면 정리 후보
+        service.update(
+                10L,
+                5L,
+                withWalk(base, null, walk(true, TowerNpcWalkRangeType.RADIUS, null, null, null)));
+        assertThat(existing.getWalk().getMaskUrl()).isNull();
+        verify(fileCleaner).scheduleCleanup(Set.of(image, WALK_MASK2), Set.of(image));
+
+        // 삭제 — 걷는 그림 시트·산책 마스크도 (산책이 꺼져 있어도)
+        existing.updateWalkMotion(TowerTestFixtures.npcWalkMotion());
+        existing.updateWalk(
+                walk(false, TowerNpcWalkRangeType.MASK, WALK_MASK, null, null).toEntity());
+        service.delete(10L, 5L);
+        verify(fileCleaner).scheduleCleanup(Set.of(image, WALK_SHEET, WALK_MASK), Set.of());
     }
 }

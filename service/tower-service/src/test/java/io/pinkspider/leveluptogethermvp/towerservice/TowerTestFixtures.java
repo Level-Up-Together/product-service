@@ -90,6 +90,52 @@ public final class TowerTestFixtures {
         return npc;
     }
 
+    /** LUT-879: 걷는 동안의 그림 — 256px 칸 2장(서 있는 그림과 다른 시트), 계속 재생 */
+    public static io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcMotion
+            npcWalkMotion() {
+        return new io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcMotionDto(
+                        "https://cdn.test/tower/npc-motion/cat-walk.webp",
+                        java.util.List.of(
+                                new io.pinkspider.leveluptogethermvp.towerservice.domain.dto
+                                        .TowerNpcMotionFrameDto(0, 0, 256, 256, 96),
+                                new io.pinkspider.leveluptogethermvp.towerservice.domain.dto
+                                        .TowerNpcMotionFrameDto(256, 0, 256, 256, 96)),
+                        120,
+                        244,
+                        50,
+                        64,
+                        false,
+                        io.pinkspider.leveluptogethermvp.towerservice.domain.enums
+                                .TowerNpcMotionPlayMode.LOOP,
+                        6)
+                .toEntityOrNull();
+    }
+
+    /** LUT-879: 켜진 산책 설정 — 칠한 영역 마스크 안, 초당 40px, 3~8초 쉼, 그림은 오른쪽을 본다 */
+    public static io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcWalk
+            npcWalk() {
+        return new io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcWalkDto(
+                        true,
+                        io.pinkspider.leveluptogethermvp.towerservice.domain.enums
+                                .TowerNpcWalkRangeType.MASK,
+                        120,
+                        "https://cdn.test/tower/mask/walk.png",
+                        40,
+                        3,
+                        8,
+                        io.pinkspider.leveluptogethermvp.towerservice.domain.enums
+                                .TowerNpcWalkArtFacing.RIGHT)
+                .toEntity();
+    }
+
+    /** LUT-879: 서 있는 그림·걷는 그림이 있고 산책을 켠 NPC */
+    public static TowerNpc npcWithWalk(Long id, Long floorId) {
+        TowerNpc npc = npcWithMotion(id, floorId);
+        npc.updateWalkMotion(npcWalkMotion());
+        npc.updateWalk(npcWalk());
+        return npc;
+    }
+
     /** LUT-693: 점유자의 presence(위치만 의미 있음) */
     public static io.pinkspider.leveluptogethermvp.towerservice.presence.TowerPresence presence(
             TowerOccupant occupant, int x, int y) {
@@ -146,6 +192,8 @@ public final class TowerTestFixtures {
                 y,
                 java.util.List.of(new TowerNpcLineDto(line, "Welcome", "ようこそ", "مرحبا")),
                 true,
+                null,
+                null,
                 null,
                 null,
                 null,

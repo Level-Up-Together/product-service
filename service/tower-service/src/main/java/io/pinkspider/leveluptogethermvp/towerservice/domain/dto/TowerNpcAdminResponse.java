@@ -38,7 +38,11 @@ public record TowerNpcAdminResponse(
         /** LUT-882: 구독자 전용 */
         Boolean subscriberOnly,
         /** LUT-882: 구독자가 아닌 사람에게 보여 줄 대체 대사 (비었으면 서버 기본 문장이 쓰인다) */
-        List<TowerNpcLineDto> lockedLines) {
+        List<TowerNpcLineDto> lockedLines,
+        /** LUT-879: 걷는 동안의 그림 (없으면 null — 웹은 서 있는 그림 motion 으로 걷는다) */
+        TowerNpcMotionDto walkMotion,
+        /** LUT-879: 산책 설정 — 늘 채워서 준다(꺼져 있어도, 저장한 적 없으면 기본값 + enabled:false) */
+        TowerNpcWalkDto walk) {
 
     public static TowerNpcAdminResponse from(TowerNpc n) {
         return from(n, null);
@@ -70,6 +74,8 @@ public record TowerNpcAdminResponse(
                 TowerNpcFormDto.from(form),
                 TowerNpcMotionDto.from(n.getMotion()),
                 n.isSubscriberOnly(),
-                n.getLockedLines().stream().map(TowerNpcLineDto::from).toList());
+                n.getLockedLines().stream().map(TowerNpcLineDto::from).toList(),
+                TowerNpcMotionDto.from(n.getWalkMotion()),
+                TowerNpcWalkDto.from(n.getWalk()));
     }
 }

@@ -70,14 +70,23 @@ class TowerNpcAdminInternalControllerTest {
                 + "{\"x\":256,\"y\":0,\"w\":256,\"h\":256,\"duration_ms\":128}],\"foot_x\":116,\"foot_y\":243,\"content_top\":55,"
                 + "\"height\":64,\"flip\":false,\"play_mode\":\"OCCASIONAL\",\"interval_seconds\":6},\"subscriber_only\":true,\"locked_lines\":[{\"text\":\"✧"
                 + " ♪ … ✧\",\"text_en\":\"✧ ♪ … ✧\",\"text_ja\":\"✧ ♪ … ✧\",\"text_ar\":\"✧ ♪ …"
-                + " ✧\"}]}";
+                + " ✧\"}],"
+                + "\"walk_motion\":{\"sheet_url\":\"https://cdn/tower/npc-motion/cat-walk.webp\",\"frames\":[{\"x\":0,\"y\":0,\"w\":256,\"h\":256,\"duration_ms\":96},"
+                + "{\"x\":256,\"y\":0,\"w\":256,\"h\":256,\"duration_ms\":96}],\"foot_x\":120,\"foot_y\":244,\"content_top\":50,"
+                + "\"height\":64,\"flip\":false,\"play_mode\":\"LOOP\",\"interval_seconds\":6},"
+                + "\"walk\":{\"enabled\":true,\"range_type\":\"MASK\",\"radius\":120,\"mask_url\":\"https://cdn/tower/mask/walk.png\","
+                + "\"speed\":40,\"rest_min_seconds\":3,\"rest_max_seconds\":8,\"art_facing\":\"RIGHT\"}}";
+
+    private static final String SHEET_IDLE = "https://cdn.test/tower/npc-motion/cat.webp";
+    private static final String SHEET_WALK = "https://cdn.test/tower/npc-motion/cat-walk.webp";
+    private static final String WALK_MASK = "https://cdn.test/tower/mask/walk.png";
 
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private TowerNpcAdminService npcService;
 
     private static TowerNpcAdminResponse response() {
-        var npc = TowerTestFixtures.npcWithMotion(3L, 10L);
+        var npc = TowerTestFixtures.npcWithWalk(3L, 10L);
         npc.updateCard(TowerTestFixtures.npcCard());
         return TowerNpcAdminResponse.from(npc, TowerTestFixtures.npcForm(3L));
     }
@@ -188,70 +197,132 @@ class TowerNpcAdminInternalControllerTest {
 
     /** LUT-864: 움직이는 그림 문서 필드 (요청·응답·입장 스냅샷 공용 — 전부 선택) */
     static FieldDescriptor[] motionFields(String prefix) {
+        return motionFields(
+                prefix + "motion",
+                "LUT-864 움직이는 그림(스프라이트 시트) — 없으면 null(앱은 원형 썸네일). LUT-879 부터는 서 있을 때(idle)의 그림."
+                        + " 요청: 등록 때 비우면 없음, 수정 때 비우면 그대로, sheet_url 이 비었으면 지운다, 있으면 통째로 바꾼다. 값"
+                        + " 관계가 맞지 않으면 400 150416, 업로드하지 않은 시트는 400 150417");
+    }
+
+    /** LUT-879: 걷는 동안의 그림 문서 필드 — motion 과 같은 모양 (요청·응답·입장 스냅샷 공용) */
+    static FieldDescriptor[] walkMotionFields(String prefix) {
+        return motionFields(
+                prefix + "walk_motion",
+                "LUT-879 걷는 동안의 그림 — motion 과 같은 모양·같은 검사(150416·150417). 없으면 null(웹은 motion"
+                        + " 그림으로 걷는다), 산책이 꺼져 있어도 값이 있으면 내려간다. 요청: 등록 때 비우면 없음, 수정 때 비우면 그대로,"
+                        + " sheet_url 이 비었으면 지운다, 있으면 통째로 바꾼다. 걷는 동안은 계속 재생하므로"
+                        + " play_mode·interval_seconds 는 저장·전달만 한다");
+    }
+
+    /** LUT-879: 산책 설정 문서 필드 (요청·응답·입장 스냅샷 공용 — 전부 선택) */
+    static FieldDescriptor[] walkFields(String prefix) {
         return new FieldDescriptor[] {
-            fieldWithPath(prefix + "motion")
+            fieldWithPath(prefix + "walk")
                     .type(JsonFieldType.OBJECT)
                     .description(
-                            "LUT-864 움직이는 그림(스프라이트 시트) — 없으면 null(앱은 원형 썸네일). 요청: 등록 때 비우면 없음, 수정 때"
-                                + " 비우면 그대로, sheet_url 이 비었으면 지운다, 있으면 통째로 바꾼다. 값 관계가 맞지 않으면 400"
-                                + " 150416, 업로드하지 않은 시트는 400 150417")
+                            "LUT-879 산책 설정 — 켠 NPC 만 걷는다. 요청: 등록 때 비우면 꺼짐(기본값), 수정 때 비우면 그대로, 있으면"
+                                + " 통째로 바꾼다(빠진 값은 기본값). 어드민 응답: 늘 채워서 준다(저장한 적 없으면 기본값 +"
+                                + " enabled:false). 입장 스냅샷: 켜져 있을 때만, 꺼져 있으면 null(걷지 않음). 켜진 설정에서"
+                                + " MASK 인데 마스크 없음·쉬는 시간 최소 > 최대 400 150419, 마스크 비율 불일치 400 150420,"
+                                + " 못 읽음 150109")
                     .optional(),
-            fieldWithPath(prefix + "motion.sheet_url")
+            fieldWithPath(prefix + "walk.enabled")
+                    .type(JsonFieldType.BOOLEAN)
+                    .description("산책 켬 (비우면 false)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.range_type")
+                    .type(JsonFieldType.STRING)
+                    .description("RADIUS(집 위치 반경, 비우면 이것) | MASK(칠한 영역 마스크)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.radius")
+                    .type(JsonFieldType.NUMBER)
+                    .description("집 위치(NPC 자리) 반경 (배경 원본 px 20~400, 비우면 90)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.mask_url")
+                    .type(JsonFieldType.STRING)
+                    .description(
+                            "range_type=MASK 일 때 돌아다닐 영역 마스크 PNG (이미지 업로드 kind=MASK, https, 배경과 같은"
+                                    + " 비율)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.speed")
+                    .type(JsonFieldType.NUMBER)
+                    .description("걷는 속도 (배경 px/초 5~150, 비우면 30)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.rest_min_seconds")
+                    .type(JsonFieldType.NUMBER)
+                    .description("한 번 걷고 쉬는 시간 최소 (초 0~60, 비우면 4)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.rest_max_seconds")
+                    .type(JsonFieldType.NUMBER)
+                    .description("한 번 걷고 쉬는 시간 최대 (초 1~120, 비우면 10, 최소 이상)")
+                    .optional(),
+            fieldWithPath(prefix + "walk.art_facing")
+                    .type(JsonFieldType.STRING)
+                    .description(
+                            "설정한 그림(뒤집기 반영 후)이 보는 쪽 LEFT(비우면 이것) | RIGHT — 웹은 반대쪽으로 걸을 때만 그림을 뒤집는다")
+                    .optional()
+        };
+    }
+
+    private static FieldDescriptor[] motionFields(String name, String description) {
+        return new FieldDescriptor[] {
+            fieldWithPath(name).type(JsonFieldType.OBJECT).description(description).optional(),
+            fieldWithPath(name + ".sheet_url")
                     .type(JsonFieldType.STRING)
                     .description(
                             "시트 URL — 층 이미지 업로드 kind=NPC_MOTION(PNG·WebP 5MB)이 발급한 주소만(앱이"
                                     + " crossOrigin 으로 불러온다)")
                     .optional(),
-            fieldWithPath(prefix + "motion.frames")
+            fieldWithPath(name + ".frames")
                     .type(JsonFieldType.ARRAY)
                     .description("재생 순서대로 한 장씩 (1~120장, 칸은 시트 한 변 4096px 안)")
                     .optional(),
-            fieldWithPath(prefix + "motion.frames[].x")
+            fieldWithPath(name + ".frames[].x")
                     .type(JsonFieldType.NUMBER)
                     .description("시트 안 칸 왼쪽 (px)")
                     .optional(),
-            fieldWithPath(prefix + "motion.frames[].y")
+            fieldWithPath(name + ".frames[].y")
                     .type(JsonFieldType.NUMBER)
                     .description("시트 안 칸 위쪽 (px)")
                     .optional(),
-            fieldWithPath(prefix + "motion.frames[].w")
+            fieldWithPath(name + ".frames[].w")
                     .type(JsonFieldType.NUMBER)
                     .description("칸 폭 (px, 1 이상)")
                     .optional(),
-            fieldWithPath(prefix + "motion.frames[].h")
+            fieldWithPath(name + ".frames[].h")
                     .type(JsonFieldType.NUMBER)
                     .description("칸 높이 (px, 1 이상)")
                     .optional(),
-            fieldWithPath(prefix + "motion.frames[].duration_ms")
+            fieldWithPath(name + ".frames[].duration_ms")
                     .type(JsonFieldType.NUMBER)
                     .description("한 장 시간 (ms, 16~5000)")
                     .optional(),
-            fieldWithPath(prefix + "motion.foot_x")
+            fieldWithPath(name + ".foot_x")
                     .type(JsonFieldType.NUMBER)
                     .description("칸 안 발 가운데 x (px, 0 ~ 칸 폭, 모든 장 공통)")
                     .optional(),
-            fieldWithPath(prefix + "motion.foot_y")
+            fieldWithPath(name + ".foot_y")
                     .type(JsonFieldType.NUMBER)
                     .description("칸 안 발(그림 맨 아래 줄) y (px, content_top 초과 ~ 칸 높이)")
                     .optional(),
-            fieldWithPath(prefix + "motion.content_top")
+            fieldWithPath(name + ".content_top")
                     .type(JsonFieldType.NUMBER)
                     .description("칸 안 그림 맨 위 y (px, 모든 장 중 가장 높은 곳)")
                     .optional(),
-            fieldWithPath(prefix + "motion.height")
+            fieldWithPath(name + ".height")
                     .type(JsonFieldType.NUMBER)
                     .description("화면 그림 키 (아바타 좌표 px 24~200, 원형 썸네일 = 40, 비우면 64)")
                     .optional(),
-            fieldWithPath(prefix + "motion.flip")
+            fieldWithPath(name + ".flip")
                     .type(JsonFieldType.BOOLEAN)
                     .description("좌우 뒤집기 (비우면 false)")
                     .optional(),
-            fieldWithPath(prefix + "motion.play_mode")
+            fieldWithPath(name + ".play_mode")
                     .type(JsonFieldType.STRING)
                     .description(
                             "LOOP(계속 반복) / OCCASIONAL(첫 장으로 쉬다가 interval_seconds 마다 한 번, 비우면 이것)")
                     .optional(),
-            fieldWithPath(prefix + "motion.interval_seconds")
+            fieldWithPath(name + ".interval_seconds")
                     .type(JsonFieldType.NUMBER)
                     .description("OCCASIONAL 쉬는 시간 (초, 1~60, 비우면 6)")
                     .optional()
@@ -353,6 +424,8 @@ class TowerNpcAdminInternalControllerTest {
         all.addAll(List.of(cardFields(prefix)));
         all.addAll(List.of(formFields(prefix)));
         all.addAll(List.of(motionFields(prefix)));
+        all.addAll(List.of(walkMotionFields(prefix)));
+        all.addAll(List.of(walkFields(prefix)));
         return all.toArray(new FieldDescriptor[0]);
     }
 
@@ -471,6 +544,8 @@ class TowerNpcAdminInternalControllerTest {
         List<FieldDescriptor> all = new ArrayList<>(List.of(requestNpcFields()));
         all.addAll(List.of(formFields("")));
         all.addAll(List.of(motionFields("")));
+        all.addAll(List.of(walkMotionFields("")));
+        all.addAll(List.of(walkFields("")));
         return all.toArray(new FieldDescriptor[0]);
     }
 
@@ -502,6 +577,17 @@ class TowerNpcAdminInternalControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.value.lines[0].text").value("어서 와"))
                 .andExpect(jsonPath("$.value.form.display_mode").value("TAG"))
+                .andExpect(jsonPath("$.value.motion.sheet_url").value(SHEET_IDLE))
+                .andExpect(jsonPath("$.value.walk_motion.sheet_url").value(SHEET_WALK))
+                .andExpect(jsonPath("$.value.walk_motion.frames[1].duration_ms").value(96))
+                .andExpect(jsonPath("$.value.walk.enabled").value(true))
+                .andExpect(jsonPath("$.value.walk.range_type").value("MASK"))
+                .andExpect(jsonPath("$.value.walk.radius").value(120))
+                .andExpect(jsonPath("$.value.walk.mask_url").value(WALK_MASK))
+                .andExpect(jsonPath("$.value.walk.speed").value(40))
+                .andExpect(jsonPath("$.value.walk.rest_min_seconds").value(3))
+                .andExpect(jsonPath("$.value.walk.rest_max_seconds").value(8))
+                .andExpect(jsonPath("$.value.walk.art_facing").value("RIGHT"))
                 .andDo(
                         MockMvcRestDocumentationWrapper.document(
                                 "internal-tower-npcs-create",
@@ -509,7 +595,8 @@ class TowerNpcAdminInternalControllerTest {
                                         .tag("Tower - Admin Internal")
                                         .description(
                                                 "층 NPC 등록 (LUT-693) — 층당 인원 제한 없음(LUT-836), 자동"
-                                                        + " 말풍선(LUT-732)·창 이미지·이동 링크(LUT-733)"),
+                                                        + " 말풍선(LUT-732)·창 이미지·이동 링크(LUT-733)·걷는"
+                                                        + " 그림·산책 설정(LUT-879)"),
                                 pathParameters(parameterWithName("floorId").description("층 ID")),
                                 requestFields(requestNpcFieldsWithForm()),
                                 responseFields(withEnvelope(npcFieldsWithCard("value.")))));
@@ -534,7 +621,8 @@ class TowerNpcAdminInternalControllerTest {
                                 ResourceSnippetParameters.builder()
                                         .tag("Tower - Admin Internal")
                                         .description(
-                                                "층 NPC 수정 (LUT-693) — 자동 말풍선 값·card 가 없으면 그대로 둔다"),
+                                                "층 NPC 수정 (LUT-693) — 자동 말풍선"
+                                                        + " 값·card·walk_motion·walk 가 없으면 그대로 둔다"),
                                 pathParameters(
                                         parameterWithName("floorId").description("층 ID"),
                                         parameterWithName("npcId").description("NPC ID")),
@@ -603,5 +691,92 @@ class TowerNpcAdminInternalControllerTest {
                                                     "\"bubble_interval_seconds\":" + interval)))
                     .andExpect(status().isBadRequest());
         }
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-879 산책 설정: 범위 밖 숫자·모르는 enum·http 마스크는 요청 검증 400 · 관계 오류는 400 150419·150420 · 구"
+                    + " 어드민 요청(walk·walk_motion 없음)은 그대로 받는다")
+    void walkRejected() throws Exception {
+        when(npcService.create(eq(10L), any(TowerNpcAdminRequest.class))).thenReturn(response());
+        String[][] invalid = {
+            {"\"radius\":120", "\"radius\":19"},
+            {"\"radius\":120", "\"radius\":401"},
+            {"\"speed\":40", "\"speed\":4"},
+            {"\"speed\":40", "\"speed\":151"},
+            {"\"rest_min_seconds\":3", "\"rest_min_seconds\":-1"},
+            {"\"rest_min_seconds\":3", "\"rest_min_seconds\":61"},
+            {"\"rest_max_seconds\":8", "\"rest_max_seconds\":0"},
+            {"\"rest_max_seconds\":8", "\"rest_max_seconds\":121"},
+            {"\"range_type\":\"MASK\"", "\"range_type\":\"CIRCLE\""},
+            {"\"art_facing\":\"RIGHT\"", "\"art_facing\":\"UP\""},
+            {"https://cdn/tower/mask/walk.png", "http://cdn/tower/mask/walk.png"},
+            // 걷는 그림도 motion 과 같은 요청 검증
+            {"\"foot_x\":120", "\"foot_x\":4097"}
+        };
+        for (String[] pair : invalid) {
+            org.assertj.core.api.Assertions.assertThat(BODY).contains(pair[0]);
+            mockMvc.perform(
+                            RestDocumentationRequestBuilders.post(
+                                            "/api/internal/tower/floors/{floorId}/npcs", 10L)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(BODY.replace(pair[0], pair[1])))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(npcService, org.mockito.Mockito.never())
+                .create(eq(10L), any(TowerNpcAdminRequest.class));
+
+        // 구 어드민 — walk·walk_motion 을 보내지 않는다
+        String legacy = BODY.substring(0, BODY.indexOf(",\"walk_motion\"")) + "}";
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/internal/tower/floors/{floorId}/npcs", 10L)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(legacy))
+                .andExpect(status().isOk());
+        org.mockito.ArgumentCaptor<TowerNpcAdminRequest> sent =
+                org.mockito.ArgumentCaptor.forClass(TowerNpcAdminRequest.class);
+        verify(npcService).create(eq(10L), sent.capture());
+        org.assertj.core.api.Assertions.assertThat(sent.getValue().walk()).isNull();
+        org.assertj.core.api.Assertions.assertThat(sent.getValue().walkMotion()).isNull();
+        org.assertj.core.api.Assertions.assertThat(sent.getValue().motion()).isNotNull();
+
+        // 새 어드민 — 그대로 읽는다
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/internal/tower/floors/{floorId}/npcs", 10L)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(BODY))
+                .andExpect(status().isOk());
+        verify(npcService, org.mockito.Mockito.times(2)).create(eq(10L), sent.capture());
+        TowerNpcAdminRequest full = sent.getValue();
+        org.assertj.core.api.Assertions.assertThat(full.walk().enabledOrFalse()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(full.walk().maskUrl())
+                .isEqualTo("https://cdn/tower/mask/walk.png");
+        org.assertj.core.api.Assertions.assertThat(full.walk().restMaxSeconds()).isEqualTo(8);
+        org.assertj.core.api.Assertions.assertThat(full.walkMotion().sheetUrl())
+                .isEqualTo("https://cdn/tower/npc-motion/cat-walk.webp");
+        org.assertj.core.api.Assertions.assertThat(full.walkMotion().frames()).hasSize(2);
+
+        when(npcService.create(eq(10L), any(TowerNpcAdminRequest.class)))
+                .thenThrow(TowerNpcException.walkInvalid());
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/internal/tower/floors/{floorId}/npcs", 10L)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("150419"));
+        when(npcService.update(eq(10L), eq(3L), any(TowerNpcAdminRequest.class)))
+                .thenThrow(TowerNpcException.walkMaskAspectMismatch());
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.put(
+                                        "/api/internal/tower/floors/{floorId}/npcs/{npcId}",
+                                        10L,
+                                        3L)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("150420"));
     }
 }
