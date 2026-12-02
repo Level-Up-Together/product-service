@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.test.TestReflectionUtils;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import io.pinkspider.global.translation.GoogleTranslationFeignClient;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.TranslationService.BatchItem;
@@ -166,16 +167,24 @@ class TranslationServiceTest {
         }
 
         @Test
-        @DisplayName("짧은 글·내용 없음")
-        void shortOrNullContent() {
+        @DisplayName("LUT-893: 제목도 본문도 글자가 2개 미만이면(1글자·이모지만·숫자만·기호만·공백·없음) 번역하지 않는다")
+        void notEnoughLetters() {
             Map<Long, TranslationInfo> result =
                     translationService.translateContents(
                             ContentType.FEED,
-                            List.of(new BatchItem(1L, null, "짧은글"), new BatchItem(2L, "제목", null)),
+                            List.of(
+                                    new BatchItem(1L, null, "가"),
+                                    new BatchItem(2L, null, "😀😀😀"),
+                                    new BatchItem(3L, null, "1234567890"),
+                                    new BatchItem(4L, "!!??", null),
+                                    new BatchItem(5L, "😀", "ㅎ", "ko"),
+                                    new BatchItem(6L, "   ", "   "),
+                                    new BatchItem(7L, null, null)),
                             "en");
 
-            assertThat(result.get(1L).isTranslated()).isFalse();
-            assertThat(result.get(2L).isTranslated()).isFalse();
+            assertThat(result).hasSize(7);
+            assertThat(result.values()).noneMatch(TranslationInfo::isTranslated);
+            assertThat(result.get(5L).getSourceLocale()).isEqualTo("ko");
             verifyNoInteractions(translationClient, redisTemplate, translationRepository);
         }
 
@@ -204,6 +213,221 @@ class TranslationServiceTest {
             assertThat(result.get(2L).getSourceLocale()).isEqualTo("ko-KR");
             verify(translationClient, times(0)).translate(anyString(), any());
             verifyNoInteractions(redisTemplate, translationRepository);
+        }
+    }
+
+    @Nested
+    @DisplayName("짧은 글 — 글자 2개 이상이면 번역 (LUT-893)")
+    class ShortText {
+
+        private static final String TITLE = "아침 운동";
+
+        private ContentTranslation titleRow(Long contentId, String source, String originalHash) {
+            return ContentTranslation.builder()
+                    .contentType(ContentType.FEED)
+                    .contentId(contentId)
+                    .fieldName("title")
+                    .sourceLocale(source)
+                    .targetLocale("en")
+                    .originalHash(originalHash)
+                    .translatedText("Morning workout")
+                    .build();
+        }
+
+        @Test
+        @DisplayName("2글자 한국어 댓글·ㅋㅋ 도 번역한다")
+        void twoLetterContentIsTranslated() {
+            givenRedisMiss();
+            givenGoogleEcho("ko");
+
+            Map<Long, TranslationInfo> result =
+                    translationService.translateContents(
+                            ContentType.FEED_COMMENT,
+                            List.of(
+                                    new BatchItem(1L, null, "좋아", "ko"),
+                                    new BatchItem(2L, null, "ㅋㅋ")),
+                            "en");
+
+            assertThat(result.get(1L).isTranslated()).isTrue();
+            assertThat(result.get(1L).getContent()).isEqualTo("T:좋아");
+            assertThat(result.get(2L).isTranslated()).isTrue();
+            assertThat(result.get(2L).getSourceLocale()).isEqualTo("ko");
+            ArgumentCaptor<GoogleTranslationRequest> captor =
+                    ArgumentCaptor.forClass(GoogleTranslationRequest.class);
+            verify(translationClient).translate(eq("test-api-key"), captor.capture());
+            assertThat(captor.getValue().getQueries()).containsExactly("좋아", "ㅋㅋ");
+        }
+
+        @Test
+        @DisplayName("짧은 한국어 + 한국어 독자 → 저장 때 ko 로 판정돼 캐시도 Google 도 보지 않는다 (Google 0회)")
+        void shortKoreanForKoreanReaderSkipsGoogle() {
+            String commentSource = ContentLanguageDetector.detect("좋아요");
+            String feedSource = ContentLanguageDetector.detect(TITLE, "👍");
+            assertThat(commentSource).isEqualTo("ko");
+            assertThat(feedSource).isEqualTo("ko");
+
+            Map<Long, TranslationInfo> result =
+                    translationService.translateContents(
+                            ContentType.FEED,
+                            List.of(
+                                    new BatchItem(1L, null, "좋아요", commentSource),
+                                    new BatchItem(2L, TITLE, "👍", feedSource)),
+                            "ko");
+
+            assertThat(result.values()).noneMatch(TranslationInfo::isTranslated);
+            verify(translationClient, times(0)).translate(anyString(), any());
+            verifyNoInteractions(redisTemplate, translationRepository);
+        }
+
+        @Test
+        @DisplayName("제목만 기준을 넘으면 제목만 번역하고 content 는 원문 본문 그대로 (이모지·없음·빈 문자열)")
+        void titleOnlyTranslatesTitleAndKeepsOriginalContent() throws Exception {
+            givenRedisMiss();
+            givenGoogleEcho("ko");
+
+            Map<Long, TranslationInfo> result =
+                    translationService.translateContents(
+                            ContentType.FEED,
+                            List.of(
+                                    new BatchItem(1L, TITLE, "👍", "ko"),
+                                    new BatchItem(2L, TITLE, null, "ko"),
+                                    new BatchItem(3L, TITLE, "", "ko")),
+                            "en");
+
+            TranslationInfo emoji = result.get(1L);
+            assertThat(emoji.isTranslated()).isTrue();
+            assertThat(emoji.getTitle()).isEqualTo("T:" + TITLE);
+            assertThat(emoji.getContent()).isEqualTo("👍");
+            assertThat(emoji.getSourceLocale()).isEqualTo("ko");
+            assertThat(emoji.getTargetLocale()).isEqualTo("en");
+            assertThat(result.get(2L).isTranslated()).isTrue();
+            assertThat(result.get(2L).getContent()).isNull();
+            assertThat(result.get(3L).getContent()).isEmpty();
+
+            // 본문은 Google 에도 캐시에도 보내지 않는다
+            ArgumentCaptor<GoogleTranslationRequest> captor =
+                    ArgumentCaptor.forClass(GoogleTranslationRequest.class);
+            verify(translationClient).translate(eq("test-api-key"), captor.capture());
+            assertThat(captor.getValue().getQueries()).containsExactly(TITLE, TITLE, TITLE);
+            verify(valueOperations, never()).get("translation:v2:FEED:1:content:en");
+            verify(valueOperations)
+                    .set(
+                            eq("translation:v2:FEED:1:title:en"),
+                            eq(hash(TITLE) + "|ko|T:" + TITLE),
+                            any(Duration.class));
+            ArgumentCaptor<ContentTranslation> saved =
+                    ArgumentCaptor.forClass(ContentTranslation.class);
+            verify(translationRepository, times(3)).save(saved.capture());
+            assertThat(saved.getAllValues()).allMatch(row -> "title".equals(row.getFieldName()));
+        }
+
+        @Test
+        @DisplayName("제목만 번역하는 글의 원문 언어를 모르면 Google 이 제목에서 감지한 값을 쓴다")
+        void titleOnlyUnknownSourceUsesTitleDetection() {
+            givenRedisMiss();
+            givenGoogleEcho("ko");
+
+            TranslationInfo result =
+                    translationService.translateContent(
+                            ContentType.FEED, 1L, TITLE, "👍", null, "en");
+
+            assertThat(result.isTranslated()).isTrue();
+            assertThat(result.getSourceLocale()).isEqualTo("ko");
+            assertThat(savedRow().getSourceLocale()).isEqualTo("ko");
+            verify(translationRepository)
+                    .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
+                            eq(ContentType.FEED), eq("title"), anyCollection());
+            verify(translationRepository, never())
+                    .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
+                            any(), eq("content"), anyCollection());
+        }
+
+        @Test
+        @DisplayName("원문 언어를 모르는 글이 섞이면 본문 행·제목 행에서 감지값을 따로 찾고, 같은 언어면 Google 없이 건너뛴다")
+        void storedDetectionPerPrimaryField() throws Exception {
+            givenRedisMiss();
+            when(translationRepository
+                            .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
+                                    eq(ContentType.FEED), eq("content"), anyCollection()))
+                    .thenReturn(List.of(row(1L, "en", "ko", hash(KO_CONTENT), "This is...")));
+            when(translationRepository
+                            .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
+                                    eq(ContentType.FEED), eq("title"), anyCollection()))
+                    .thenReturn(
+                            List.of(
+                                    titleRow(2L, "ja", "otherhash"),
+                                    titleRow(2L, "ko", hash(TITLE))));
+
+            Map<Long, TranslationInfo> result =
+                    translationService.translateContents(
+                            ContentType.FEED,
+                            List.of(
+                                    new BatchItem(1L, null, KO_CONTENT),
+                                    new BatchItem(2L, TITLE, "👍")),
+                            "ko");
+
+            assertThat(result.get(1L).isTranslated()).isFalse();
+            assertThat(result.get(1L).getSourceLocale()).isEqualTo("ko");
+            assertThat(result.get(2L).isTranslated()).isFalse();
+            assertThat(result.get(2L).getSourceLocale()).isEqualTo("ko");
+            verifyNoInteractions(translationClient);
+        }
+
+        @Test
+        @DisplayName("제목만 번역하는 글의 제목 캐시 히트 → Google 없음, 원문 언어는 제목 캐시 값")
+        void titleOnlyCacheHit() throws Exception {
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+            when(valueOperations.get("translation:v2:FEED:1:title:en"))
+                    .thenReturn(hash(TITLE) + "|ko|Morning workout");
+
+            TranslationInfo result =
+                    translationService.translateContent(
+                            ContentType.FEED, 1L, TITLE, "👍", null, "en");
+
+            assertThat(result.isTranslated()).isTrue();
+            assertThat(result.getTitle()).isEqualTo("Morning workout");
+            assertThat(result.getContent()).isEqualTo("👍");
+            assertThat(result.getSourceLocale()).isEqualTo("ko");
+            verifyNoInteractions(translationClient, translationRepository);
+        }
+
+        @Test
+        @DisplayName("제목만 번역하는데 결과가 원문과 같거나 Google 결과가 없으면 번역 안 됨")
+        void titleOnlyNotTranslated() {
+            givenRedisMiss();
+            givenGoogle(response(new Translation(TITLE, null)));
+
+            TranslationInfo same =
+                    translationService.translateContent(
+                            ContentType.FEED, 1L, TITLE, "👍", "ja", "en");
+
+            assertThat(same.isTranslated()).isFalse();
+            assertThat(same.getSourceLocale()).isEqualTo("ja");
+
+            givenGoogle(response());
+            TranslationInfo missing =
+                    translationService.translateContent(
+                            ContentType.FEED, 2L, TITLE, "👍", "ja", "en");
+            assertThat(missing.isTranslated()).isFalse();
+        }
+
+        @Test
+        @DisplayName("본문만 기준을 넘으면 지금처럼 본문을 번역하고 제목은 있는 대로 함께 번역한다")
+        void contentOnlyEligibleKeepsTitleBehavior() {
+            givenRedisMiss();
+            givenGoogleEcho("ko");
+
+            TranslationInfo result =
+                    translationService.translateContent(
+                            ContentType.GUILD_POST, 1L, "🔥", "좋아요", "ko", "en");
+
+            assertThat(result.isTranslated()).isTrue();
+            assertThat(result.getTitle()).isEqualTo("T:🔥");
+            assertThat(result.getContent()).isEqualTo("T:좋아요");
+            ArgumentCaptor<GoogleTranslationRequest> captor =
+                    ArgumentCaptor.forClass(GoogleTranslationRequest.class);
+            verify(translationClient).translate(eq("test-api-key"), captor.capture());
+            assertThat(captor.getValue().getQueries()).containsExactly("🔥", "좋아요");
         }
     }
 

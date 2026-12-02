@@ -42,6 +42,11 @@ import org.springframework.transaction.annotation.Transactional;
  * </ol>
  *
  * <p>응답 {@code translation.source_locale} 은 실제 원문 언어(모르면 없음). 영어 독자도 다른 언어와 똑같이 번역한다.
+ *
+ * <p>LUT-893 번역 대상: 본문 또는 제목에 글자(유니코드 letter)가 {@value ContentLanguageDetector#MIN_LETTERS}개 이상인 글
+ * ({@link ContentLanguageDetector#hasEnoughLetters}, 예전엔 본문 길이 10자 이상만). 본문이 기준을 넘으면 지금처럼 본문을 번역하고
+ * 제목은 있는 대로 번역한다. 본문은 미달이고 제목만 넘으면 <b>제목만</b> 번역하고 응답 {@code translation.content} 에는 원문 본문을 그대로
+ * 싣는다(웹은 {@code is_translated} 면 {@code content} 를 본문으로 쓴다). 이때 원문 언어 감지는 제목 번역에서 얻는다.
  */
 @Service
 @Slf4j
@@ -57,9 +62,6 @@ public class TranslationService {
 
     @Value("${google.translation.enabled:false}")
     private boolean translationEnabled;
-
-    /** 최소 번역 대상 텍스트 길이 (원문 언어 판정과 같은 기준) */
-    private static final int MIN_TEXT_LENGTH = ContentLanguageDetector.MIN_TEXT_LENGTH;
 
     /** Redis 캐시 TTL (7일) */
     private static final Duration REDIS_CACHE_TTL = Duration.ofDays(7);
@@ -124,7 +126,8 @@ public class TranslationService {
      * <p>같은 언어 항목은 바로 걸러 내고, 나머지의 항목별 캐시(Redis → DB)를 확인한 뒤 미스된 필드만 모아 Google API 를 청크당 1회 호출한다(목록당
      * 1~2회).
      *
-     * @return contentId → 번역 결과 (모든 항목). 번역 비활성·미지원 locale·짧은 글은 "번역 안 됨"(원문 언어 = 항목의 값)
+     * @return contentId → 번역 결과 (모든 항목). 번역 비활성·미지원 locale·제목도 본문도 글자가 {@value
+     *     ContentLanguageDetector#MIN_LETTERS}개 미만인 글은 "번역 안 됨"(원문 언어 = 항목의 값)
      */
     public Map<Long, TranslationInfo> translateContents(
             ContentType contentType, List<BatchItem> items, String targetLocale) {
@@ -136,14 +139,14 @@ public class TranslationService {
 
         List<Work> works = new ArrayList<>();
         for (BatchItem item : items) {
+            boolean contentEligible = ContentLanguageDetector.hasEnoughLetters(item.content());
             if (!active
-                    || item.content() == null
-                    || item.content().length() < MIN_TEXT_LENGTH
+                    || (!contentEligible && !ContentLanguageDetector.hasEnoughLetters(item.title()))
                     || ContentLanguageDetector.isSameLanguage(item.sourceLocale(), targetLocale)) {
                 result.put(item.contentId(), TranslationInfo.notTranslated(item.sourceLocale()));
                 continue;
             }
-            works.add(new Work(item));
+            works.add(new Work(item, contentEligible));
         }
         if (works.isEmpty()) {
             return result;
@@ -162,7 +165,7 @@ public class TranslationService {
             if (work.hasTitle() && work.translatedTitle == null) {
                 misses.add(new PendingField(work, FIELD_TITLE, work.item.title()));
             }
-            if (work.translatedContent == null) {
+            if (work.translatesContent && work.translatedContent == null) {
                 misses.add(new PendingField(work, FIELD_CONTENT, work.item.content()));
             }
         }
@@ -180,20 +183,41 @@ public class TranslationService {
     private final class Work {
 
         private final BatchItem item;
+
+        /** 본문을 번역하는가 — 아니면 제목만 번역한다 (본문은 기준 미달, 제목만 기준을 넘는 글, LUT-893) */
+        private final boolean translatesContent;
+
+        /** 본문 해시 (본문을 번역할 때만) */
         private final String contentHash;
+
+        /** 제목 해시 (제목이 있을 때만) */
+        private final String titleHash;
+
         private String translatedTitle;
         private String translatedContent;
 
         /** 글에 저장된 값이 없을 때 번역 캐시·Google 에서 알아낸 원문 언어 */
         private String detectedSource;
 
-        private Work(BatchItem item) {
+        private Work(BatchItem item, boolean translatesContent) {
             this.item = item;
-            this.contentHash = computeHash(item.content());
+            this.translatesContent = translatesContent;
+            this.contentHash = translatesContent ? computeHash(item.content()) : null;
+            this.titleHash = hasTitle() ? computeHash(item.title()) : null;
         }
 
+        /** 제목을 번역하는가 — 본문을 번역하면 제목은 있는 대로(빈 제목 제외), 아니면 제목만(기준을 넘었으니 늘 있다) */
         private boolean hasTitle() {
             return item.title() != null && !item.title().isBlank();
+        }
+
+        /** 원문 언어 감지를 가져오는 필드 — 번역하는 본문, 본문을 번역하지 않으면 제목 */
+        private String primaryField() {
+            return translatesContent ? FIELD_CONTENT : FIELD_TITLE;
+        }
+
+        private String primaryHash() {
+            return translatesContent ? contentHash : titleHash;
         }
 
         /** 실제 원문 언어 — 글에 저장된 값이 우선 */
@@ -206,13 +230,22 @@ public class TranslationService {
         }
 
         private TranslationInfo toInfo(String targetLocale) {
-            if (translatedContent == null
-                    || isSameLanguage(targetLocale)
-                    || translatedContent.equals(item.content())) {
+            if (isSameLanguage(targetLocale)) {
+                return TranslationInfo.notTranslated(source());
+            }
+            if (translatesContent) {
+                if (translatedContent == null || translatedContent.equals(item.content())) {
+                    return TranslationInfo.notTranslated(source());
+                }
+                return TranslationInfo.translated(
+                        translatedTitle, translatedContent, source(), targetLocale);
+            }
+            // 제목만 번역 — 본문은 원문 그대로 싣는다 (null 이면 null 그대로)
+            if (translatedTitle == null || translatedTitle.equals(item.title())) {
                 return TranslationInfo.notTranslated(source());
             }
             return TranslationInfo.translated(
-                    translatedTitle, translatedContent, source(), targetLocale);
+                    translatedTitle, item.content(), source(), targetLocale);
         }
     }
 
@@ -227,14 +260,16 @@ public class TranslationService {
         if (work.hasTitle()) {
             CachedTranslation title =
                     findCachedTranslation(
-                            contentType,
-                            contentId,
-                            FIELD_TITLE,
-                            computeHash(work.item.title()),
-                            targetLocale);
+                            contentType, contentId, FIELD_TITLE, work.titleHash, targetLocale);
             if (title != null) {
                 work.translatedTitle = title.translatedText();
+                if (!work.translatesContent) {
+                    work.detectedSource = title.sourceLocale();
+                }
             }
+        }
+        if (!work.translatesContent) {
+            return;
         }
         CachedTranslation content =
                 findCachedTranslation(
@@ -245,31 +280,44 @@ public class TranslationService {
         }
     }
 
-    /** 원문 언어를 아직 모르는 항목은 다른 대상 언어 행에 Google 이 감지해 둔 값을 쓴다 (같은 원문 해시인 행만). 항목들을 쿼리 1번으로 본다. */
+    /**
+     * 원문 언어를 아직 모르는 항목은 다른 대상 언어 행에 Google 이 감지해 둔 값을 쓴다 (같은 원문 해시인 행만). 감지를 가져오는 필드(본문, 제목만 번역하는
+     * 글은 제목)별로 쿼리 1번씩 본다.
+     */
     private void resolveStoredDetections(ContentType contentType, List<Work> works) {
-        Map<Long, Work> unknown = new HashMap<>();
-        for (Work work : works) {
-            if (work.source() == null) {
-                unknown.put(work.item.contentId(), work);
+        for (String fieldName : List.of(FIELD_CONTENT, FIELD_TITLE)) {
+            Map<Long, Work> unknown = new HashMap<>();
+            for (Work work : works) {
+                if (work.source() == null && fieldName.equals(work.primaryField())) {
+                    unknown.put(work.item.contentId(), work);
+                }
+            }
+            if (!unknown.isEmpty()) {
+                resolveStoredDetections(contentType, fieldName, unknown);
             }
         }
-        if (unknown.isEmpty()) {
-            return;
-        }
+    }
+
+    private void resolveStoredDetections(
+            ContentType contentType, String fieldName, Map<Long, Work> unknown) {
         try {
             for (ContentTranslation row :
                     translationRepository
                             .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
-                                    contentType, FIELD_CONTENT, unknown.keySet())) {
+                                    contentType, fieldName, unknown.keySet())) {
                 Work work = unknown.get(row.getContentId());
                 if (work != null
                         && work.detectedSource == null
-                        && work.contentHash.equals(row.getOriginalHash())) {
+                        && work.primaryHash().equals(row.getOriginalHash())) {
                     work.detectedSource = row.getSourceLocale();
                 }
             }
         } catch (Exception e) {
-            log.warn("번역 캐시 원문 언어 조회 실패: contentType={}, error={}", contentType, e.getMessage());
+            log.warn(
+                    "번역 캐시 원문 언어 조회 실패: contentType={}, field={}, error={}",
+                    contentType,
+                    fieldName,
+                    e.getMessage());
         }
     }
 
@@ -323,9 +371,10 @@ public class TranslationService {
             work.translatedTitle = translatedText;
         } else {
             work.translatedContent = translatedText;
-            if (detected != null) {
-                work.detectedSource = detected;
-            }
+        }
+        // 원문 언어 감지는 본문에서 — 제목만 번역하는 글은 제목에서 (LUT-893)
+        if (detected != null && field.fieldName().equals(work.primaryField())) {
+            work.detectedSource = detected;
         }
         saveTranslationCache(
                 contentType,

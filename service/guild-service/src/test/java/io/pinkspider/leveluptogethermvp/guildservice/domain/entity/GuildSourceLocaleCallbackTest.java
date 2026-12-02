@@ -24,7 +24,7 @@ class GuildSourceLocaleCallbackTest {
     }
 
     @Test
-    @DisplayName("길드 댓글은 내용으로 판정한다 (짧은 글은 모름)")
+    @DisplayName("길드 댓글은 내용으로 판정한다 (LUT-893: 짧아도 글자 2개면 판정, 이모지만이면 모름)")
     void commentDetectsFromContent() {
         GuildPostComment comment =
                 GuildPostComment.builder().authorId("user-1").content("ありがとうございます！").build();
@@ -33,6 +33,10 @@ class GuildSourceLocaleCallbackTest {
         assertThat(comment.getSourceLocale()).isEqualTo("ja");
 
         comment.update("좋아요");
+        comment.detectSourceLocale();
+        assertThat(comment.getSourceLocale()).isEqualTo("ko");
+
+        comment.update("👍👍");
         comment.detectSourceLocale();
         assertThat(comment.getSourceLocale()).isNull();
     }
