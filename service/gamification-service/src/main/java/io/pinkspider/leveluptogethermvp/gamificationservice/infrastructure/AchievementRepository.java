@@ -97,4 +97,16 @@ public interface AchievementRepository extends JpaRepository<Achievement, Long> 
 
     /** QA-154: 특정 check_logic_type 을 참조하는 업적 개수. 삭제 가드 + 운영자 안내 메시지에 사용. */
     long countByCheckLogicTypeId(Long checkLogicTypeId);
+
+    /**
+     * LUT-890: 그 데이터 소스·데이터 필드를 보는 <b>활성</b> 업적의 달성 기준(required_count)들, 작은 것부터 중복 없이. "다음 목표까지 n개"
+     * 안내용 — 엔티티가 아니라 숫자만 읽는다.
+     */
+    @Query(
+            "SELECT DISTINCT a.requiredCount FROM Achievement a WHERE a.isActive = true AND"
+                    + " a.checkLogicDataSource = :dataSource AND a.checkLogicDataField IN"
+                    + " :dataFields ORDER BY a.requiredCount ASC")
+    List<Integer> findActiveRequiredCounts(
+            @Param("dataSource") String dataSource,
+            @Param("dataFields") java.util.Collection<String> dataFields);
 }

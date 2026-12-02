@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.feedservice.infrastructure;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedCommentLike;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -29,4 +30,14 @@ public interface FeedCommentLikeRepository extends JpaRepository<FeedCommentLike
                     + "WHERE fcl.userId = :userId AND fcl.comment.id IN :commentIds")
     List<Long> findLikedCommentIds(
             @Param("userId") String userId, @Param("commentIds") List<Long> commentIds);
+
+    /**
+     * LUT-890 백필: 지금 켜져 있는 댓글 좋아요 중 <b>남의 댓글에 누른 것</b>을 좋아요 ID 순으로 읽는다(지워진 댓글의 좋아요도 행이 남아 있으면 포함).
+     * {@code afterId} 다음부터 이어 읽는다.
+     */
+    @Query(
+            "SELECT new io.pinkspider.leveluptogethermvp.feedservice.infrastructure.GivenLikeRow("
+                    + "fcl.id, fcl.userId, fcl.comment.id) FROM FeedCommentLike fcl WHERE fcl.id >"
+                    + " :afterId AND fcl.userId <> fcl.comment.userId ORDER BY fcl.id ASC")
+    List<GivenLikeRow> findGivenLikesAfter(@Param("afterId") Long afterId, Pageable pageable);
 }

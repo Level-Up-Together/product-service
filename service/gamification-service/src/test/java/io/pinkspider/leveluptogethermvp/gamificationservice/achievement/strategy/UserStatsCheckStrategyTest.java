@@ -226,6 +226,34 @@ class UserStatsCheckStrategyTest {
         }
 
         @Test
+        @DisplayName("LUT-890: givenLikeCount alias 와 표준 이름 totalLikesGiven 은 준 좋아요 수를 반환한다")
+        void fetchCurrentValue_givenLikeCount_alias() {
+            UserStats stats = UserStats.builder().userId(TEST_USER_ID).totalLikesGiven(47L).build();
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+
+            assertThat(strategy.fetchCurrentValue(TEST_USER_ID, "givenLikeCount")).isEqualTo(47L);
+            assertThat(strategy.fetchCurrentValue(TEST_USER_ID, "totalLikesGiven")).isEqualTo(47L);
+        }
+
+        @Test
+        @DisplayName("LUT-890: 준 좋아요 수가 달성 기준 이상이면 조건 충족, 모자라면 미충족")
+        void checkCondition_givenLikeCount() {
+            UserStats stats = UserStats.builder().userId(TEST_USER_ID).totalLikesGiven(10L).build();
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+
+            assertThat(
+                            strategy.checkCondition(
+                                    TEST_USER_ID,
+                                    createTestAchievement(1L, "givenLikeCount", "GTE", 10)))
+                    .isTrue();
+            assertThat(
+                            strategy.checkCondition(
+                                    TEST_USER_ID,
+                                    createTestAchievement(2L, "givenLikeCount", "GTE", 11)))
+                    .isFalse();
+        }
+
+        @Test
         @DisplayName("maxStreakDays alias는 maxStreak 값을 반환한다")
         void fetchCurrentValue_maxStreakDays_alias() {
             UserStats stats = createTestUserStats(0, 0, 9);
@@ -625,6 +653,22 @@ class UserStatsCheckStrategyTest {
 
             // then
             assertThat(result).isEqualTo(77L);
+        }
+
+        @Test
+        @DisplayName("LUT-890: givenLikeCount·totalLikesGiven ctx에서 반환")
+        void fetchCurrentValue_ctx_givenLikeCount() {
+            UserStats stats = UserStats.builder().userId(TEST_USER_ID).totalLikesGiven(33L).build();
+            AchievementSyncContext ctx = buildCtx(stats, false);
+
+            assertThat(
+                            strategy.fetchCurrentValue(
+                                    ctx, createTestAchievement(1L, "givenLikeCount", "GTE", 30)))
+                    .isEqualTo(33L);
+            assertThat(
+                            strategy.fetchCurrentValue(
+                                    ctx, createTestAchievement(2L, "totalLikesGiven", "GTE", 30)))
+                    .isEqualTo(33L);
         }
 
         @Test

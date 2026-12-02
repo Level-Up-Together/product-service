@@ -178,6 +178,23 @@ class UserStatsServiceTest {
             // then
             assertThat(result).isNotNull();
         }
+
+        @Test
+        @DisplayName("LUT-890: 준 좋아요 수(total_likes_given)를 응답에 싣는다")
+        void getUserStats_totalLikesGiven() {
+            UserStats stats =
+                    UserStats.builder()
+                            .userId(TEST_USER_ID)
+                            .totalLikesReceived(120L)
+                            .totalLikesGiven(47L)
+                            .build();
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+
+            UserStatsResponse result = userStatsService.getUserStats(TEST_USER_ID);
+
+            assertThat(result.getTotalLikesGiven()).isEqualTo(47L);
+            assertThat(result.getTotalLikesReceived()).isEqualTo(120L);
+        }
     }
 
     @Nested

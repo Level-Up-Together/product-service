@@ -280,6 +280,31 @@ class CheckLogicTypeAdminServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-890: USER_STATS 선택지에 givenLikeCount(준 좋아요 수)가 있다")
+        void getDataSources_userStats_hasGivenLikeCount() {
+            when(missionCategoryService.getActiveCategories()).thenReturn(List.of());
+
+            List<DataSourceAdminInfo> result = checkLogicTypeAdminService.getDataSources();
+
+            DataSourceAdminInfo userStats =
+                    result.stream()
+                            .filter(
+                                    ds ->
+                                            ds.code()
+                                                    .equals(
+                                                            CheckLogicDataSource.USER_STATS
+                                                                    .getCode()))
+                            .findFirst()
+                            .orElseThrow();
+            assertThat(userStats.availableFields())
+                    .contains(new DataSourceAdminInfo.DataFieldInfo("givenLikeCount", "준 좋아요 수"));
+            // 기존 선택지는 그대로 (추가만)
+            assertThat(userStats.availableFields())
+                    .extracting(DataSourceAdminInfo.DataFieldInfo::fieldName)
+                    .contains("totalLikesReceived", "totalCommentsReceived", "friendCount");
+        }
+
+        @Test
         @DisplayName(
                 "QA-145: USER_CATEGORY_EXPERIENCE 의 dataField 가 실시간 mission_category 와 일치하고"
                         + " displayOrder 순으로 정렬된다")

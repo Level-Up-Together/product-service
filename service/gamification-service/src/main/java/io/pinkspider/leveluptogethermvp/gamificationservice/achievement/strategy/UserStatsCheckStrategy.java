@@ -17,12 +17,21 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class UserStatsCheckStrategy implements AchievementCheckStrategy {
 
+    /** 이 전략의 데이터 소스 코드 */
+    public static final String DATA_SOURCE = "USER_STATS";
+
+    /** LUT-890: 준 좋아요 수 — 표준 필드명 */
+    public static final String FIELD_TOTAL_LIKES_GIVEN = "totalLikesGiven";
+
+    /** LUT-890: 준 좋아요 수 — 어드민 체크로직 화면에 노출하는 이름(받은 좋아요의 receivedLikeCount 와 같은 꼴) */
+    public static final String FIELD_GIVEN_LIKE_COUNT = "givenLikeCount";
+
     private final UserStatsRepository userStatsRepository;
     private final GuildQueryFacade guildQueryFacade;
 
     @Override
     public String getDataSource() {
-        return "USER_STATS";
+        return DATA_SOURCE;
     }
 
     @Override
@@ -53,6 +62,8 @@ public class UserStatsCheckStrategy implements AchievementCheckStrategy {
             case "friendCount" -> userStats.getFriendCount();
                 // 받은 좋아요 수: alias("receivedLikeCount") + 표준 필드명 모두 지원
             case "totalLikesReceived", "receivedLikeCount" -> userStats.getTotalLikesReceived();
+                // LUT-890 준 좋아요 수: alias("givenLikeCount") + 표준 필드명 모두 지원
+            case FIELD_TOTAL_LIKES_GIVEN, FIELD_GIVEN_LIKE_COUNT -> userStats.getTotalLikesGiven();
                 // 받은 댓글 수: alias("receivedCommentCount") + 표준 필드명 모두 지원
             case "totalCommentsReceived", "receivedCommentCount", "commentsReceived" ->
                     userStats.getTotalCommentsReceived();
@@ -101,6 +112,7 @@ public class UserStatsCheckStrategy implements AchievementCheckStrategy {
             case "guildJoinCount" -> userStats.getGuildJoinCount();
             case "friendCount" -> userStats.getFriendCount();
             case "totalLikesReceived", "receivedLikeCount" -> userStats.getTotalLikesReceived();
+            case FIELD_TOTAL_LIKES_GIVEN, FIELD_GIVEN_LIKE_COUNT -> userStats.getTotalLikesGiven();
             case "totalCommentsReceived", "receivedCommentCount", "commentsReceived" ->
                     userStats.getTotalCommentsReceived();
             default -> 0;
