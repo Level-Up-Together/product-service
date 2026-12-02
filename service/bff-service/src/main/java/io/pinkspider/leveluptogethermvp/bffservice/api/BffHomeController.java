@@ -116,9 +116,12 @@ public class BffHomeController {
             @CurrentUser(required = false) String userId,
             @PathVariable Long guildId,
             @RequestParam(defaultValue = "0") int postPage,
-            @RequestParam(defaultValue = "20") int postSize) {
+            @RequestParam(defaultValue = "20") int postSize,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false)
+                    String acceptLanguage) {
+        // LUT-894: 길드 이름·소개·게시글 번역과 카테고리명에 읽는 사람 언어를 쓴다
         GuildDetailDataResponse response =
-                bffGuildService.getGuildDetail(guildId, userId, postPage, postSize);
+                bffGuildService.getGuildDetail(guildId, userId, postPage, postSize, acceptLanguage);
         return ResponseEntity.ok(
                 ApiResult.<GuildDetailDataResponse>builder().value(response).build());
     }

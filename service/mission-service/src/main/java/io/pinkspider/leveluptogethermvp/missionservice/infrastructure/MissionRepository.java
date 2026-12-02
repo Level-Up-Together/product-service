@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.missionservice.infrastructure;
 
 import io.pinkspider.global.enums.MissionStatus;
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionParticipationType;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionSource;
@@ -11,9 +12,11 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public interface MissionRepository extends JpaRepository<Mission, Long> {
@@ -275,4 +278,20 @@ public interface MissionRepository extends JpaRepository<Mission, Long> {
                 + "                  "
                 + " io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ParticipantStatus.IN_PROGRESS)")
     List<Mission> findActiveReminderMissions();
+
+    /** LUT-894 백필: 원문 언어가 비어 있는 미션을 ID 순으로 (대표 컬럼 제목·설명만, 삭제된 미션 포함) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(m.id, m.title,"
+                    + " m.description) FROM Mission m WHERE m.sourceLocale IS NULL AND m.id >"
+                    + " :afterId ORDER BY m.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-894 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "missionTransactionManager")
+    @Query(
+            "UPDATE Mission m SET m.sourceLocale = :sourceLocale WHERE m.id IN :ids AND"
+                    + " m.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }

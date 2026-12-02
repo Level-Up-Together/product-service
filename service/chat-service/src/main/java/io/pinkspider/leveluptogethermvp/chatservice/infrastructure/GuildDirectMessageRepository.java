@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.chatservice.infrastructure;
 
 import io.pinkspider.leveluptogethermvp.chatservice.domain.entity.GuildDirectMessage;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -88,4 +89,11 @@ public interface GuildDirectMessageRepository extends JpaRepository<GuildDirectM
                     + " :userId")
     int updateSenderNicknameByUserId(
             @Param("userId") String userId, @Param("nickname") String nickname);
+
+    /** LUT-894 묶음 번역: 그 대화방의 요청한 ID 중 삭제되지 않은 메시지 */
+    @Query(
+            "SELECT m FROM GuildDirectMessage m WHERE m.conversation.id = :conversationId "
+                    + "AND m.id IN :ids AND m.isDeleted = false")
+    List<GuildDirectMessage> findTranslatableMessages(
+            @Param("conversationId") Long conversationId, @Param("ids") Collection<Long> ids);
 }

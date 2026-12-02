@@ -2,7 +2,9 @@ package io.pinkspider.leveluptogethermvp.missionservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
 import io.pinkspider.global.enums.MissionStatus;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import io.pinkspider.global.translation.LocaleUtils;
+import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionExecutionMode;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionInterval;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionParticipationType;
@@ -18,6 +20,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -95,6 +99,10 @@ public class Mission extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", columnDefinition = "TEXT")
     @Comment("미션 설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-894, 제목+설명의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -365,5 +373,30 @@ public class Mission extends LocalDateTimeBaseEntity {
     public String getLocalizedDescription(String locale) {
         return LocaleUtils.getLocalizedText(
                 description, descriptionEn, descriptionAr, descriptionJa, locale);
+    }
+
+    /**
+     * LUT-894: 어드민이 이 언어의 제목·설명을 따로 채웠는가 (시스템 미션의 title_en 등). 채웠으면 응답 title·description 이 이미 그 언어라
+     * 번역하지 않는다. 대표 컬럼(한국어 기본값)을 쓰는 언어(ko·지원 밖)는 false.
+     */
+    public boolean hasLocalizedText(String locale) {
+        String code = SupportedLocale.extractLanguageCode(locale);
+        return switch (code) {
+            case "en" -> isPresent(titleEn) || isPresent(descriptionEn);
+            case "ar" -> isPresent(titleAr) || isPresent(descriptionAr);
+            case "ja" -> isPresent(titleJa) || isPresent(descriptionJa);
+            default -> false;
+        };
+    }
+
+    private static boolean isPresent(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    /** LUT-894: 저장·수정 때 원문 언어를 다시 판정한다 (대표 컬럼 제목+설명, 피드·길드 글과 같은 규칙 — LUT-892). */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        this.sourceLocale = ContentLanguageDetector.detect(title, description);
     }
 }

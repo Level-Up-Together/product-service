@@ -1,0 +1,109 @@
+package io.pinkspider.leveluptogethermvp.missionservice.application;
+
+import static io.pinkspider.global.test.TestReflectionUtils.setId;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.pinkspider.global.translation.TranslationService;
+import io.pinkspider.global.translation.TranslationService.BatchItem;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionResponse;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("MissionTranslator — 다른 사람이 만든 미션 번역 (LUT-894)")
+class MissionTranslatorTest {
+
+    @Mock private TranslationService translationService;
+
+    @InjectMocks private MissionTranslator missionTranslator;
+
+    private static Mission mission(long id, String creatorId, String sourceLocale) {
+        Mission mission =
+                Mission.builder()
+                        .title("아침 달리기")
+                        .description("매일 30분")
+                        .creatorId(creatorId)
+                        .sourceLocale(sourceLocale)
+                        .build();
+        setId(mission, id);
+        return mission;
+    }
+
+    private static MissionResponse response(long id) {
+        return MissionResponse.builder().id(id).build();
+    }
+
+    @Test
+    @DisplayName("남의 미션만 번역 대상 — 내가 만든 미션·어드민이 그 언어 문구를 채운 미션은 원문(원문 언어만)")
+    @SuppressWarnings("unchecked")
+    void translatesOnlyOthersWithoutLocalizedText() {
+        Mission others = mission(1L, "master", "ko");
+        Mission mine = mission(2L, "me", "ko");
+        Mission localized = mission(3L, "admin", "ko");
+        localized.setTitleEn("Morning run");
+        TranslationInfo translated =
+                TranslationInfo.translated("Morning run", "30 minutes a day", "ko", "en");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("en")))
+                .thenReturn(Map.of(1L, translated));
+        MissionResponse othersResponse = response(1L);
+        MissionResponse mineResponse = response(2L);
+        MissionResponse localizedResponse = response(3L);
+
+        missionTranslator.apply(
+                List.of(others, mine, localized),
+                List.of(othersResponse, mineResponse, localizedResponse),
+                "me",
+                "en");
+
+        ArgumentCaptor<List<BatchItem>> items = ArgumentCaptor.forClass(List.class);
+        verify(translationService)
+                .translateContents(eq(ContentType.MISSION), items.capture(), eq("en"));
+        assertThat(items.getValue()).containsExactly(new BatchItem(1L, "아침 달리기", "매일 30분", "ko"));
+        assertThat(othersResponse.getTranslation()).isSameAs(translated);
+        assertThat(mineResponse.getTranslation().isTranslated()).isFalse();
+        assertThat(mineResponse.getTranslation().getSourceLocale()).isEqualTo("ko");
+        assertThat(localizedResponse.getTranslation().isTranslated()).isFalse();
+    }
+
+    @Test
+    @DisplayName("비로그인은 모든 미션이 번역 대상, 번역 결과가 없으면 원문")
+    void anonymousViewerAndMissingResult() {
+        Mission others = mission(1L, "master", null);
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("ja")))
+                .thenReturn(Map.of());
+        MissionResponse othersResponse = response(1L);
+        MissionResponse unrelated = response(9L);
+
+        missionTranslator.apply(List.of(others), List.of(othersResponse, unrelated), null, "ja");
+
+        assertThat(othersResponse.getTranslation().isTranslated()).isFalse();
+        assertThat(othersResponse.getTranslation().getSourceLocale()).isNull();
+        assertThat(unrelated.getTranslation()).isNull();
+    }
+
+    @Test
+    @DisplayName("미션이나 응답이 비어 있으면 번역 서비스를 부르지 않는다")
+    void emptyInputs() {
+        missionTranslator.apply(List.of(), List.of(response(1L)), "me", "ko");
+        missionTranslator.apply(List.of(mission(1L, "a", "ko")), List.of(), "me", "ko");
+
+        verify(translationService, never()).translateContents(any(), anyList(), anyString());
+    }
+}

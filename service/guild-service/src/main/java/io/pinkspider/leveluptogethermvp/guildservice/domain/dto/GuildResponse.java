@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.guildservice.domain.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildJoinType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
@@ -63,6 +64,14 @@ public class GuildResponse {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean recentMission;
+
+    /**
+     * LUT-894: 읽는 사람 언어(Accept-Language)로 번역한 이름({@code title})·소개({@code content}) — 피드와 같은 모양.
+     * 상세·목록 조회 응답에서만 채우고(내가 마스터인 길드는 원문 = {@code is_translated: false}), 생성·수정 응답 등 다른 응답은 null 이라
+     * 직렬화하지 않는다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo translation;
 
     public static GuildResponse from(Guild guild) {
         return GuildResponse.builder()

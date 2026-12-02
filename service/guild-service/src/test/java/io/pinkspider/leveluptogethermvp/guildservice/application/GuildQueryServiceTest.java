@@ -72,6 +72,8 @@ class GuildQueryServiceTest {
 
     @Mock private GuildHelper guildHelper;
 
+    @Mock private GuildTranslator guildTranslator;
+
     @InjectMocks private GuildQueryService guildQueryService;
 
     private String testUserId;
@@ -1114,6 +1116,99 @@ class GuildQueryServiceTest {
             // then
             assertThat(result).isEmpty();
             verify(reportService, never()).isUnderReviewBatch(any(), anyList());
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-894: 길드 이름·소개 번역을 응답에 싣는다")
+    class TranslationTest {
+
+        private GuildMember membership(Guild guild) {
+            return GuildMember.builder()
+                    .guild(guild)
+                    .userId(testUserId)
+                    .role(GuildMemberRole.MEMBER)
+                    .status(GuildMemberStatus.ACTIVE)
+                    .joinedAt(LocalDateTime.now())
+                    .build();
+        }
+
+        @Test
+        @DisplayName("상세: 그 길드·읽는 사람·Accept-Language 로 번역기를 부른다")
+        void getGuild() {
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(5L);
+
+            GuildResponse response = guildQueryService.getGuild(1L, testUserId, "ja");
+
+            verify(guildTranslator).apply(List.of(testGuild), List.of(response), testUserId, "ja");
+        }
+
+        @Test
+        @DisplayName("공개 목록·랭킹·검색: 그 페이지의 길드를 한 번에 번역한다")
+        void pagedLists() {
+            org.springframework.data.domain.PageImpl<Guild> page =
+                    new org.springframework.data.domain.PageImpl<>(List.of(testGuild));
+            when(guildRepository.findPublicGuilds(any(Pageable.class))).thenReturn(page);
+            when(guildRepository.findGuildRanking(any(Pageable.class))).thenReturn(page);
+            when(guildRepository.searchPublicGuilds(eq("러닝"), any(Pageable.class)))
+                    .thenReturn(page);
+            when(guildMemberRepository.countActiveMembersByGuildIds(anyList()))
+                    .thenReturn(List.<Object[]>of(new Object[] {1L, 3L}));
+
+            org.springframework.data.domain.Page<GuildResponse> publicPage =
+                    guildQueryService.getPublicGuilds(null, PageRequest.of(0, 20), "en");
+            org.springframework.data.domain.Page<GuildResponse> ranking =
+                    guildQueryService.getGuildRanking(testUserId, PageRequest.of(0, 20), "ko");
+            org.springframework.data.domain.Page<GuildResponse> search =
+                    guildQueryService.searchGuilds(testUserId, "러닝", PageRequest.of(0, 20), "ar");
+
+            verify(guildTranslator).apply(List.of(testGuild), publicPage.getContent(), null, "en");
+            verify(guildTranslator)
+                    .apply(List.of(testGuild), ranking.getContent(), testUserId, "ko");
+            verify(guildTranslator)
+                    .apply(List.of(testGuild), search.getContent(), testUserId, "ar");
+        }
+
+        @Test
+        @DisplayName("내 길드(길드 홈 포함): 가입한 길드를 번역 — 내가 마스터인 길드의 원문 처리는 번역기가 한다")
+        void myGuilds() {
+            when(guildMemberRepository.findActiveGuildsByUserId(testUserId))
+                    .thenReturn(List.of(membership(testGuild)));
+            when(guildMemberRepository.countActiveMembersByGuildIds(anyList()))
+                    .thenReturn(List.<Object[]>of(new Object[] {1L, 5L}));
+
+            List<GuildResponse> result = guildQueryService.getMyGuilds(testUserId, "en");
+
+            verify(guildTranslator).apply(List.of(testGuild), result, testUserId, "en");
+        }
+
+        @Test
+        @DisplayName("카테고리별 공개 길드·추천 길드도 번역한다")
+        void categoryAndRecommended() {
+            when(adminInternalFeignClient.getFeaturedGuildIds(testCategoryId))
+                    .thenReturn(List.of());
+            when(guildRepository.findPublicGuildsByCategoryOrderByMemberCount(
+                            eq(testCategoryId), any(Pageable.class)))
+                    .thenReturn(List.of(testGuild));
+            when(guildMemberRepository.countActiveMembersByGuildIds(anyList()))
+                    .thenReturn(List.<Object[]>of(new Object[] {1L, 5L}));
+            when(guildRepository.findPublicGuildOrderKeys())
+                    .thenReturn(List.of(new GuildOrderKey(1L, testMasterId, 1, 0)));
+            when(guildRepository.findAllById(List.of(1L))).thenReturn(List.of(testGuild));
+
+            List<GuildResponse> byCategory =
+                    guildQueryService.getPublicGuildsByCategory(testUserId, testCategoryId, "ja");
+            org.springframework.data.domain.Page<GuildResponse> recommended =
+                    guildQueryService.getRecommendedGuilds(
+                            testUserId,
+                            PageRequest.of(0, 10),
+                            "ja",
+                            new GuildRecentActivity(Set.of(), Set.of()));
+
+            verify(guildTranslator).apply(List.of(testGuild), byCategory, testUserId, "ja");
+            verify(guildTranslator)
+                    .apply(List.of(testGuild), recommended.getContent(), testUserId, "ja");
         }
     }
 }

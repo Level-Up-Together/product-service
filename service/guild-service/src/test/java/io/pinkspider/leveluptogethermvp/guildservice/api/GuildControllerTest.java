@@ -22,6 +22,7 @@ import com.epages.restdocs.apispec.SimpleType;
 import io.pinkspider.global.component.LmObjectMapper;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildExperienceService;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildHeadquartersService;
@@ -118,6 +119,15 @@ class GuildControllerTest {
                 .baseLongitude(126.978)
                 .createdAt(LocalDateTime.now())
                 .build();
+    }
+
+    /** LUT-894: 다른 사람이 마스터인 길드 — 이름·소개를 읽는 사람 언어로 번역해 내린다 */
+    private GuildResponse createTranslatedGuildResponse() {
+        GuildResponse response = createMockGuildResponse();
+        response.setMasterId("other-master");
+        response.setTranslation(
+                TranslationInfo.translated("Test Guild", "This is a test guild.", "ko", "en"));
+        return response;
     }
 
     @Test
@@ -314,13 +324,14 @@ class GuildControllerTest {
     void getGuildTest() throws Exception {
         // given
         when(guildQueryService.getGuild(anyLong(), anyString(), any()))
-                .thenReturn(createMockGuildResponse());
+                .thenReturn(createTranslatedGuildResponse());
 
         // when
         ResultActions resultActions =
                 mockMvc.perform(
                                 RestDocumentationRequestBuilders.get("/api/v1/guilds/{guildId}", 1L)
                                         .with(user(MOCK_USER_ID))
+                                        .header("Accept-Language", "en")
                                         .contentType(MediaType.APPLICATION_JSON))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -330,7 +341,13 @@ class GuildControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("Guild")
-                                                        .description("길드 상세 정보 조회 (JWT 토큰 인증 필요)")
+                                                        .description(
+                                                                "길드 상세 정보 조회 (JWT 토큰 인증 필요)."
+                                                                        + " LUT-894: translation ="
+                                                                        + " Accept-Language 로 번역한"
+                                                                        + " 이름(title)·소개(content),"
+                                                                        + " 내가 마스터인 길드는"
+                                                                        + " is_translated false")
                                                         .pathParameters(
                                                                 parameterWithName("guildId")
                                                                         .type(SimpleType.NUMBER)
@@ -338,7 +355,14 @@ class GuildControllerTest {
                                                         .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.translation.title")
+                                .value("Test Guild"))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.translation.is_translated")
+                                .value(true));
     }
 
     @Test
@@ -456,7 +480,7 @@ class GuildControllerTest {
     void getPublicGuildsTest() throws Exception {
         // given
         Page<GuildResponse> page =
-                new PageImpl<>(List.of(createMockGuildResponse()), PageRequest.of(0, 20), 1);
+                new PageImpl<>(List.of(createTranslatedGuildResponse()), PageRequest.of(0, 20), 1);
 
         when(guildQueryService.getPublicGuilds(any(), any(Pageable.class), any())).thenReturn(page);
 
@@ -475,7 +499,9 @@ class GuildControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("Guild")
-                                                        .description("공개 길드 목록 조회 (페이징)")
+                                                        .description(
+                                                                "공개 길드 목록 조회 (페이징). LUT-894:"
+                                                                        + " translation = 이름·소개 번역")
                                                         .queryParameters(
                                                                 parameterWithName("page")
                                                                         .type(SimpleType.NUMBER)
@@ -496,7 +522,7 @@ class GuildControllerTest {
     void searchGuildsTest() throws Exception {
         // given
         Page<GuildResponse> page =
-                new PageImpl<>(List.of(createMockGuildResponse()), PageRequest.of(0, 20), 1);
+                new PageImpl<>(List.of(createTranslatedGuildResponse()), PageRequest.of(0, 20), 1);
 
         when(guildQueryService.searchGuilds(any(), anyString(), any(Pageable.class), any()))
                 .thenReturn(page);
@@ -541,7 +567,7 @@ class GuildControllerTest {
     void getMyGuildsTest() throws Exception {
         // given
         when(guildQueryService.getMyGuilds(anyString(), any()))
-                .thenReturn(List.of(createMockGuildResponse()));
+                .thenReturn(List.of(createTranslatedGuildResponse()));
 
         // when
         ResultActions resultActions =
@@ -557,7 +583,11 @@ class GuildControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("Guild")
-                                                        .description("내가 가입한 길드 목록 (JWT 토큰 인증 필요)")
+                                                        .description(
+                                                                "내가 가입한 길드 목록 (JWT 토큰 인증 필요)."
+                                                                        + " LUT-894: translation ="
+                                                                        + " 이름·소개 번역, 내가 마스터인 길드는"
+                                                                        + " is_translated false")
                                                         .build())));
 
         // then

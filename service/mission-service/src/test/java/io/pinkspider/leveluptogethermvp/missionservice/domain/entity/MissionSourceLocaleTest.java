@@ -1,0 +1,62 @@
+package io.pinkspider.leveluptogethermvp.missionservice.domain.entity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * LUT-894: 미션 원문 언어 판정 콜백·어드민 다국어 문구 여부 (실제 JPA 호출은 app {@code TranslationTargetIntegrationTest})
+ */
+@DisplayName("미션 원문 언어 판정·다국어 문구 여부 (LUT-894)")
+class MissionSourceLocaleTest {
+
+    @Test
+    @DisplayName("대표 컬럼 제목+설명을 합쳐 판정하고, 고치면 다시 판정한다 (설명이 없어도 제목으로)")
+    void detectsFromTitleAndDescription() {
+        Mission mission = Mission.builder().title("아침 달리기").description("매일 30분 달리기").build();
+
+        mission.detectSourceLocale();
+        assertThat(mission.getSourceLocale()).isEqualTo("ko");
+
+        mission.setTitle("朝のランニング");
+        mission.setDescription(null);
+        mission.detectSourceLocale();
+        assertThat(mission.getSourceLocale()).isEqualTo("ja");
+
+        mission.setTitle("Morning run");
+        mission.setDescription("Run every day");
+        mission.detectSourceLocale();
+        assertThat(mission.getSourceLocale()).isNull();
+    }
+
+    @Test
+    @DisplayName("어드민이 그 언어 제목·설명 중 하나라도 채웠으면 true — 한국어·지원 밖 언어는 대표 컬럼이라 false")
+    void hasLocalizedText() {
+        Mission system =
+                Mission.builder()
+                        .title("물 마시기")
+                        .titleEn("Drink water")
+                        .descriptionAr("اشرب الماء")
+                        .titleJa(" ")
+                        .build();
+
+        assertThat(system.hasLocalizedText("en")).isTrue();
+        assertThat(system.hasLocalizedText("en-US,en;q=0.9")).isTrue();
+        assertThat(system.hasLocalizedText("ar")).isTrue();
+        assertThat(system.hasLocalizedText("ja")).isFalse(); // 공백만 — 채운 것으로 보지 않는다
+        assertThat(system.hasLocalizedText("ko")).isFalse();
+        assertThat(system.hasLocalizedText(null)).isTrue(); // Accept-Language 없음 = 기본 언어(영어)
+
+        Mission user =
+                Mission.builder()
+                        .title("아침 달리기")
+                        .descriptionEn("Run")
+                        .descriptionJa("走る")
+                        .titleAr("")
+                        .build();
+        assertThat(user.hasLocalizedText("en")).isTrue();
+        assertThat(user.hasLocalizedText("ja")).isTrue();
+        assertThat(user.hasLocalizedText("ar")).isFalse();
+    }
+}

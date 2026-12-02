@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.guildservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildJoinType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
 import jakarta.persistence.Column;
@@ -11,6 +12,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -50,6 +53,10 @@ public class Guild extends LocalDateTimeBaseEntity {
     @Column(name = "description", columnDefinition = "TEXT")
     @Comment("길드 설명")
     private String description;
+
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-894, 이름+소개의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -219,5 +226,12 @@ public class Guild extends LocalDateTimeBaseEntity {
     /** LUT-526: 레벨별 최대 정원 = 기본 인원(10) + (길드 레벨 - 1). 레벨이 1 오를 때마다 +1. 예) 레벨 1 → 10, 레벨 3 → 12. */
     public static int maxMembersForLevel(int level) {
         return BASE_MAX_MEMBERS + (level - 1);
+    }
+
+    /** LUT-894: 저장·수정 때 원문 언어를 다시 판정한다 (이름+소개, 길드 글과 같은 규칙 — LUT-892). */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        this.sourceLocale = ContentLanguageDetector.detect(name, description);
     }
 }

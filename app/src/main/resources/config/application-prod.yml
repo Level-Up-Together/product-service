@@ -6,3 +6,11 @@ spring:
       name: common,redis,actuator,circuit-breaker,jwt,slack-notification,logging,${spring.application.name}
       profile: prod
       label: main
+
+# LUT-894: 채팅·DM·탑 채팅 묶음 번역(POST /api/v1/translations)의 운영 스위치.
+# 채팅·DM 내용이 Google 로 나가므로 개인정보 처리방침의 번역 위탁 항목을 확인하기 전에는 운영에서 끈다(꺼져 있으면 모든 항목을 "번역 안 됨"으로 돌려준다).
+# 켤 때는 config-repository product-service-prod.yml 에 app.translation.messages.enabled: true 를 넣는다(원격 설정이 이 값보다 우선한다).
+app:
+  translation:
+    messages:
+      enabled: false
