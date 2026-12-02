@@ -170,6 +170,10 @@ BRANCH 88.0%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하
 
 **Integration test** (`:app` only): `@SpringBootTest` + `@ActiveProfiles("test")` + 명시적
 `@Transactional(transactionManager = "...")`.
+**`@MockitoBean`·`properties` 를 더하면 스프링 컨텍스트가 하나 더 생긴다** — app 테스트 JVM 은 기본 힙 512MB 이고 컨텍스트 4개(기본 + LUT-653·887·890)로
+이미 old 영역이 85% 를 넘는다. 5개째에서 OutOfMemoryError 가 Lettuce 이벤트 루프 스레드까지 죽여 종료 때 `LettuceConnectionFactory.stop` 이
+끝나지 않고 gradle 이 1시간 넘게 멈췄다(LUT-891, 2026-12-02). 새 통합 테스트는 가능하면 기본 컨텍스트를 그대로 쓰고, 가짜가 필요하면 테스트 동안만
+빈 필드를 바꿔 끼운 뒤 되돌린다(`NotificationPushBadgeIntegrationTest` 참고).
 
 **Test fixtures**: `service/{name}/src/test/resources/fixture/{servicename}/` JSON 파일 →`MockUtil.readJsonFileToClass()`.
 
@@ -312,15 +316,22 @@ public void handleEvent(YourEvent event) { ...}
 도메인 이벤트 → `NotificationEventListener`(AFTER_COMMIT + `@Async`) → `NotificationService`:
 ① 카테고리 off면 전부 스킵 → ② DB 저장 (유저 preferredLocale로 **발송 시점 현지화**) → ③ Redis Pub/Sub
 `notification:realtime` → WebSocket `/user/queue/notifications` 실시간 릴레이 → ④ `pushEnabled` && 방해금지 아님이면
-Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`(FCM).
+**알림 행 커밋 뒤**(afterCommit, LUT-891) Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`(FCM).
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
 - 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM만 — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 38종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED` 포함)
 - GUILD_DM은 수신자가 DM방 열람 중이면 이벤트 자체 미발행 (`DmPresenceService`, Redis TTL 60초, LUT-263)
 - Consumer 재현지화는 외부 발행 타입(INQUIRY_REPLIED, admin-service 발행)만 — 내부 발행분을 재현지화하면 `{1}` 리터럴 노출 (LUT-262)
-- 뱃지 동기화 3경로: 푸시 발송 시 +1 / 읽음 처리 시 badge-only silent push(iOS, content-available 없음) / 웹→앱 `badgeSync` 브릿지(Android 유일 해제 경로) (LUT-291)
-- `Notification.is_pushed/pushed_at`은 푸시 스트림 적재 성공 시점에 마킹 — FCM 실제 전달 여부가 아니라 "푸시가 나갔어야 하는 알림" 판별용 (LUT-301)
+- **앱 아이콘 숫자 = 알림 summary `unread_count` 한 출처** (LUT-891): 푸시의 iOS `aps.badge` 는 보내는 순간의 `NotificationRepository.countUnreadByUserId`
+  (웹 헤더 숫자와 같은 쿼리)다. 예전의 디바이스 토큰 카운터 +1 은 읽음·삭제·인앱 알림 없는 푸시에서 어긋나 "다 읽었는데 아이콘 1" 이 남았다 — 없앴다.
+  `device_token.badge_count` 는 같은 값으로 맞춰 두는 기록(`DeviceTokenResponse.badge_count` 응답 호환)일 뿐 아무도 읽지 않는다.
+  - 푸시 적재는 **알림 행 커밋 뒤** — 컨슈머는 다른 스레드라 커밋 전에 적재하면 새 알림이 숫자에서 빠진다. 트랜잭션 안에서 `AppPushMessageProducer` 를 부르지 말 것(app `NotificationPushBadgeIntegrationTest` 가 막는다).
+  - 알림 행 없이 나가는 푸시(테스트 푸시 `POST /device-tokens/test-push`, 토픽 푸시, `user_ids` 다중 푸시 — 뒤 둘은 지금 발행처 없음)는 숫자를 올리지 않는다(= 미읽음 수 그대로, 토픽은 badge 를 아예 안 싣는다).
+  - 다시 맞추는 경로: 읽음·전체 읽음·**미읽음 알림 삭제**(단건 `DELETE /notifications/{id}` — 웹 길드 채팅 묶음 삭제도 이걸 건별로 부른다, 참조 삭제 `deleteByReference` 는 유저마다) → `DeviceTokenService.syncBadgeCount` = 카운터 + badge-only silent push(iOS, content-available 없음, LUT-291). 읽은·만료 알림 삭제는 수가 그대로라 생략.
+  - `POST /device-tokens/badge/reset` 은 이름과 달리 **0 이 아니라 미읽음 수로 맞추기** — 구 앱은 콜드 스타트에 이걸 부르고 응답 뒤 아이콘을 0 으로 지우므로, badge-only push 를 응답 `notification.badge.reset-push-delay-ms`(기본 3초) 뒤에 그 순간의 미읽음 수로 보내 숫자를 되살린다(`DeferredBadgeUpdater`). Android 는 트레이 기반이라 서버가 되살릴 수 없다.
+  - 웹·새 앱은 summary `unread_count` 로 아이콘을 맞춘다(웹→앱 `badgeSync` 브릿지 — Android 유일 해제 경로).
+- `Notification.is_pushed/pushed_at`은 "푸시 스트림 적재 성공" — FCM 실제 전달 여부가 아니라 "푸시가 나갔어야 하는 알림" 판별용 (LUT-301). 적재가 커밋 뒤라 커밋에 실리도록 미리 마킹하고, 커밋 뒤 적재가 실패하면 `NotificationPushMarkReverter`(REQUIRES_NEW)가 되돌린다 (LUT-891)
 - **어드민 푸시 캠페인** (LUT-508, `notificationservice/application/AdminPushCampaign*`): 어드민이 제목·본문·이동 링크를 직접 써서
   전체(ACTIVE 유저 전원, `UserQueryFacade.findAllActiveUserIds`) 또는 일부 유저에게 보낸다. `POST /api/internal/push-campaigns`가
   `admin_push_campaign` 이력 행(PENDING)을 커밋하면 `AdminPushCampaignDispatcher`(AFTER_COMMIT + `@Async`)가 유저별로

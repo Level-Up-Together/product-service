@@ -249,7 +249,7 @@ class DeviceTokenControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/device-tokens/badge/reset : 배지 카운트 초기화")
+    @DisplayName("POST /api/v1/device-tokens/badge/reset : 앱 아이콘 숫자를 실제 미읽음 수로 맞추기 (LUT-891)")
     void resetBadgeCountTest() throws Exception {
         // given
         doNothing().when(deviceTokenService).resetBadgeCount(anyString());
@@ -269,7 +269,11 @@ class DeviceTokenControllerTest {
                                 "device-tokens-badge-reset",
                                 ResourceSnippetParameters.builder()
                                         .tag("Device Token")
-                                        .description("앱 아이콘 배지 수를 0 으로 (앱 접속 시 호출)")));
+                                        .description(
+                                                "앱 아이콘 배지 수를 실제 미읽음 수(알림 summary 의 unread_count)로"
+                                                        + " 맞춘다 (앱 접속 시 호출). 경로 이름과 달리 0 으로 만들지"
+                                                        + " 않으며, 같은 수의 badge-only 푸시를 응답 뒤 약 3초 후"
+                                                        + " 보낸다 (LUT-891)")));
     }
 
     @Test
