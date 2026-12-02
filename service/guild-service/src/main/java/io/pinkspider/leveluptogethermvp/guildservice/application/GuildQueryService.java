@@ -255,6 +255,11 @@ public class GuildQueryService {
         return result;
     }
 
+    /** LUT-877: 내가 가입한 길드 ID, 가입한 순서(먼저 가입한 길드가 앞) — 나의 미션의 길드별 묶음 순서 */
+    public List<Long> getJoinedGuildIds(String userId) {
+        return guildMemberRepository.findActiveGuildIdsByUserIdOrderByJoined(userId);
+    }
+
     public List<GuildResponse> getMyGuilds(String userId) {
         return getMyGuilds(userId, null);
     }

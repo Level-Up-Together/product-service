@@ -2550,7 +2550,16 @@ class BffHomeControllerTest {
                                                                         .description("진행 중인 미션 수"),
                                                                 fieldWithPath("value.pending_count")
                                                                         .type(JsonFieldType.NUMBER)
-                                                                        .description("미완료 미션 수"))
+                                                                        .description("미완료 미션 수"),
+                                                                fieldWithPath(
+                                                                                "value.joined_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "내가 가입한 길드 ID — 가입한"
+                                                                                    + " 순서(먼저 가입한"
+                                                                                    + " 길드가 앞). 나의"
+                                                                                    + " 미션의 길드별 묶음"
+                                                                                    + " 순서 (LUT-877)"))
                                                         .build())));
 
         // then

@@ -121,7 +121,15 @@ class UserPreferenceControllerTest {
                                                                         .description(
                                                                                 "탑 자동 착석 첫 안내를 봤는지"
                                                                                     + " (기본 false,"
-                                                                                    + " LUT-632/713)"))
+                                                                                    + " LUT-632/713)"),
+                                                                fieldWithPath(
+                                                                                "value.mission_collapsed_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "나의 미션에서 접어 둔 길드"
+                                                                                    + " 묶음의 길드 ID"
+                                                                                    + " (빈 배열 = 모두"
+                                                                                    + " 펼침, LUT-877)"))
                                                         .build())));
 
         // then
@@ -136,10 +144,13 @@ class UserPreferenceControllerTest {
                 UserUiPreferenceRequest.builder()
                         .missionCompletedSectionCollapsed(true)
                         .homeFeedCategoryIds(List.of(3L, 7L))
+                        .missionCollapsedGuildIds(List.of(12L, 30L))
                         .build();
 
         when(preferenceService.updatePreferences(anyString(), any(UserUiPreferenceRequest.class)))
-                .thenReturn(new UserUiPreferenceResponse(true, List.of(3L, 7L)));
+                .thenReturn(
+                        new UserUiPreferenceResponse(
+                                true, List.of(3L, 7L), true, false, List.of(12L, 30L)));
 
         // when
         ResultActions resultActions =
@@ -192,6 +203,17 @@ class UserPreferenceControllerTest {
                                                                                 "탑 자동 착석 첫 안내 확인"
                                                                                     + " (null=변경"
                                                                                     + " 없음, LUT-632)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "mission_collapsed_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "나의 미션에서 접어 둔 길드"
+                                                                                    + " 묶음의 길드 ID —"
+                                                                                    + " null=변경 없음,"
+                                                                                    + " 빈 배열=모두 펼침,"
+                                                                                    + " 통째로 바꾼다"
+                                                                                    + " (LUT-877)")
                                                                         .optional())
                                                         .responseFields(
                                                                 fieldWithPath("code")
@@ -232,7 +254,15 @@ class UserPreferenceControllerTest {
                                                                         .description(
                                                                                 "탑 자동 착석 첫 안내를 봤는지"
                                                                                     + " (기본 false,"
-                                                                                    + " LUT-632/713)"))
+                                                                                    + " LUT-632/713)"),
+                                                                fieldWithPath(
+                                                                                "value.mission_collapsed_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "나의 미션에서 접어 둔 길드"
+                                                                                    + " 묶음의 길드 ID"
+                                                                                    + " (빈 배열 = 모두"
+                                                                                    + " 펼침, LUT-877)"))
                                                         .build())));
 
         // then

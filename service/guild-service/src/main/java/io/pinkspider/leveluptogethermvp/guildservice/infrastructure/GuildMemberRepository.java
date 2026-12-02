@@ -37,6 +37,16 @@ public interface GuildMemberRepository extends JpaRepository<GuildMember, Long> 
                     + " gm.status = 'ACTIVE' AND g.isActive = true")
     List<GuildMember> findActiveGuildsByUserId(@Param("userId") String userId);
 
+    /**
+     * LUT-877: 내가 가입한 길드 ID — <b>가입한 순서</b>(먼저 가입한 길드가 앞, 가입 시각이 같거나 없으면 멤버 행 ID 순). 활성 멤버·활성 길드만.
+     * 나의 미션의 길드별 묶음 순서로 쓴다.
+     */
+    @Query(
+            "SELECT g.id FROM GuildMember gm JOIN gm.guild g WHERE gm.userId = :userId AND"
+                    + " gm.status = 'ACTIVE' AND g.isActive = true ORDER BY gm.joinedAt ASC, gm.id"
+                    + " ASC")
+    List<Long> findActiveGuildIdsByUserIdOrderByJoined(@Param("userId") String userId);
+
     boolean existsByGuildIdAndUserIdAndStatus(
             Long guildId, String userId, GuildMemberStatus status);
 

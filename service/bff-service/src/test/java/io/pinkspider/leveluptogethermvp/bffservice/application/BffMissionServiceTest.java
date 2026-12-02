@@ -26,6 +26,10 @@ class BffMissionServiceTest {
 
     @Mock private MissionExecutionQueryService missionExecutionQueryService;
 
+    @Mock
+    private io.pinkspider.leveluptogethermvp.guildservice.application.GuildQueryService
+            guildQueryService;
+
     private BffMissionService bffMissionService;
 
     // 테스트용 동기 Executor - CompletableFuture가 즉시 실행되도록 함
@@ -35,7 +39,11 @@ class BffMissionServiceTest {
     void setUpService() {
         // BffMissionService 수동 생성 (Executor 주입을 위해)
         bffMissionService =
-                new BffMissionService(missionService, missionExecutionQueryService, directExecutor);
+                new BffMissionService(
+                        missionService,
+                        missionExecutionQueryService,
+                        guildQueryService,
+                        directExecutor);
     }
 
     private static final String TEST_USER_ID = "test-user-123";
@@ -76,6 +84,30 @@ class BffMissionServiceTest {
                     .getTodayExecutions(TEST_USER_ID, "en");
             org.mockito.Mockito.verify(missionExecutionQueryService)
                     .getCompletedPinnedInstancesForToday(TEST_USER_ID, "en");
+        }
+
+        @Test
+        @DisplayName("LUT-877: 내가 가입한 길드 ID 를 가입 순서 그대로 싣는다 — 길드별 묶음 순서")
+        void getTodayMissions_includesJoinedGuildIds() {
+            when(guildQueryService.getJoinedGuildIds(TEST_USER_ID)).thenReturn(List.of(30L, 12L));
+
+            MissionTodayDataResponse result = bffMissionService.getTodayMissions(TEST_USER_ID);
+
+            assertThat(result.getJoinedGuildIds()).containsExactly(30L, 12L);
+        }
+
+        @Test
+        @DisplayName("LUT-877: 길드 조회가 실패해도 오늘의 미션은 내려가고 가입 길드 목록만 빈다")
+        void getTodayMissions_joinedGuildLookupFails_emptyList() {
+            when(missionService.getMyMissions(TEST_USER_ID, null))
+                    .thenReturn(List.of(createTestMissionResponse(1L)));
+            when(guildQueryService.getJoinedGuildIds(TEST_USER_ID))
+                    .thenThrow(new IllegalStateException("guild db down"));
+
+            MissionTodayDataResponse result = bffMissionService.getTodayMissions(TEST_USER_ID);
+
+            assertThat(result.getMyMissions()).hasSize(1);
+            assertThat(result.getJoinedGuildIds()).isEmpty();
         }
 
         @Test

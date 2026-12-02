@@ -456,6 +456,15 @@ class GuildQueryServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-877: 내가 가입한 길드 ID 를 가입한 순서 그대로 돌려준다")
+        void getJoinedGuildIds_keepsJoinOrder() {
+            when(guildMemberRepository.findActiveGuildIdsByUserIdOrderByJoined(testUserId))
+                    .thenReturn(List.of(30L, 12L));
+
+            assertThat(guildQueryService.getJoinedGuildIds(testUserId)).containsExactly(30L, 12L);
+        }
+
+        @Test
         @DisplayName("가입한 길드가 없으면 빈 목록을 반환한다")
         void getMyGuilds_empty() {
             // given

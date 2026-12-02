@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.bffservice.application;
 
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.MissionTodayDataResponse;
+import io.pinkspider.leveluptogethermvp.guildservice.application.GuildQueryService;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionExecutionQueryService;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionService;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionExecutionResponse;
@@ -21,14 +22,17 @@ public class BffMissionService {
 
     private final MissionService missionService;
     private final MissionExecutionQueryService missionExecutionQueryService;
+    private final GuildQueryService guildQueryService;
     private final Executor bffExecutor;
 
     public BffMissionService(
             MissionService missionService,
             MissionExecutionQueryService missionExecutionQueryService,
+            GuildQueryService guildQueryService,
             @Qualifier("bffExecutor") Executor bffExecutor) {
         this.missionService = missionService;
         this.missionExecutionQueryService = missionExecutionQueryService;
+        this.guildQueryService = guildQueryService;
         this.bffExecutor = bffExecutor;
     }
 
@@ -85,8 +89,25 @@ public class BffMissionService {
                         },
                         bffExecutor);
 
+        // LUT-877: 길드별 묶음 순서(가입 순) — 실패하면 빈 목록(화면이 미션 목록 순서로 대신한다)
+        CompletableFuture<List<Long>> joinedGuildIdsFuture =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try {
+                                return guildQueryService.getJoinedGuildIds(userId);
+                            } catch (Exception e) {
+                                log.error("Failed to fetch joined guild ids", e);
+                                return Collections.<Long>emptyList();
+                            }
+                        },
+                        bffExecutor);
+
         // 모든 결과 취합
-        CompletableFuture.allOf(myMissionsFuture, todayExecutionsFuture, completedPinnedFuture)
+        CompletableFuture.allOf(
+                        myMissionsFuture,
+                        todayExecutionsFuture,
+                        completedPinnedFuture,
+                        joinedGuildIdsFuture)
                 .join();
 
         List<MissionResponse> myMissions = myMissionsFuture.join();
@@ -121,6 +142,7 @@ public class BffMissionService {
                         .completedCount(completedCount)
                         .inProgressCount(inProgressCount)
                         .pendingCount(pendingCount)
+                        .joinedGuildIds(joinedGuildIdsFuture.join())
                         .build();
 
         log.info(

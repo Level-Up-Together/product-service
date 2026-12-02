@@ -38,4 +38,10 @@ public class MissionTodayDataResponse {
 
     /** 오늘 미완료 미션 수 */
     private int pendingCount;
+
+    /**
+     * LUT-877: 내가 가입한 길드 ID — 가입한 순서(먼저 가입한 길드가 앞). 나의 미션이 길드 미션을 길드별 묶음으로 나눌 때 묶음 순서로 쓴다. 조회에 실패하면
+     * 빈 목록(화면은 미션 목록에 처음 나오는 순서로 대신한다).
+     */
+    @Builder.Default private List<Long> joinedGuildIds = List.of();
 }

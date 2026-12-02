@@ -26,4 +26,10 @@ public class UserUiPreferenceRequest {
 
     /** LUT-632/713: 탑 자동 착석 첫 안내 확인 (null=변경 없음) */
     private Boolean towerAutoSeatNoticeSeen;
+
+    /**
+     * LUT-877: 나의 미션에서 접어 둔 길드 묶음의 길드 ID. null=변경 없음, 빈 배열=모두 펼침. 통째로 바꾼다. 탈퇴·해체된 길드 ID 가 섞여 있어도 오류
+     * 없이 그대로 저장한다(화면이 지금 있는 길드만 쓴다).
+     */
+    private List<Long> missionCollapsedGuildIds;
 }
