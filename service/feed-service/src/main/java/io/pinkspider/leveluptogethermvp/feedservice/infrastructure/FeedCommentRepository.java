@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.feedservice.infrastructure;
 
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedComment;
 import java.util.List;
 import org.springframework.data.domain.Page;
@@ -74,4 +75,20 @@ public interface FeedCommentRepository extends JpaRepository<FeedComment, Long> 
             @Param("userId") String userId,
             @Param("nickname") String nickname,
             @Param("profileImageUrl") String profileImageUrl);
+
+    /** LUT-892 백필: 원문 언어가 비어 있는 댓글을 ID 순으로 (삭제된 댓글은 내용이 안내 문구라 제외) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(c.id, c.content) FROM"
+                    + " FeedComment c WHERE c.sourceLocale IS NULL AND (c.isDeleted IS NULL OR"
+                    + " c.isDeleted = false) AND c.id > :afterId ORDER BY c.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-892 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "feedTransactionManager")
+    @Query(
+            "UPDATE FeedComment c SET c.sourceLocale = :sourceLocale WHERE c.id IN :ids AND"
+                    + " c.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }

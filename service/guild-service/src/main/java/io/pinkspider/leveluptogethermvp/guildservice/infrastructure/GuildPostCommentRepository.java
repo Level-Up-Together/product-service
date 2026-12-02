@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.guildservice.infrastructure;
 
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildPostComment;
 import java.util.List;
 import java.util.Optional;
@@ -84,4 +85,20 @@ public interface GuildPostCommentRepository extends JpaRepository<GuildPostComme
             "SELECT COUNT(c) FROM GuildPostComment c JOIN c.post p WHERE p.guild.id = :guildId AND"
                     + " c.isDeleted = false")
     long countByGuildIdAndNotDeleted(@Param("guildId") Long guildId);
+
+    /** LUT-892 백필: 원문 언어가 비어 있는 길드 댓글을 ID 순으로 (삭제된 댓글 포함 — 내용이 그대로 남는다) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(c.id, c.content) FROM"
+                + " GuildPostComment c WHERE c.sourceLocale IS NULL AND c.id > :afterId ORDER BY"
+                + " c.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-892 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "guildTransactionManager")
+    @Query(
+            "UPDATE GuildPostComment c SET c.sourceLocale = :sourceLocale WHERE c.id IN :ids AND"
+                    + " c.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }

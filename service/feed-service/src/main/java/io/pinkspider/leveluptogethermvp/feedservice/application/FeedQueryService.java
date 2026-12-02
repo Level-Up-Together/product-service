@@ -1004,8 +1004,7 @@ public class FeedQueryService {
             boolean hasReplies) {
         TranslationInfo translation =
                 translationMap.getOrDefault(
-                        comment.getId(),
-                        TranslationInfo.notTranslated(SupportedLocale.DEFAULT.getCode()));
+                        comment.getId(), TranslationInfo.notTranslated(comment.getSourceLocale()));
         // LUT-276: 레벨은 작성 당시 스냅샷 우선. 스냅샷이 없는 레거시 댓글만 현재 프로필 레벨로 폴백.
         Integer userLevel;
         if (comment.getUserLevel() != null) {
@@ -1083,25 +1082,24 @@ public class FeedQueryService {
         return new HashSet<>(feedLikeRepository.findLikedFeedIds(userId, feedIds));
     }
 
-    /** 피드 번역 (제목 + 설명) */
+    /**
+     * 피드 번역 (제목 + 설명). LUT-892: 읽는 사람 언어와 상관없이(영어 포함) 같은 규칙 — 원문 언어가 같으면 {@code TranslationService}
+     * 가 Google 을 부르지 않는다.
+     */
     private TranslationInfo translateFeed(ActivityFeed feed, String targetLocale) {
-        // 기본 언어(한국어)면 번역 불필요
-        if (SupportedLocale.DEFAULT.getCode().equals(targetLocale)) {
-            return TranslationInfo.notTranslated(SupportedLocale.DEFAULT.getCode());
-        }
-
         return translationService.translateContent(
                 ContentType.FEED,
                 feed.getId(),
                 feed.getTitle(),
                 feed.getDescription(),
+                feed.getSourceLocale(),
                 targetLocale);
     }
 
     /** 피드 목록 일괄 번역 — 캐시 미스 항목만 모아 Google API 를 목록당 1~2회 호출 (피드별 순차 호출 방지) */
     private Map<Long, TranslationInfo> translateFeedsBatch(
             List<ActivityFeed> feeds, String targetLocale) {
-        if (SupportedLocale.DEFAULT.getCode().equals(targetLocale) || feeds.isEmpty()) {
+        if (feeds.isEmpty()) {
             return Map.of();
         }
         List<TranslationService.BatchItem> items =
@@ -1109,7 +1107,10 @@ public class FeedQueryService {
                         .map(
                                 f ->
                                         new TranslationService.BatchItem(
-                                                f.getId(), f.getTitle(), f.getDescription()))
+                                                f.getId(),
+                                                f.getTitle(),
+                                                f.getDescription(),
+                                                f.getSourceLocale()))
                         .toList();
         return translationService.translateContents(ContentType.FEED, items, targetLocale);
     }
@@ -1117,22 +1118,28 @@ public class FeedQueryService {
     /** 댓글 목록 일괄 번역 (삭제된 댓글 제외) */
     private Map<Long, TranslationInfo> translateCommentsBatch(
             List<FeedComment> comments, String targetLocale) {
-        if (SupportedLocale.DEFAULT.getCode().equals(targetLocale) || comments.isEmpty()) {
+        if (comments.isEmpty()) {
             return Map.of();
         }
         List<TranslationService.BatchItem> items =
                 comments.stream()
                         .filter(c -> !Boolean.TRUE.equals(c.getIsDeleted()))
-                        .map(c -> new TranslationService.BatchItem(c.getId(), null, c.getContent()))
+                        .map(
+                                c ->
+                                        new TranslationService.BatchItem(
+                                                c.getId(),
+                                                null,
+                                                c.getContent(),
+                                                c.getSourceLocale()))
                         .toList();
         return translationService.translateContents(ContentType.FEED_COMMENT, items, targetLocale);
     }
 
-    /** 배치 번역 결과에서 피드 번역 정보 조회 (없으면 notTranslated) */
+    /** 배치 번역 결과에서 피드 번역 정보 조회 (없으면 원문 언어만 담은 notTranslated) */
     private TranslationInfo translationFor(
             Map<Long, TranslationInfo> translationMap, ActivityFeed feed) {
         return translationMap.getOrDefault(
-                feed.getId(), TranslationInfo.notTranslated(SupportedLocale.DEFAULT.getCode()));
+                feed.getId(), TranslationInfo.notTranslated(feed.getSourceLocale()));
     }
 
     // ===== Admin 내부 API용 메서드 =====

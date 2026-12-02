@@ -285,6 +285,23 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 `TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글 조회 시 `Accept-Language` 헤더로 on-demand
 번역. `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`. 설정: `google.translation.enabled`.
 
+**원문 언어 판정·같은 언어 건너뛰기** (LUT-892): 피드(제목+설명)·피드 댓글·길드 글(제목+본문)·길드 댓글에 `source_locale`(feed_db·guild_db, NULL = 모름).
+엔티티 `@PrePersist`·`@PreUpdate` 가 저장·수정 때 `ContentLanguageDetector` 로 판정한다 — **라이브러리 없이 문자 종류(유니코드 스크립트)로**: 한글 → `ko`,
+가나(한자+가나 중 10% 이상) → `ja`, 아랍 문자 → `ar`(페르시아·우르두 전용 글자가 섞이면 모름). 라틴 문자만·한자만·동률·10자(`MIN_TEXT_LENGTH`) 미만은 NULL —
+**라틴을 `en` 으로 단정하지 않는다**(스페인어 등을 영어로 잘못 보면 영어 독자 번역을 건너뛴다). 삭제된 피드 댓글은 내용이 안내 문구로 바뀌므로 다시 판정하지 않는다.
+번역 판단은 모든 독자(영어 포함 — 예전엔 `FeedQueryService` 가 `en` 독자를 건너뛰었다)에게 같다:
+
+| 원문 언어 | 처리 |
+|---|---|
+| 앎 + 읽는 사람 언어와 같음 | 캐시·Google 모두 안 봄 → "번역 안 됨"(실제 원문 언어) |
+| 앎 + 다름 | 캐시 → Google |
+| 모름 | ① 그 글의 같은 원문 해시 행이 `content_translation` 에 감지값(`source_locale`)을 갖고 있으면 그것으로 판단 ② 없으면 Google → 응답 `detectedSourceLanguage` 를 `content_translation.source_locale` 에 저장(지역 표기 `zh-TW` 그대로, 4개 밖 언어도). 조회 경로라 피드·길드 표에는 쓰지 않는다 |
+
+Google 이 읽는 사람 언어로 감지하면 결과 글자가 조금 달라도 "번역 안 됨". 응답 `translation.source_locale` 은 실제 원문 언어(모르면 없음), 언어 비교는 주 언어(`ko-KR` → `ko`)로.
+`content_translation` 은 (글, 필드, 대상 언어)당 1행(유니크 `uk_content_translation_target`, meta `V1_2_0_001` — 예전 유니크는 `source_locale` 을 포함했다), LUT-892 이전 행의 `source_locale`(늘 `en`)은 마이그레이션이 NULL 로 돌렸다.
+Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문해시|원문언어|번역문` — 원문 해시가 다르면(글이 고쳐짐) 미스다(옛 `translation:` 키는 번역문만 담아 수정 뒤 7일간 옛 번역을 돌려줬다, TTL 로 사라진다).
+**기존 글 백필**: 배포 뒤 내부 API `POST /api/internal/feeds/source-locale/backfill`·`POST /api/internal/guilds/source-locale/backfill` 를 한 번 부른다(빈 행만 ID 순 500건씩, 일괄 UPDATE 라 `modified_at` 그대로, 여러 번 돌려도 같다 — `docs/INTERNAL_API.md`). JPQL·콜백은 app `SourceLocaleIntegrationTest`(H2).
+
 ### 유저 언어 설정
 
 `Users.preferredLocale` (`VARCHAR(5) DEFAULT 'en'`). `PUT /api/v1/mypage/preferred-locale`로 변경. 푸시 발송 시 유저 locale 조회 후
@@ -1024,5 +1041,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 54개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`).
+베이스 경로는 코드 기준 56개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`).
 README "Internal API" 절도 같은 40개를 서비스별로 요약한다(2026-10-29).

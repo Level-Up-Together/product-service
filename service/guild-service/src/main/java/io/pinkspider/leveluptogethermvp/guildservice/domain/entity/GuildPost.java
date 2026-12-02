@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.guildservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildPostType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -13,6 +14,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -69,6 +72,10 @@ public class GuildPost extends LocalDateTimeBaseEntity {
     @Column(name = "content", nullable = false, columnDefinition = "TEXT")
     @Comment("내용")
     private String content;
+
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-892, 제목+본문의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -148,5 +155,12 @@ public class GuildPost extends LocalDateTimeBaseEntity {
     public void update(String title, String content) {
         this.title = title;
         this.content = content;
+    }
+
+    /** LUT-892: 저장·수정 때 원문 언어를 다시 판정한다 (제목+본문). */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        this.sourceLocale = ContentLanguageDetector.detect(title, content);
     }
 }

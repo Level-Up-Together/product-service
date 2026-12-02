@@ -21,11 +21,28 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 번역 서비스 Google Cloud Translation API를 통한 번역 및 캐싱 처리 */
+/**
+ * 사용자 글 번역 — Google Cloud Translation API v2(NMT) + 캐시 3단계(Redis 7일 → meta_db {@code
+ * content_translation} → Google).
+ *
+ * <p>LUT-892 판단 규칙 (피드·피드 댓글·길드 글·길드 댓글 공통):
+ *
+ * <ol>
+ *   <li>글에 저장된 원문 언어({@code source_locale}, {@link ContentLanguageDetector} 가 저장 때 판정)가 읽는 사람 언어와
+ *       같으면 캐시도 Google 도 보지 않고 "번역 안 됨"
+ *   <li>다르면 캐시 → Google
+ *   <li>모르면(NULL) 번역 캐시에서 같은 원문(해시)의 감지값을 찾아 쓰고, 그것도 없으면 Google 을 부른 뒤 응답의 {@code
+ *       detectedSourceLanguage} 를 {@code content_translation.source_locale} 에 남긴다 — 다음부터는 그 값으로
+ *       건너뛴다. 조회 경로라 피드·길드 표에는 쓰지 않는다
+ * </ol>
+ *
+ * <p>응답 {@code translation.source_locale} 은 실제 원문 언어(모르면 없음). 영어 독자도 다른 언어와 똑같이 번역한다.
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -41,290 +58,347 @@ public class TranslationService {
     @Value("${google.translation.enabled:false}")
     private boolean translationEnabled;
 
-    /** 최소 번역 대상 텍스트 길이 */
-    private static final int MIN_TEXT_LENGTH = 10;
+    /** 최소 번역 대상 텍스트 길이 (원문 언어 판정과 같은 기준) */
+    private static final int MIN_TEXT_LENGTH = ContentLanguageDetector.MIN_TEXT_LENGTH;
 
     /** Redis 캐시 TTL (7일) */
     private static final Duration REDIS_CACHE_TTL = Duration.ofDays(7);
 
-    /** Redis 캐시 키 프리픽스 */
-    private static final String CACHE_KEY_PREFIX = "translation:";
+    /**
+     * Redis 캐시 키 프리픽스 — LUT-892 부터 값에 원문 해시·원문 언어를 함께 담는다({@code 해시|원문언어|번역문}). 옛 키({@value
+     * #LEGACY_CACHE_KEY_PREFIX})는 번역문만 담았고 원문이 바뀌어도 7일간 옛 번역을 돌려줬다 — 새 코드는 읽지 않고 TTL 로 사라진다.
+     */
+    private static final String CACHE_KEY_PREFIX = "translation:v2:";
+
+    private static final String LEGACY_CACHE_KEY_PREFIX = "translation:";
+
+    private static final char CACHE_VALUE_SEPARATOR = '|';
+
+    private static final String FIELD_TITLE = "title";
+    private static final String FIELD_CONTENT = "content";
+
+    /** {@code content_translation.source_locale} 길이 */
+    private static final int MAX_SOURCE_LOCALE_LENGTH = 10;
+
+    /** Google API v2 요청당 최대 텍스트 세그먼트 수 (API 한도 128, 여유분 확보) */
+    private static final int MAX_BATCH_SEGMENTS = 100;
 
     /**
-     * 콘텐츠 번역 (제목과 내용 모두)
+     * 번역 요청 항목.
      *
-     * @param contentType 콘텐츠 타입
-     * @param contentId 콘텐츠 ID
      * @param title 제목 (nullable)
-     * @param content 내용
-     * @param targetLocale 대상 언어 코드
-     * @return 번역 결과 정보
+     * @param sourceLocale 글에 저장된 원문 언어 (모르면 null)
+     */
+    public record BatchItem(Long contentId, String title, String content, String sourceLocale) {
+
+        /** 원문 언어를 모르는 항목 */
+        public BatchItem(Long contentId, String title, String content) {
+            this(contentId, title, content, null);
+        }
+    }
+
+    /**
+     * 콘텐츠 하나 번역 (제목 nullable). 제목·내용 미스는 Google 1회로 묶는다.
+     *
+     * @param sourceLocale 글에 저장된 원문 언어 (모르면 null)
+     * @param targetLocale 읽는 사람 언어
      */
     public TranslationInfo translateContent(
             ContentType contentType,
             Long contentId,
             String title,
             String content,
+            String sourceLocale,
             String targetLocale) {
-        if (!translationEnabled || !SupportedLocale.isSupported(targetLocale)) {
-            return TranslationInfo.notTranslated(SupportedLocale.DEFAULT.getCode());
-        }
-
-        // 번역할 내용이 없거나 너무 짧은 경우
-        if (content == null || content.length() < MIN_TEXT_LENGTH) {
-            return TranslationInfo.notTranslated(SupportedLocale.DEFAULT.getCode());
-        }
-
-        try {
-            String translatedTitle = null;
-            String translatedContent;
-            String sourceLocale = SupportedLocale.DEFAULT.getCode();
-
-            // 제목 번역 (있는 경우)
-            if (title != null && !title.isBlank()) {
-                translatedTitle =
-                        translateField(contentType, contentId, "title", title, targetLocale);
-            }
-
-            // 내용 번역
-            translatedContent =
-                    translateField(contentType, contentId, "content", content, targetLocale);
-
-            // 번역이 원문과 동일한 경우 (같은 언어)
-            if (translatedContent.equals(content)) {
-                return TranslationInfo.notTranslated(sourceLocale);
-            }
-
-            return TranslationInfo.translated(
-                    translatedTitle, translatedContent, sourceLocale, targetLocale);
-
-        } catch (Exception e) {
-            log.error(
-                    "번역 실패: contentType={}, contentId={}, targetLocale={}, error={}",
-                    contentType,
-                    contentId,
-                    targetLocale,
-                    e.getMessage());
-            return TranslationInfo.notTranslated(SupportedLocale.DEFAULT.getCode());
-        }
+        Map<Long, TranslationInfo> result =
+                translateContents(
+                        contentType,
+                        List.of(new BatchItem(contentId, title, content, sourceLocale)),
+                        targetLocale);
+        return result.getOrDefault(contentId, TranslationInfo.notTranslated(sourceLocale));
     }
-
-    /** 단일 내용만 번역 (댓글 등) */
-    public TranslationInfo translateContent(
-            ContentType contentType, Long contentId, String content, String targetLocale) {
-        return translateContent(contentType, contentId, null, content, targetLocale);
-    }
-
-    /** 배치 번역 요청 항목 (title 은 nullable) */
-    public record BatchItem(Long contentId, String title, String content) {}
-
-    /** Google API v2 요청당 최대 텍스트 세그먼트 수 (API 한도 128, 여유분 확보) */
-    private static final int MAX_BATCH_SEGMENTS = 100;
 
     /**
-     * 여러 콘텐츠 일괄 번역
+     * 여러 콘텐츠 일괄 번역.
      *
-     * <p>항목별 캐시(Redis → DB)를 먼저 확인하고, 미스된 필드들만 모아 Google API 를 청크당 1회 호출한다. 기존 필드당 1회 순차 호출(피드 목록당
-     * 최대 2N회) 대비 목록당 1~2회로 감소.
+     * <p>같은 언어 항목은 바로 걸러 내고, 나머지의 항목별 캐시(Redis → DB)를 확인한 뒤 미스된 필드만 모아 Google API 를 청크당 1회 호출한다(목록당
+     * 1~2회).
      *
-     * @return contentId → 번역 결과. 번역 비활성/미지원 locale 이면 빈 Map (호출부는 getOrDefault 로 notTranslated 처리)
+     * @return contentId → 번역 결과 (모든 항목). 번역 비활성·미지원 locale·짧은 글은 "번역 안 됨"(원문 언어 = 항목의 값)
      */
     public Map<Long, TranslationInfo> translateContents(
             ContentType contentType, List<BatchItem> items, String targetLocale) {
-        if (!translationEnabled || !SupportedLocale.isSupported(targetLocale) || items.isEmpty()) {
-            return Map.of();
-        }
-
-        String sourceLocale = SupportedLocale.DEFAULT.getCode();
         Map<Long, TranslationInfo> result = new HashMap<>();
-        Map<Long, String> resolvedTitles = new HashMap<>();
-        Map<Long, String> resolvedContents = new HashMap<>();
+        if (items == null || items.isEmpty()) {
+            return result;
+        }
+        boolean active = translationEnabled && SupportedLocale.isSupported(targetLocale);
+
+        List<Work> works = new ArrayList<>();
+        for (BatchItem item : items) {
+            if (!active
+                    || item.content() == null
+                    || item.content().length() < MIN_TEXT_LENGTH
+                    || ContentLanguageDetector.isSameLanguage(item.sourceLocale(), targetLocale)) {
+                result.put(item.contentId(), TranslationInfo.notTranslated(item.sourceLocale()));
+                continue;
+            }
+            works.add(new Work(item));
+        }
+        if (works.isEmpty()) {
+            return result;
+        }
+
+        for (Work work : works) {
+            lookupCache(contentType, work, targetLocale);
+        }
+        resolveStoredDetections(contentType, works);
+
         List<PendingField> misses = new ArrayList<>();
-
-        for (BatchItem item : items) {
-            if (item.content() == null || item.content().length() < MIN_TEXT_LENGTH) {
-                result.put(item.contentId(), TranslationInfo.notTranslated(sourceLocale));
+        for (Work work : works) {
+            if (work.isSameLanguage(targetLocale)) {
                 continue;
             }
-            if (item.title() != null && !item.title().isBlank()) {
-                String cachedTitle =
-                        findCachedTranslation(
-                                contentType, item.contentId(), "title", item.title(), targetLocale);
-                if (cachedTitle != null) {
-                    resolvedTitles.put(item.contentId(), cachedTitle);
-                } else {
-                    misses.add(new PendingField(item.contentId(), "title", item.title()));
-                }
+            if (work.hasTitle() && work.translatedTitle == null) {
+                misses.add(new PendingField(work, FIELD_TITLE, work.item.title()));
             }
-            String cachedContent =
-                    findCachedTranslation(
-                            contentType, item.contentId(), "content", item.content(), targetLocale);
-            if (cachedContent != null) {
-                resolvedContents.put(item.contentId(), cachedContent);
-            } else {
-                misses.add(new PendingField(item.contentId(), "content", item.content()));
+            if (work.translatedContent == null) {
+                misses.add(new PendingField(work, FIELD_CONTENT, work.item.content()));
             }
         }
-
         if (!misses.isEmpty()) {
-            try {
-                if (apiKey == null || apiKey.isBlank()) {
-                    throw new GoogleTranslationException("Google Translation API Key가 설정되지 않았습니다.");
-                }
-                for (int start = 0; start < misses.size(); start += MAX_BATCH_SEGMENTS) {
-                    List<PendingField> chunk =
-                            misses.subList(
-                                    start, Math.min(start + MAX_BATCH_SEGMENTS, misses.size()));
-                    List<String> texts = chunk.stream().map(PendingField::text).toList();
-                    GoogleTranslationResponse response =
-                            translationClient.translate(
-                                    apiKey, GoogleTranslationRequest.of(texts, targetLocale));
-                    List<String> translatedTexts = response.getAllTranslatedTexts();
-                    for (int i = 0; i < chunk.size() && i < translatedTexts.size(); i++) {
-                        PendingField field = chunk.get(i);
-                        String translatedText = translatedTexts.get(i);
-                        if (translatedText == null) {
-                            continue;
-                        }
-                        if ("title".equals(field.fieldName())) {
-                            resolvedTitles.put(field.contentId(), translatedText);
-                        } else {
-                            resolvedContents.put(field.contentId(), translatedText);
-                        }
-                        saveTranslationCache(
-                                contentType,
-                                field.contentId(),
-                                field.fieldName(),
-                                targetLocale,
-                                computeHash(field.text()),
-                                translatedText);
-                    }
-                }
-            } catch (Exception e) {
-                log.error(
-                        "배치 번역 실패: contentType={}, targetLocale={}, missCount={}, error={}",
-                        contentType,
-                        targetLocale,
-                        misses.size(),
-                        e.getMessage());
-            }
+            translateMisses(contentType, misses, targetLocale);
         }
 
-        for (BatchItem item : items) {
-            if (result.containsKey(item.contentId())) {
-                continue;
-            }
-            String translatedContent = resolvedContents.get(item.contentId());
-            if (translatedContent == null || translatedContent.equals(item.content())) {
-                result.put(item.contentId(), TranslationInfo.notTranslated(sourceLocale));
-            } else {
-                result.put(
-                        item.contentId(),
-                        TranslationInfo.translated(
-                                resolvedTitles.get(item.contentId()),
-                                translatedContent,
-                                sourceLocale,
-                                targetLocale));
-            }
+        for (Work work : works) {
+            result.put(work.item.contentId(), work.toInfo(targetLocale));
         }
         return result;
     }
 
-    /** 배치 번역 대기 필드 */
-    private record PendingField(Long contentId, String fieldName, String text) {}
+    /** 항목 하나의 번역 진행 상태 */
+    private final class Work {
 
-    /** 개별 필드 번역 (캐시 우선) */
-    private String translateField(
-            ContentType contentType,
-            Long contentId,
-            String fieldName,
-            String originalText,
-            String targetLocale) {
-        // 1. 캐시 확인 (Redis → DB)
-        String cachedTranslation =
-                findCachedTranslation(
-                        contentType, contentId, fieldName, originalText, targetLocale);
-        if (cachedTranslation != null) {
-            return cachedTranslation;
+        private final BatchItem item;
+        private final String contentHash;
+        private String translatedTitle;
+        private String translatedContent;
+
+        /** 글에 저장된 값이 없을 때 번역 캐시·Google 에서 알아낸 원문 언어 */
+        private String detectedSource;
+
+        private Work(BatchItem item) {
+            this.item = item;
+            this.contentHash = computeHash(item.content());
         }
 
-        // 2. Google API 호출
-        String translatedText = callGoogleTranslateApi(originalText, targetLocale);
+        private boolean hasTitle() {
+            return item.title() != null && !item.title().isBlank();
+        }
 
-        // 3. 캐시 저장 (Redis + DB)
+        /** 실제 원문 언어 — 글에 저장된 값이 우선 */
+        private String source() {
+            return item.sourceLocale() != null ? item.sourceLocale() : detectedSource;
+        }
+
+        private boolean isSameLanguage(String targetLocale) {
+            return ContentLanguageDetector.isSameLanguage(source(), targetLocale);
+        }
+
+        private TranslationInfo toInfo(String targetLocale) {
+            if (translatedContent == null
+                    || isSameLanguage(targetLocale)
+                    || translatedContent.equals(item.content())) {
+                return TranslationInfo.notTranslated(source());
+            }
+            return TranslationInfo.translated(
+                    translatedTitle, translatedContent, source(), targetLocale);
+        }
+    }
+
+    /** 번역 캐시 한 건 (번역문 + 그때 기록한 원문 언어 — 모르면 null) */
+    private record CachedTranslation(String translatedText, String sourceLocale) {}
+
+    /** 배치 번역 대기 필드 */
+    private record PendingField(Work work, String fieldName, String text) {}
+
+    private void lookupCache(ContentType contentType, Work work, String targetLocale) {
+        Long contentId = work.item.contentId();
+        if (work.hasTitle()) {
+            CachedTranslation title =
+                    findCachedTranslation(
+                            contentType,
+                            contentId,
+                            FIELD_TITLE,
+                            computeHash(work.item.title()),
+                            targetLocale);
+            if (title != null) {
+                work.translatedTitle = title.translatedText();
+            }
+        }
+        CachedTranslation content =
+                findCachedTranslation(
+                        contentType, contentId, FIELD_CONTENT, work.contentHash, targetLocale);
+        if (content != null) {
+            work.translatedContent = content.translatedText();
+            work.detectedSource = content.sourceLocale();
+        }
+    }
+
+    /** 원문 언어를 아직 모르는 항목은 다른 대상 언어 행에 Google 이 감지해 둔 값을 쓴다 (같은 원문 해시인 행만). 항목들을 쿼리 1번으로 본다. */
+    private void resolveStoredDetections(ContentType contentType, List<Work> works) {
+        Map<Long, Work> unknown = new HashMap<>();
+        for (Work work : works) {
+            if (work.source() == null) {
+                unknown.put(work.item.contentId(), work);
+            }
+        }
+        if (unknown.isEmpty()) {
+            return;
+        }
+        try {
+            for (ContentTranslation row :
+                    translationRepository
+                            .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
+                                    contentType, FIELD_CONTENT, unknown.keySet())) {
+                Work work = unknown.get(row.getContentId());
+                if (work != null
+                        && work.detectedSource == null
+                        && work.contentHash.equals(row.getOriginalHash())) {
+                    work.detectedSource = row.getSourceLocale();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("번역 캐시 원문 언어 조회 실패: contentType={}, error={}", contentType, e.getMessage());
+        }
+    }
+
+    /** 미스된 필드를 Google 에 청크당 1회 보내고 결과·감지된 원문 언어를 캐시에 남긴다 */
+    private void translateMisses(
+            ContentType contentType, List<PendingField> misses, String targetLocale) {
+        try {
+            if (apiKey == null || apiKey.isBlank()) {
+                throw new GoogleTranslationException("Google Translation API Key가 설정되지 않았습니다.");
+            }
+            for (int start = 0; start < misses.size(); start += MAX_BATCH_SEGMENTS) {
+                List<PendingField> chunk =
+                        misses.subList(start, Math.min(start + MAX_BATCH_SEGMENTS, misses.size()));
+                List<String> texts = chunk.stream().map(PendingField::text).toList();
+                GoogleTranslationResponse response =
+                        translationClient.translate(
+                                apiKey, GoogleTranslationRequest.of(texts, targetLocale));
+                List<GoogleTranslationResponse.Translation> translations =
+                        response.getAllTranslations();
+                log.debug(
+                        "Google Translation 호출: target={}, segments={}, translated={}",
+                        targetLocale,
+                        chunk.size(),
+                        translations.size());
+                for (int i = 0; i < chunk.size() && i < translations.size(); i++) {
+                    applyTranslation(contentType, chunk.get(i), translations.get(i), targetLocale);
+                }
+            }
+        } catch (Exception e) {
+            log.error(
+                    "배치 번역 실패: contentType={}, targetLocale={}, missCount={}, error={}",
+                    contentType,
+                    targetLocale,
+                    misses.size(),
+                    e.getMessage());
+        }
+    }
+
+    private void applyTranslation(
+            ContentType contentType,
+            PendingField field,
+            GoogleTranslationResponse.Translation translation,
+            String targetLocale) {
+        if (translation == null || translation.getTranslatedText() == null) {
+            return;
+        }
+        Work work = field.work();
+        String translatedText = translation.getTranslatedText();
+        String detected = normalizeDetected(translation.getDetectedSourceLanguage());
+        if (FIELD_TITLE.equals(field.fieldName())) {
+            work.translatedTitle = translatedText;
+        } else {
+            work.translatedContent = translatedText;
+            if (detected != null) {
+                work.detectedSource = detected;
+            }
+        }
         saveTranslationCache(
                 contentType,
-                contentId,
-                fieldName,
+                work.item.contentId(),
+                field.fieldName(),
                 targetLocale,
-                computeHash(originalText),
+                computeHash(field.text()),
+                detected != null ? detected : work.source(),
                 translatedText);
+    }
 
-        return translatedText;
+    /** Google 감지값 정리 — 비었거나 {@code und}(판정 불가)면 null, 컬럼 길이를 넘으면 자른다. 지역 표기({@code zh-TW})는 그대로 */
+    private static String normalizeDetected(String detected) {
+        if (detected == null || detected.isBlank()) {
+            return null;
+        }
+        String value = detected.strip();
+        if ("und".equalsIgnoreCase(value)) {
+            return null;
+        }
+        return value.length() > MAX_SOURCE_LOCALE_LENGTH
+                ? value.substring(0, MAX_SOURCE_LOCALE_LENGTH)
+                : value;
     }
 
     /** 캐시 조회 (Redis → DB, DB 히트 시 Redis 백필). 미스 시 null */
-    private String findCachedTranslation(
+    private CachedTranslation findCachedTranslation(
             ContentType contentType,
             Long contentId,
             String fieldName,
-            String originalText,
+            String originalHash,
             String targetLocale) {
-        String cachedTranslation =
-                getCachedTranslation(contentType, contentId, fieldName, targetLocale);
-        if (cachedTranslation != null) {
-            return cachedTranslation;
+        CachedTranslation cached =
+                getCachedTranslation(contentType, contentId, fieldName, targetLocale, originalHash);
+        if (cached != null) {
+            return cached;
         }
 
         Optional<ContentTranslation> dbCache =
                 translationRepository
                         .findByContentTypeAndContentIdAndFieldNameAndTargetLocaleAndOriginalHash(
-                                contentType,
-                                contentId,
-                                fieldName,
-                                targetLocale,
-                                computeHash(originalText));
-
-        if (dbCache.isPresent()) {
-            String translatedText = dbCache.get().getTranslatedText();
-            cacheTranslation(contentType, contentId, fieldName, targetLocale, translatedText);
-            return translatedText;
+                                contentType, contentId, fieldName, targetLocale, originalHash);
+        if (dbCache.isEmpty()) {
+            return null;
         }
-        return null;
-    }
-
-    /** Google Translation API 호출 */
-    private String callGoogleTranslateApi(String text, String targetLocale) {
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new GoogleTranslationException("Google Translation API Key가 설정되지 않았습니다.");
-        }
-
-        GoogleTranslationRequest request = GoogleTranslationRequest.of(text, targetLocale);
-        GoogleTranslationResponse response = translationClient.translate(apiKey, request);
-
-        String translatedText = response.getFirstTranslatedText();
-        if (translatedText == null) {
-            throw new GoogleTranslationException("번역 결과가 없습니다.");
-        }
-
-        log.debug(
-                "Google Translation 호출: target={}, originalLength={}, translatedLength={}",
+        ContentTranslation row = dbCache.get();
+        cacheTranslation(
+                contentType,
+                contentId,
+                fieldName,
                 targetLocale,
-                text.length(),
-                translatedText.length());
-
-        return translatedText;
+                originalHash,
+                row.getSourceLocale(),
+                row.getTranslatedText());
+        return new CachedTranslation(row.getTranslatedText(), row.getSourceLocale());
     }
 
-    /** Redis 캐시에서 번역 조회 */
-    private String getCachedTranslation(
-            ContentType contentType, Long contentId, String fieldName, String targetLocale) {
+    /** Redis 캐시에서 번역 조회 — 원문 해시가 지금 글과 다르면(글이 고쳐짐) 미스 */
+    private CachedTranslation getCachedTranslation(
+            ContentType contentType,
+            Long contentId,
+            String fieldName,
+            String targetLocale,
+            String originalHash) {
         String cacheKey = buildCacheKey(contentType, contentId, fieldName, targetLocale);
         try {
             Object cached = redisTemplate.opsForValue().get(cacheKey);
             if (cached != null) {
-                log.debug("Redis 캐시 히트: key={}", cacheKey);
-                return cached.toString();
+                CachedTranslation decoded = decodeCacheValue(cached.toString(), originalHash);
+                if (decoded != null) {
+                    log.debug("Redis 캐시 히트: key={}", cacheKey);
+                }
+                return decoded;
             }
         } catch (Exception e) {
             log.warn("Redis 캐시 조회 실패: key={}, error={}", cacheKey, e.getMessage());
@@ -338,80 +412,139 @@ public class TranslationService {
             Long contentId,
             String fieldName,
             String targetLocale,
+            String originalHash,
+            String sourceLocale,
             String translatedText) {
         String cacheKey = buildCacheKey(contentType, contentId, fieldName, targetLocale);
         try {
-            redisTemplate.opsForValue().set(cacheKey, translatedText, REDIS_CACHE_TTL);
+            redisTemplate
+                    .opsForValue()
+                    .set(
+                            cacheKey,
+                            encodeCacheValue(originalHash, sourceLocale, translatedText),
+                            REDIS_CACHE_TTL);
             log.debug("Redis 캐시 저장: key={}", cacheKey);
         } catch (Exception e) {
             log.warn("Redis 캐시 저장 실패: key={}, error={}", cacheKey, e.getMessage());
         }
     }
 
-    /** 번역 캐시 저장 (Redis + DB) */
-    @Transactional(transactionManager = "metaTransactionManager")
-    public void saveTranslationCache(
+    /** Redis 값: {@code 원문해시|원문언어(모르면 빈 값)|번역문} */
+    private static String encodeCacheValue(
+            String originalHash, String sourceLocale, String translatedText) {
+        return originalHash
+                + CACHE_VALUE_SEPARATOR
+                + (sourceLocale == null ? "" : sourceLocale)
+                + CACHE_VALUE_SEPARATOR
+                + translatedText;
+    }
+
+    /** Redis 값 해석. 형식이 다르거나 원문 해시가 다르면 null */
+    private static CachedTranslation decodeCacheValue(String value, String originalHash) {
+        int first = value.indexOf(CACHE_VALUE_SEPARATOR);
+        int second = first < 0 ? -1 : value.indexOf(CACHE_VALUE_SEPARATOR, first + 1);
+        if (second < 0 || !value.substring(0, first).equals(originalHash)) {
+            return null;
+        }
+        String source = value.substring(first + 1, second);
+        return new CachedTranslation(value.substring(second + 1), source.isEmpty() ? null : source);
+    }
+
+    /**
+     * 번역 캐시 저장 (Redis + DB). DB 는 (콘텐츠, 필드, 대상 언어) 당 1행 — 있으면 원문 해시·원문 언어·번역문을 바꾼다. 같은 글을 동시에 처음
+     * 번역하면 한쪽 insert 가 유니크 제약에 걸리는데, 다른 쪽 행이 남으므로 무시한다(번역은 이미 응답에 담겼다).
+     */
+    private void saveTranslationCache(
             ContentType contentType,
             Long contentId,
             String fieldName,
             String targetLocale,
             String originalHash,
+            String sourceLocale,
             String translatedText) {
-        // Redis 저장
-        cacheTranslation(contentType, contentId, fieldName, targetLocale, translatedText);
-
-        // DB 저장 (upsert)
-        Optional<ContentTranslation> existing =
-                translationRepository.findByContentTypeAndContentIdAndFieldNameAndTargetLocale(
-                        contentType, contentId, fieldName, targetLocale);
-
-        if (existing.isPresent()) {
-            existing.get().updateTranslation(originalHash, translatedText);
-        } else {
-            ContentTranslation translation =
-                    ContentTranslation.builder()
-                            .contentType(contentType)
-                            .contentId(contentId)
-                            .fieldName(fieldName)
-                            .sourceLocale(SupportedLocale.DEFAULT.getCode())
-                            .targetLocale(targetLocale)
-                            .originalHash(originalHash)
-                            .translatedText(translatedText)
-                            .build();
-            translationRepository.save(translation);
+        cacheTranslation(
+                contentType,
+                contentId,
+                fieldName,
+                targetLocale,
+                originalHash,
+                sourceLocale,
+                translatedText);
+        try {
+            Optional<ContentTranslation> existing =
+                    translationRepository.findByContentTypeAndContentIdAndFieldNameAndTargetLocale(
+                            contentType, contentId, fieldName, targetLocale);
+            ContentTranslation row;
+            if (existing.isPresent()) {
+                row = existing.get();
+                row.updateTranslation(originalHash, sourceLocale, translatedText);
+            } else {
+                row =
+                        ContentTranslation.builder()
+                                .contentType(contentType)
+                                .contentId(contentId)
+                                .fieldName(fieldName)
+                                .sourceLocale(sourceLocale)
+                                .targetLocale(targetLocale)
+                                .originalHash(originalHash)
+                                .translatedText(translatedText)
+                                .build();
+            }
+            // 호출부가 meta 트랜잭션 밖이라(조회 서비스) 갱신도 명시적으로 저장한다
+            translationRepository.save(row);
+        } catch (DataIntegrityViolationException e) {
+            log.debug(
+                    "번역 캐시 동시 저장 — 다른 요청의 행 유지: contentType={}, contentId={}, field={},"
+                            + " target={}",
+                    contentType,
+                    contentId,
+                    fieldName,
+                    targetLocale);
+        } catch (Exception e) {
+            log.warn(
+                    "번역 캐시 DB 저장 실패: contentType={}, contentId={}, field={}, target={}, error={}",
+                    contentType,
+                    contentId,
+                    fieldName,
+                    targetLocale,
+                    e.getMessage());
         }
     }
 
-    /** 콘텐츠 삭제 시 번역 캐시 삭제 */
+    /** 콘텐츠 삭제 시 번역 캐시 삭제 (DB + 모든 언어의 Redis 키, 옛 키 포함) */
     @Transactional(transactionManager = "metaTransactionManager")
     public void deleteTranslationCache(ContentType contentType, Long contentId) {
-        // DB 삭제
         translationRepository.deleteByContentTypeAndContentId(contentType, contentId);
 
-        // Redis 캐시 삭제 (모든 언어)
+        List<String> keys = new ArrayList<>();
         for (SupportedLocale locale : SupportedLocale.values()) {
-            String cacheKeyPattern = buildCacheKey(contentType, contentId, "*", locale.getCode());
-            try {
-                // 패턴 매칭으로 관련 키 삭제
-                redisTemplate.delete(cacheKeyPattern.replace("*", "title"));
-                redisTemplate.delete(cacheKeyPattern.replace("*", "content"));
-            } catch (Exception e) {
-                log.warn("Redis 캐시 삭제 실패: pattern={}, error={}", cacheKeyPattern, e.getMessage());
+            for (String fieldName : List.of(FIELD_TITLE, FIELD_CONTENT)) {
+                keys.add(buildCacheKey(contentType, contentId, fieldName, locale.getCode()));
+                keys.add(
+                        LEGACY_CACHE_KEY_PREFIX
+                                + keySuffix(contentType, contentId, fieldName, locale.getCode()));
             }
+        }
+        try {
+            redisTemplate.delete(keys);
+        } catch (Exception e) {
+            log.warn(
+                    "Redis 캐시 삭제 실패: contentType={}, contentId={}, error={}",
+                    contentType,
+                    contentId,
+                    e.getMessage());
         }
     }
 
-    /** Redis 캐시 키 생성 형식: translation:{contentType}:{contentId}:{fieldName}:{targetLocale} */
+    /** Redis 캐시 키: translation:v2:{contentType}:{contentId}:{fieldName}:{targetLocale} */
     private String buildCacheKey(
             ContentType contentType, Long contentId, String fieldName, String targetLocale) {
-        return CACHE_KEY_PREFIX
-                + contentType.name()
-                + ":"
-                + contentId
-                + ":"
-                + fieldName
-                + ":"
-                + targetLocale;
+        return CACHE_KEY_PREFIX + keySuffix(contentType, contentId, fieldName, targetLocale);
+    }
+
+    private static String keySuffix(
+            ContentType contentType, Long contentId, String fieldName, String targetLocale) {
+        return contentType.name() + ":" + contentId + ":" + fieldName + ":" + targetLocale;
     }
 
     /** SHA-256 해시 계산 */

@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.guildservice.infrastructure;
 
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildPost;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildPostType;
 import java.util.List;
@@ -110,4 +111,20 @@ public interface GuildPostRepository extends JpaRepository<GuildPost, Long> {
 
     @Query("SELECT COUNT(p) FROM GuildPost p WHERE p.guild.id = :guildId AND p.isDeleted = false")
     long countByGuildIdAndNotDeleted(@Param("guildId") Long guildId);
+
+    /** LUT-892 백필: 원문 언어가 비어 있는 길드 글을 ID 순으로 (제목·본문만, 삭제된 글 포함) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(p.id, p.title,"
+                + " p.content) FROM GuildPost p WHERE p.sourceLocale IS NULL AND p.id > :afterId"
+                + " ORDER BY p.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-892 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "guildTransactionManager")
+    @Query(
+            "UPDATE GuildPost p SET p.sourceLocale = :sourceLocale WHERE p.id IN :ids AND"
+                    + " p.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }

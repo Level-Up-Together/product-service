@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import io.pinkspider.global.enums.ReportTargetType;
 import io.pinkspider.global.event.GuildBulletinCreatedEvent;
 import io.pinkspider.global.translation.TranslationService;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCreateRequest;
@@ -500,6 +501,22 @@ class GuildPostServiceTest {
             assertThat(response).isNotNull();
             assertThat(testPost.getViewCount()).isEqualTo(initialViewCount + 1);
         }
+
+        @Test
+        @DisplayName("LUT-892: 게시글 번역 요청에 글의 원문 언어를 함께 넘긴다")
+        void getPost_passesSourceLocale() {
+            testPost.setSourceLocale("ko");
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+
+            guildPostService.getPost(1L, 1L, memberId, "en");
+
+            verify(translationService)
+                    .translateContent(ContentType.GUILD_POST, 1L, "테스트 게시글", "테스트 내용", "ko", "en");
+        }
     }
 
     @Nested
@@ -738,6 +755,52 @@ class GuildPostServiceTest {
 
             // then
             assertThat(response).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("LUT-892: 영어 독자도 피드와 같은 규칙 — 댓글의 원문 언어를 함께 넘기고, 삭제된 댓글은 번역하지 않는다")
+        void getComments_passesSourceLocale_skipsDeleted() {
+            // given
+            GuildPostComment live =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(memberId)
+                            .authorNickname("멤버닉네임")
+                            .content("오늘도 길드 미션 완료했어요")
+                            .sourceLocale("ko")
+                            .build();
+            setId(live, 1L);
+            GuildPostComment deleted =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(memberId)
+                            .authorNickname("멤버닉네임")
+                            .content("지운 댓글입니다 지운 댓글")
+                            .sourceLocale("ko")
+                            .isDeleted(true)
+                            .build();
+            setId(deleted, 2L);
+
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+            when(guildPostCommentRepository.findAllByPostId(1L)).thenReturn(List.of(live, deleted));
+            when(guildPostCommentRepository.findRepliesByParentId(any())).thenReturn(List.of());
+
+            // when
+            List<GuildPostCommentResponse> response =
+                    guildPostService.getComments(1L, 1L, memberId, "en-US");
+
+            // then
+            verify(translationService)
+                    .translateContent(
+                            ContentType.GUILD_COMMENT, 1L, null, "오늘도 길드 미션 완료했어요", "ko", "en");
+            verify(translationService, never())
+                    .translateContent(any(), eq(2L), any(), any(), any(), any());
+            assertThat(response.get(1).getTranslation().isTranslated()).isFalse();
+            assertThat(response.get(1).getTranslation().getSourceLocale()).isEqualTo("ko");
         }
     }
 
