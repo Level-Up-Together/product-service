@@ -61,7 +61,8 @@ class GuildSourceLocaleInternalControllerTest {
                         new GuildSourceLocaleBackfillResponse(
                                 new SourceLocaleBackfillTally(
                                         176, 142, Map.of("ko", 140L, "ja", 2L)),
-                                new SourceLocaleBackfillTally(63, 20, Map.of("ko", 20L))));
+                                new SourceLocaleBackfillTally(63, 20, Map.of("ko", 20L)),
+                                new SourceLocaleBackfillTally(13, 11, Map.of("ko", 11L))));
 
         mockMvc.perform(
                         RestDocumentationRequestBuilders.post(
@@ -75,12 +76,12 @@ class GuildSourceLocaleInternalControllerTest {
                                         ResourceSnippetParameters.builder()
                                                 .tag(TAG)
                                                 .description(
-                                                        "LUT-892: 원문 언어가 비어 있는 길드 글(제목+본문)·길드"
-                                                                + " 댓글을 문자 종류(한글·가나·아랍 문자)로 판정해"
-                                                                + " 채운다 — ko·ja·ar, 판정할 수 없는 글(라틴"
-                                                                + " 문자만·한자만·짧은 글)은 그대로 둔다. 운영자가"
-                                                                + " 배포 뒤 한 번 실행하고, 여러 번 돌려도 결과가"
-                                                                + " 같다(다시 돌리면 filled 0)")
+                                                        "LUT-892: 원문 언어가 비어 있는 길드(이름+소개,"
+                                                            + " LUT-894)·길드 글(제목+본문)·길드 댓글을 문자"
+                                                            + " 종류(한글·가나·아랍 문자)로 판정해 채운다 —"
+                                                            + " ko·ja·ar, 판정할 수 없는 글(라틴 문자만·한자만·짧은"
+                                                            + " 글)은 그대로 둔다. 운영자가 배포 뒤 한 번 실행하고, 여러"
+                                                            + " 번 돌려도 결과가 같다(다시 돌리면 filled 0)")
                                                 .responseFields(
                                                         fieldWithPath("code")
                                                                 .type(JsonFieldType.STRING)
@@ -134,12 +135,32 @@ class GuildSourceLocaleInternalControllerTest {
                                                                                 + " 채운 언어만)"),
                                                         fieldWithPath("value.comments.by_locale.*")
                                                                 .type(JsonFieldType.NUMBER)
+                                                                .description("그 언어로 채운 행 수"),
+                                                        fieldWithPath("value.guilds")
+                                                                .type(JsonFieldType.OBJECT)
+                                                                .description(
+                                                                        "길드 결과 (이름+소개로 판정, LUT-894"
+                                                                                + " — 추가 필드)"),
+                                                        fieldWithPath("value.guilds.read")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("읽은 행 수"),
+                                                        fieldWithPath("value.guilds.filled")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description(
+                                                                        "원문 언어를 채운 행 수 (다시 돌리면"
+                                                                                + " 0)"),
+                                                        fieldWithPath("value.guilds.by_locale")
+                                                                .type(JsonFieldType.OBJECT)
+                                                                .description("채운 행 수의 언어별 내역"),
+                                                        fieldWithPath("value.guilds.by_locale.*")
+                                                                .type(JsonFieldType.NUMBER)
                                                                 .description("그 언어로 채운 행 수"))
                                                 .build())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.value.posts.filled").value(142))
                 .andExpect(jsonPath("$.value.posts.by_locale.ko").value(140))
-                .andExpect(jsonPath("$.value.comments.read").value(63));
+                .andExpect(jsonPath("$.value.comments.read").value(63))
+                .andExpect(jsonPath("$.value.guilds.filled").value(11));
 
         verify(backfillService).backfill();
     }

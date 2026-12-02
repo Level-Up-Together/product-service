@@ -251,7 +251,8 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/tower/instances/1/reactions", // LUT-633
                 "/api/v1/tower/instances/1/move-in", // LUT-738
                 "/api/v1/tower/npcs/1/entries", // LUT-760
-                "/api/v1/tower/npcs/entries/1/reports" // LUT-760
+                "/api/v1/tower/npcs/entries/1/reports", // LUT-760
+                "/api/v1/translations" // LUT-894: 채팅 묶음 번역 — 탑 방문객(visitor_key)도 부른다
             })
     void 탑_익명_POST_는_401_이_아니어야_한다(String path) throws Exception {
         int status = mockMvc.perform(post(path)).andReturn().getResponse().getStatus();

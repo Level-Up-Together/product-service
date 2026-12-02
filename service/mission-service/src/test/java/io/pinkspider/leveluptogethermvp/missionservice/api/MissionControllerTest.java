@@ -22,6 +22,7 @@ import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.epages.restdocs.apispec.SimpleType;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.pinkspider.global.component.LmObjectMapper;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.missionservice.api.exception.MissionIdempotencyException;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionCommentService;
@@ -561,13 +562,19 @@ class MissionControllerTest {
                 MockUtil.readJsonFileToClass(
                         "fixture/missionservice/missionResponse.json", MissionResponse.class);
 
-        when(missionService.getMission(anyLong(), any())).thenReturn(response);
+        // LUT-894: 다른 사람이 만든 미션은 읽는 사람 언어로 번역해 내린다
+        response.setTranslation(
+                TranslationInfo.translated(
+                        "Morning run", "Run 30 minutes every morning", "ko", "en"));
+        when(missionService.getMission(anyLong(), any(), any())).thenReturn(response);
 
         // when
         ResultActions resultActions =
                 mockMvc.perform(
                                 RestDocumentationRequestBuilders.get(
                                                 "/api/v1/missions/{missionId}", missionId)
+                                        .with(user(MOCK_USER_ID))
+                                        .header("Accept-Language", "en")
                                         .contentType(MediaType.APPLICATION_JSON))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -774,6 +781,49 @@ class MissionControllerTest {
                                                                         .description(
                                                                                 "미션 누적 EXP (탈퇴자 기여"
                                                                                         + " 포함)")
+                                                                        .optional(),
+                                                                fieldWithPath("value.translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 제목(title)·설명(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양. 내가 만든"
+                                                                                    + " 미션·어드민이 그"
+                                                                                    + " 언어 문구를 채운"
+                                                                                    + " 미션은 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
                                                                         .optional())
                                                         .build())));
 
@@ -1412,6 +1462,10 @@ class MissionControllerTest {
                 r -> {
                     r.setInMyMissions(false);
                     r.setCanRejoin(true);
+                    // LUT-894: 마스터가 만든 미션을 길드원 언어로
+                    r.setTranslation(
+                            TranslationInfo.translated(
+                                    "Morning run", "Run 30 minutes every morning", "ko", "en"));
                 });
         when(missionService.getGuildMissions(anyString(), any(), any())).thenReturn(responses);
 
@@ -1650,6 +1704,49 @@ class MissionControllerTest {
                                                                                     + " 없음·철회·실패"
                                                                                     + " (완료한 일반 미션은"
                                                                                     + " false)")
+                                                                        .optional(),
+                                                                fieldWithPath("value[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 제목(title)·설명(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양. 내가 만든"
+                                                                                    + " 미션·어드민이 그"
+                                                                                    + " 언어 문구를 채운"
+                                                                                    + " 미션은 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
                                                                         .optional())
                                                         .build())));
 
@@ -3302,7 +3399,7 @@ class MissionControllerTest {
                 MockUtil.readJsonFileToClass(
                         "fixture/missionservice/missionResponse.json", MissionResponse.class);
 
-        when(missionService.getMission(anyLong(), any())).thenReturn(response);
+        when(missionService.getMission(anyLong(), any(), any())).thenReturn(response);
 
         // when
         ResultActions resultActions =
@@ -3313,7 +3410,7 @@ class MissionControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
-        verify(missionService).getMission(eq(1L), eq("en"));
+        verify(missionService).getMission(eq(1L), eq("en"), any());
     }
 
     @Test

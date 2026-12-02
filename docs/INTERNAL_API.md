@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-10-29 코드 기준 현행화 — `@RequestMapping("/api/internal…")` 컨트롤러 **50개 = 베이스 경로 50개**(중첩 경로 포함, 2026-11-02 LUT-708 `app-settings` 추가, 2026-11-04 LUT-629/635 `tower/floors`·`tower/settings`, LUT-693 `tower/floors/{floorId}/npcs`, LUT-705 `tower`(방문객 신고·제재), 2026-11-08 LUT-760 `tower/npcs/{npcId}/entries`, 2026-11-11 LUT-775 `widget-messages`·LUT-779 `kpi/first-day-retention`·LUT-782 `recommended-missions` 추가, 2026-11-12 LUT-790 `mission-stats` 추가, 2026-12-02 LUT-887 `shop-gifts` 추가 — 이날 다시 세어 **컨트롤러 54개 · 베이스 경로 53개**: `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다, 같은 날 LUT-890 `feeds/given-likes` 추가로 **컨트롤러 55개 · 베이스 경로 54개**, LUT-892 `feeds/source-locale`·`guilds/source-locale` 추가로 **컨트롤러 57개 · 베이스 경로 56개**). chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-10-29 코드 기준 현행화 — `@RequestMapping("/api/internal…")` 컨트롤러 **50개 = 베이스 경로 50개**(중첩 경로 포함, 2026-11-02 LUT-708 `app-settings` 추가, 2026-11-04 LUT-629/635 `tower/floors`·`tower/settings`, LUT-693 `tower/floors/{floorId}/npcs`, LUT-705 `tower`(방문객 신고·제재), 2026-11-08 LUT-760 `tower/npcs/{npcId}/entries`, 2026-11-11 LUT-775 `widget-messages`·LUT-779 `kpi/first-day-retention`·LUT-782 `recommended-missions` 추가, 2026-11-12 LUT-790 `mission-stats` 추가, 2026-12-02 LUT-887 `shop-gifts` 추가 — 이날 다시 세어 **컨트롤러 54개 · 베이스 경로 53개**: `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다, 같은 날 LUT-890 `feeds/given-likes` 추가로 **컨트롤러 55개 · 베이스 경로 54개**, LUT-892 `feeds/source-locale`·`guilds/source-locale` 추가로 **컨트롤러 57개 · 베이스 경로 56개**, LUT-894 `missions/source-locale` 추가로 **컨트롤러 58개 · 베이스 경로 57개** — `guilds/source-locale` 은 같은 경로에 길드 결과 `guilds` 를 더했다). chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -41,7 +41,7 @@
 |---|---|---|
 | `/api/internal/guilds` | 길드 검색(`keyword`·`category_id`/`category_ids` 멀티·`is_active`·`visibility`)·상세·멤버·통계·활성 토글, **신고 처리 차단**. `GET /` · `GET /{id}` · `GET /{id}/members` · `GET /statistics` · `PATCH /{id}/toggle-active` · `POST /batch-names`(ID 목록 → 이름 맵) · `POST /{guildId}/ban-from-report?reason=` | Feign 전환(2026-02) · 신고 처리(2026-04) · 멀티 카테고리(2026-07) |
 | `/api/internal/guilds/{guildId}` | 길드 게시글·댓글 어드민. 게시글 `GET /posts`(`include_deleted`)·`/posts/all`·`/posts/{postId}`·`/posts/type/{postType}`·`/posts/deleted`·`/posts/search?keyword=`·`/posts/count` · `DELETE /posts/{postId}`(soft) · `DELETE /posts/{postId}/hard` · `PATCH /posts/{postId}/restore` · 댓글은 `/posts/{postId}/comments/...` 아래 같은 패턴 · 길드 전체 댓글 `GET /comments`·`/comments/count` | Feign 전환(2026-02) |
-| `/api/internal/guilds/source-locale` | 길드 글·길드 댓글 원문 언어 백필 — **운영자가 배포 뒤 한 번 수동 실행**(서버 기동 때 자동 실행 없음, 어드민 화면 없음). `POST /backfill`(본문 없음) → `source_locale` 이 빈 행을 ID 순 500건씩 읽어 문자 종류(한글·가나·아랍 문자)로 판정해 `ko`·`ja`·`ar` 로 채운다(길드 글은 제목+본문, 삭제된 글·댓글 포함). 판정할 수 없는 글(라틴 문자만·한자만·글자 2개 미만 — LUT-893 전에는 10자 미만)은 NULL 그대로. "아직 빈 행만" 일괄 UPDATE 라 `modified_at` 은 그대로, 여러 번 돌려도 같다. 응답 `{posts, comments}` 각 `{read, filled, by_locale}`(다시 돌리면 `filled` 0) | LUT-892 |
+| `/api/internal/guilds/source-locale` | 길드(LUT-894, 이름+소개)·길드 글·길드 댓글 원문 언어 백필 — **운영자가 배포 뒤 한 번 수동 실행**(서버 기동 때 자동 실행 없음, 어드민 화면 없음). `POST /backfill`(본문 없음) → `source_locale` 이 빈 행을 ID 순 500건씩 읽어 문자 종류(한글·가나·아랍 문자)로 판정해 `ko`·`ja`·`ar` 로 채운다(길드 글은 제목+본문, 삭제된 글·댓글 포함). 판정할 수 없는 글(라틴 문자만·한자만·글자 2개 미만 — LUT-893 전에는 10자 미만)은 NULL 그대로. "아직 빈 행만" 일괄 UPDATE 라 `modified_at` 은 그대로, 여러 번 돌려도 같다. 응답 `{posts, comments, guilds}` 각 `{read, filled, by_locale}`(다시 돌리면 `filled` 0, `guilds` 는 LUT-894 추가 필드 — 비활성 길드 포함) | LUT-892·894 |
 
 `/api/internal/guilds/exp` 는 경로는 길드 하위지만 mission-service 소유다(아래).
 
@@ -56,6 +56,7 @@
 | `/api/internal/mission-comments` | 미션 댓글 어드민 삭제(신고 `CONTENT_DELETED`). `DELETE /{commentId}?reason=` | 신고 처리(2026-04) |
 | `/api/internal/mission-images` | 과거 업로드 이미지 thumb/medium 변형 백필. `POST /backfill-variants?limit=` | LUT-409 |
 | `/api/internal/guilds/exp` | 자동종료로 누락된 길드 EXP 소급(일회성 수동, 멱등). `POST /backfill-auto-complete` | LUT-236 |
+| `/api/internal/missions/source-locale` | 미션 원문 언어 백필 — **운영자가 배포 뒤 한 번 수동 실행**(서버 기동 때 자동 실행 없음, 어드민 화면 없음). `POST /backfill`(본문 없음) → `source_locale` 이 빈 미션을 ID 순 500건씩 읽어 대표 컬럼 제목+설명의 문자 종류(한글·가나·아랍 문자)로 `ko`·`ja`·`ar` 를 채운다(삭제된 미션 포함, 어드민 다국어 컬럼 `title_en` 등은 보지 않는다). 판정할 수 없는 미션(라틴 문자만·한자만·글자 2개 미만)은 NULL 그대로. "아직 빈 행만" 일괄 UPDATE 라 `modified_at` 그대로, 여러 번 돌려도 같다. 응답 `{missions: {read, filled, by_locale}}`(다시 돌리면 `filled` 0). 운영 호출은 SSH 로 서버에 들어가 `https://localhost:8443` + 키 | LUT-894 |
 
 ### feed-service (feed_db)
 

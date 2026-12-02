@@ -52,6 +52,7 @@ public class GuildQueryService {
     private final GamificationQueryFacade gamificationQueryFacadeService;
     private final ReportService reportService;
     private final GuildHelper guildHelper;
+    private final GuildTranslator guildTranslator;
 
     public GuildResponse getGuild(Long guildId, String userId) {
         return getGuild(guildId, userId, null);
@@ -80,6 +81,8 @@ public class GuildQueryService {
                             guildId, userId, JoinRequestStatus.PENDING));
         }
 
+        // LUT-894: 이름·소개 번역 (내가 마스터인 길드는 원문)
+        guildTranslator.apply(List.of(guild), List.of(response), userId, locale);
         return response;
     }
 
@@ -103,16 +106,22 @@ public class GuildQueryService {
         // 배치로 활성 멤버 수 조회 (길드별 개별 COUNT N+1 방지)
         Map<Long, Integer> memberCountMap = getActiveMemberCounts(guildIdLongs);
 
-        return guilds.map(
-                guild -> {
-                    int memberCount = memberCountMap.getOrDefault(guild.getId(), 0);
-                    GuildResponse response =
-                            guildHelper.buildGuildResponseWithCategory(guild, memberCount, locale);
-                    response.setIsUnderReview(
-                            underReviewMap.getOrDefault(String.valueOf(guild.getId()), false));
-                    response.setIsPendingJoinRequest(pendingGuildIds.contains(guild.getId()));
-                    return response;
-                });
+        Page<GuildResponse> result =
+                guilds.map(
+                        guild -> {
+                            int memberCount = memberCountMap.getOrDefault(guild.getId(), 0);
+                            GuildResponse response =
+                                    guildHelper.buildGuildResponseWithCategory(
+                                            guild, memberCount, locale);
+                            response.setIsUnderReview(
+                                    underReviewMap.getOrDefault(
+                                            String.valueOf(guild.getId()), false));
+                            response.setIsPendingJoinRequest(
+                                    pendingGuildIds.contains(guild.getId()));
+                            return response;
+                        });
+        guildTranslator.apply(guilds.getContent(), result.getContent(), userId, locale);
+        return result;
     }
 
     /** LUT-483: 길드 랭킹 — 누적 활동 포인트 기준 서버 정렬. Pageable 의 sort 는 무시되고 포인트 내림차순(+동점 안정 정렬)이 강제된다. */
@@ -129,16 +138,22 @@ public class GuildQueryService {
         Set<Long> pendingGuildIds = getPendingJoinRequestGuildIds(userId, guildIdLongs);
         Map<Long, Integer> memberCountMap = getActiveMemberCounts(guildIdLongs);
 
-        return guilds.map(
-                guild -> {
-                    int memberCount = memberCountMap.getOrDefault(guild.getId(), 0);
-                    GuildResponse response =
-                            guildHelper.buildGuildResponseWithCategory(guild, memberCount, locale);
-                    response.setIsUnderReview(
-                            underReviewMap.getOrDefault(String.valueOf(guild.getId()), false));
-                    response.setIsPendingJoinRequest(pendingGuildIds.contains(guild.getId()));
-                    return response;
-                });
+        Page<GuildResponse> result =
+                guilds.map(
+                        guild -> {
+                            int memberCount = memberCountMap.getOrDefault(guild.getId(), 0);
+                            GuildResponse response =
+                                    guildHelper.buildGuildResponseWithCategory(
+                                            guild, memberCount, locale);
+                            response.setIsUnderReview(
+                                    underReviewMap.getOrDefault(
+                                            String.valueOf(guild.getId()), false));
+                            response.setIsPendingJoinRequest(
+                                    pendingGuildIds.contains(guild.getId()));
+                            return response;
+                        });
+        guildTranslator.apply(guilds.getContent(), result.getContent(), userId, locale);
+        return result;
     }
 
     public Page<GuildResponse> searchGuilds(String userId, String keyword, Pageable pageable) {
@@ -162,16 +177,22 @@ public class GuildQueryService {
         // 배치로 활성 멤버 수 조회 (길드별 개별 COUNT N+1 방지)
         Map<Long, Integer> memberCountMap = getActiveMemberCounts(guildIdLongs);
 
-        return guilds.map(
-                guild -> {
-                    int memberCount = memberCountMap.getOrDefault(guild.getId(), 0);
-                    GuildResponse response =
-                            guildHelper.buildGuildResponseWithCategory(guild, memberCount, locale);
-                    response.setIsUnderReview(
-                            underReviewMap.getOrDefault(String.valueOf(guild.getId()), false));
-                    response.setIsPendingJoinRequest(pendingGuildIds.contains(guild.getId()));
-                    return response;
-                });
+        Page<GuildResponse> result =
+                guilds.map(
+                        guild -> {
+                            int memberCount = memberCountMap.getOrDefault(guild.getId(), 0);
+                            GuildResponse response =
+                                    guildHelper.buildGuildResponseWithCategory(
+                                            guild, memberCount, locale);
+                            response.setIsUnderReview(
+                                    underReviewMap.getOrDefault(
+                                            String.valueOf(guild.getId()), false));
+                            response.setIsPendingJoinRequest(
+                                    pendingGuildIds.contains(guild.getId()));
+                            return response;
+                        });
+        guildTranslator.apply(guilds.getContent(), result.getContent(), userId, locale);
+        return result;
     }
 
     /**
@@ -252,6 +273,7 @@ public class GuildQueryService {
                     });
         }
 
+        guildTranslator.apply(selectedGuilds, result, userId, locale);
         return result;
     }
 
@@ -295,6 +317,9 @@ public class GuildQueryService {
                                     underReviewMap.getOrDefault(String.valueOf(r.getId()), false)));
         }
 
+        // LUT-894: 내가 마스터인 길드는 원문, 가입한 다른 길드는 번역
+        guildTranslator.apply(
+                members.stream().map(GuildMember::getGuild).toList(), result, userId, locale);
         return result;
     }
 
@@ -364,6 +389,7 @@ public class GuildQueryService {
                                     return response;
                                 })
                         .toList();
+        guildTranslator.apply(guilds, content, userId, locale);
         return new PageImpl<>(content, pageable, keys.size());
     }
 

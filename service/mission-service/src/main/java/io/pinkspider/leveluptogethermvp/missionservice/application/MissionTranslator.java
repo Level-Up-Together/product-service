@@ -1,0 +1,90 @@
+package io.pinkspider.leveluptogethermvp.missionservice.application;
+
+import io.pinkspider.global.translation.TranslationService;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.enums.SupportedLocale;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionResponse;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+/**
+ * LUT-894: 다른 사람이 만든 미션의 번역({@code translation}) — 제목·설명(대표 컬럼). 규칙은 피드·길드 글과 같다({@link
+ * TranslationService}: 원문 언어가 읽는 사람 언어와 같으면 건너뛰기·글자 2개 기준·캐시 3단계).
+ *
+ * <p>번역하지 않는 미션 (원문 = {@code is_translated: false}):
+ *
+ * <ul>
+ *   <li>내가 만든 미션 — 내 미션은 원문
+ *   <li>어드민이 읽는 사람 언어의 제목·설명을 따로 채운 미션(시스템 미션의 title_en 등) — 응답 title·description 이 이미 그 언어
+ * </ul>
+ */
+@Component
+@RequiredArgsConstructor
+public class MissionTranslator {
+
+    private final TranslationService translationService;
+
+    /**
+     * 미션 목록을 한 번에 번역해 응답에 싣는다 (Google 호출은 캐시 미스만 모아 목록당 1회).
+     *
+     * @param missions 응답을 만든 미션 (응답과 ID 로 짝짓는다)
+     * @param responses 번역을 실을 응답
+     * @param viewerId 읽는 사람 (비로그인 null)
+     * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어 영어 — 피드와 같다)
+     */
+    public void apply(
+            Collection<Mission> missions,
+            Collection<MissionResponse> responses,
+            String viewerId,
+            String acceptLanguage) {
+        if (missions.isEmpty() || responses.isEmpty()) {
+            return;
+        }
+        Map<Long, TranslationInfo> translations = translate(missions, viewerId, acceptLanguage);
+        for (MissionResponse response : responses) {
+            TranslationInfo translation = translations.get(response.getId());
+            if (translation != null) {
+                response.setTranslation(translation);
+            }
+        }
+    }
+
+    /** 미션 ID → 번역 (내가 만든 미션·어드민 다국어 문구가 있는 미션은 원문) */
+    public Map<Long, TranslationInfo> translate(
+            Collection<Mission> missions, String viewerId, String acceptLanguage) {
+        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        List<TranslationService.BatchItem> items = new ArrayList<>();
+        Map<Long, TranslationInfo> original = new HashMap<>();
+        for (Mission mission : missions) {
+            if ((viewerId != null && viewerId.equals(mission.getCreatorId()))
+                    || mission.hasLocalizedText(targetLocale)) {
+                original.put(
+                        mission.getId(), TranslationInfo.notTranslated(mission.getSourceLocale()));
+            } else {
+                items.add(
+                        new TranslationService.BatchItem(
+                                mission.getId(),
+                                mission.getTitle(),
+                                mission.getDescription(),
+                                mission.getSourceLocale()));
+            }
+        }
+        Map<Long, TranslationInfo> result =
+                new HashMap<>(
+                        translationService.translateContents(
+                                ContentType.MISSION, items, targetLocale));
+        for (TranslationService.BatchItem item : items) {
+            result.putIfAbsent(
+                    item.contentId(), TranslationInfo.notTranslated(item.sourceLocale()));
+        }
+        result.putAll(original);
+        return result;
+    }
+}

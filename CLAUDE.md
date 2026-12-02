@@ -282,8 +282,8 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 
 ### 콘텐츠 번역 (Google Translation API)
 
-`TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글 조회 시 `Accept-Language` 헤더로 on-demand
-번역. `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`. 설정: `google.translation.enabled`.
+`TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더로 on-demand
+번역, 채팅은 묶음 번역 API(아래 LUT-894). `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`, `GUILD`, `MISSION`, `GUILD_CHAT`, `DM`, `TOWER_CHAT`(이름을 바꾸면 쌓인 캐시를 못 찾는다 — 추가만). 설정: `google.translation.enabled`.
 
 **원문 언어 판정·같은 언어 건너뛰기** (LUT-892): 피드(제목+설명)·피드 댓글·길드 글(제목+본문)·길드 댓글에 `source_locale`(feed_db·guild_db, NULL = 모름).
 엔티티 `@PrePersist`·`@PreUpdate` 가 저장·수정 때 `ContentLanguageDetector` 로 판정한다 — **라이브러리 없이 문자 종류(유니코드 스크립트)로**: 한글 → `ko`,
@@ -304,6 +304,19 @@ Google 이 읽는 사람 언어로 감지하면 결과 글자가 조금 달라�
 `content_translation` 은 (글, 필드, 대상 언어)당 1행(유니크 `uk_content_translation_target`, meta `V1_2_0_001` — 예전 유니크는 `source_locale` 을 포함했다), LUT-892 이전 행의 `source_locale`(늘 `en`)은 마이그레이션이 NULL 로 돌렸다.
 Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문해시|원문언어|번역문` — 원문 해시가 다르면(글이 고쳐짐) 미스다(옛 `translation:` 키는 번역문만 담아 수정 뒤 7일간 옛 번역을 돌려줬다, TTL 로 사라진다).
 **기존 글 백필**: 배포 뒤 내부 API `POST /api/internal/feeds/source-locale/backfill`·`POST /api/internal/guilds/source-locale/backfill` 를 한 번 부른다(빈 행만 ID 순 500건씩, 일괄 UPDATE 라 `modified_at` 그대로, 여러 번 돌려도 같다 — `docs/INTERNAL_API.md`). JPQL·콜백은 app `SourceLocaleIntegrationTest`(H2).
+
+**번역 대상 확대 — 길드·미션·채팅** (LUT-894):
+
+- **길드** (`guildservice/application/GuildTranslator`): `GuildResponse.translation`(NON_NULL, 피드와 같은 모양) — `title` = 길드 이름, `content` = 소개. 이름은 "새벽 러닝 크루" 처럼 뜻 있는 이름이 대부분이라 함께 번역한다(화면이 번역된 이름을 쓸지는 웹이 정한다). 채우는 곳: `GuildQueryService` 의 상세·공개 목록·랭킹·검색·카테고리별 공개 길드·내 길드(길드 홈 나의 길드 포함)·추천 길드 → `GET /guilds/{id}`·`/public`·`/ranking`·`/search`·`/my`, BFF 길드 상세·길드 홈·홈. **내가 마스터인 길드는 원문**(`is_translated: false`). 생성·수정·이미지 응답, 초대 링크 미리보기, MVP·시즌 길드 카드(이름만)에는 없다. BFF 길드 상세(`GET /bff/guild/{id}`)가 예전엔 Accept-Language 를 받지 않아 게시글이 기본 언어(영어)로 번역됐다 — 이제 길드 상세·게시글 목록에 넘긴다(카테고리명도 현지화된다).
+- **미션** (`missionservice/application/MissionTranslator`): `MissionResponse.translation`(NON_NULL) — 제목·설명(대표 컬럼). **다른 사람이 만든 미션이 보이는 곳만**: `GET /missions/{id}`(상세 — `@CurrentUser(required = false)` 를 받아 3인자 `getMission(id, locale, viewerId)`, 2인자는 번역 없음), `/missions/guild/{guildId}`(길드 미션 목록), `/missions/user/{userId}`(다른 유저 — 본인 조회는 원문). 원문으로 두는 미션: 내가 만든 미션, 어드민이 읽는 사람 언어의 제목·설명(`title_en` 등)을 채운 미션(`Mission.hasLocalizedText` — 응답 title 이 이미 그 언어). 나의 미션·오늘의 미션 BFF·공개 미션(`/missions/public`, 웹 미사용)·주간 캘린더·통합 검색에는 없다. **탑 presence 의 미션명은 방 전체에 한 번 브로드캐스트되는 값이라 번역하지 않는다.**
+- 원문 언어는 LUT-892 와 같은 방식: `guild.source_locale`(이름+소개)·`mission.source_locale`(제목+설명) 컬럼 + 엔티티 `@PrePersist`·`@PreUpdate`(Flyway guild `V1_2_0_002`·mission `V1_2_0_001`). **배포 뒤 백필**: `POST /api/internal/guilds/source-locale/backfill`(응답에 `guilds` 추가)·`POST /api/internal/missions/source-locale/backfill`(새 경로).
+- **채팅 묶음 번역** `POST /api/v1/translations`(`bffservice/api/BffTranslationController` → `BffMessageTranslationService`) — 요청 `{type: GUILD_CHAT|DM|TOWER_CHAT, scope_id, ids[문자열 1~50], visitor_key?}`, 응답 `value.items[{id, translation{content, source_locale, target_locale, is_translated}}]`(요청한 ID 순서, 그 방에 없거나 삭제됐거나 이력에서 사라진 메시지는 그 항목만 빠진다). `scope_id` = 길드 ID·대화방 ID·탑 인스턴스 ID. **실시간 전송 경로(WebSocket·Redis 릴레이·`TowerChatService.send`)는 바꾸지 않는다** — 보낼 때 번역하면 전송이 Google 호출만큼 늦어진다. 웹이 화면에 보이는 메시지만 모아 부르고, DM 은 "번역 보기" 를 누른 메시지만(서버는 구분하지 않는다).
+  - 메시지·권한은 종류별 `MessageTranslationSource`(global `translation/message` 인터페이스, chat·tower 서비스가 구현 — 묶음 API 가 다른 서비스 저장소를 직접 보지 않는다): 길드 채팅 = 로그인한 그 길드 활성 멤버, 사람 메시지(TEXT·IMAGE)만, 삭제·시스템 메시지·차단한 유저 제외(`GuildChatTranslationSource`) / DM = 로그인한 대화 당사자 + 그 대화의 길드 활성 멤버(없는 대화방도 403, `DirectMessageTranslationSource`) / 탑 채팅 = 그 방 점유자(로그인 유저 또는 방문객 `visitor_key`), `TowerChatService.history` 와 같은 경로라 최근 50건·차단 유저 제외(`TowerChatTranslationSource`).
+  - **탑 채팅은 금칙어를 가린 처리된 문장(이력·브로드캐스트와 같은 값)을 번역한다** — 원문 로그 `tower_chat_log` 의 원문을 번역하면 가린 욕설이 번역문으로 새어 나간다. 탑 메시지 ID 는 UUID 문자열이라 번역 캐시 `content_id`(BIGINT)에는 **ID 의 SHA-256 앞 8바이트(양수 63비트)** 를 쓴다(`TowerChatTranslationSource.cacheIdOf`). 두 메시지가 같은 값이 돼도 캐시는 원문 해시가 같을 때만 쓰이므로 다른 글의 번역이 나가지 않는다(서로의 캐시 행을 덮어 캐시가 한 번 빗나갈 뿐).
+  - 채팅은 원문 언어를 표에 저장하지 않고 **요청 때 `ContentLanguageDetector.detect` 로 판정**한다(같은 순수 함수라 결과가 같고, 큰 채팅 표에 컬럼·백필을 더하지 않는다). 같은 언어 건너뛰기·글자 2개 기준·캐시 3단계는 피드와 같다.
+  - 거절(`BffTranslationExceptionHandler`, 이 컨트롤러 한정 HIGHEST_PRECEDENCE): 형식 오류·ids 50개 초과·모르는 종류 400 `000201` · 비로그인으로 길드 채팅·DM 401 `000202` · 권한 없음 403 `000203`(`MessageTranslationException`). 경로는 POST permitAll(탑 방문객) — `SecurityConfigPublicEndpointTest` 등록. 로그인 유저는 `@PerUserRateLimit` 1분 60회(넘으면 429), **방문객은 빈도 제한 없음**(요청당 50개 상한만).
+  - **운영 스위치 `app.translation.messages.enabled`(기본 true, 이 레포 `application-prod.yml` 에서 false)**: 채팅·DM 내용이 Google 로 나가므로 개인정보 처리방침의 번역 위탁 항목을 확인하기 전에는 운영에서 끈다(티켓 "확인 필요"). 꺼져 있으면 권한·메시지 확인은 그대로 하고 모든 항목을 `is_translated: false` 로 돌려준다(Google 호출 없음). 켤 때는 config-repository `product-service-prod.yml` 에 `true` 를 넣는다(원격 설정이 로컬 yml 보다 우선).
+  - JPQL·콜백은 app `TranslationTargetIntegrationTest`(H2).
 
 ### 유저 언어 설정
 

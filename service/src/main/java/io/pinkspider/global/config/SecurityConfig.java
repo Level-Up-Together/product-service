@@ -327,6 +327,10 @@ public class SecurityConfig {
                                                 HttpMethod.GET,
                                                 "/api/v1/tower/npcs/*/entries/random")
                                         .permitAll()
+                                        // LUT-894: 채팅 묶음 번역 — 탑 방문객도 visitor_key 로 부른다. 길드 채팅·DM
+                                        // 의 로그인 요구(401 000202)·권한(403 000203)은 서비스가 본다
+                                        .requestMatchers(HttpMethod.POST, "/api/v1/translations")
+                                        .permitAll()
                                         .requestMatchers(HttpMethod.GET, "/api/v1/shop-items")
                                         .permitAll()
                                         // LUT-356: 비로그인 핑크다이아 묶음상품 열람 (상점 Browse-First)
