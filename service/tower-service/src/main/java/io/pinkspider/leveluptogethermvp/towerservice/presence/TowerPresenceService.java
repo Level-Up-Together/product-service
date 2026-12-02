@@ -170,7 +170,8 @@ public class TowerPresenceService implements TowerPresenceGateway {
 
     /**
      * LUT-737: 아바타(닉네임·사진·레벨·장착 아이템)를 지금 값으로 다시 채운다 — 위치·연결·상태는 그대로. 같은 방에 ENTER 로 알린다(클라이언트는 이미 있는
-     * 점유자면 아바타만 바꾸는 업서트). presence 가 없으면(Redis 유실) 새로 만든다. 방문객은 아바타 데이터가 없어 그대로 둔다.
+     * 점유자면 아바타만 바꾸는 업서트). presence 가 없으면(Redis 유실) 새로 만든다. 방문객은 아바타 데이터가 없어 그대로 둔다. LUT-886: 프로필·
+     * 장착 아이템 조회가 실패하면 그 묶음은 지금 값을 유지한다.
      */
     public TowerPresence refreshAvatar(TowerOccupant occupant) {
         LocalDateTime now = LocalDateTime.now();
@@ -178,16 +179,23 @@ public class TowerPresenceService implements TowerPresenceGateway {
         if (occupant.getUserId() == null && current.isPresent()) {
             return current.get();
         }
-        TowerPresence fresh = build(occupant, false, now, null);
+        // LUT-886: 조회가 실패한 묶음은 지금 값을 그대로 둔다 — 실패한 빈 값으로 덮으면 썸네일·날개가 사라진 채 방에 남는다
+        Avatar avatar = loadAvatar(occupant.getUserId());
         TowerPresence presence =
                 current.map(
                                 old ->
                                         old.withAvatar(
-                                                fresh.nickname(),
-                                                fresh.picture(),
-                                                fresh.level(),
-                                                fresh.items()))
-                        .orElse(fresh);
+                                                avatar.profileLoaded()
+                                                        ? avatar.nickname()
+                                                        : old.nickname(),
+                                                avatar.profileLoaded()
+                                                        ? avatar.picture()
+                                                        : old.picture(),
+                                                avatar.levelLoaded() ? avatar.level() : old.level(),
+                                                avatar.itemsLoaded()
+                                                        ? avatar.items()
+                                                        : old.items()))
+                        .orElseGet(() -> build(occupant, false, now, null, avatar));
         store.save(presence);
         publisher.publishToInstance(
                 occupant.getInstanceId(), TowerInstanceEvent.enter(presence.toView(), now));
@@ -257,53 +265,84 @@ public class TowerPresenceService implements TowerPresenceGateway {
                 .orElse(false);
     }
 
+    /**
+     * 아바타 데이터(닉네임·사진·레벨·장착 아이템) 조회 결과. 조회가 실패한 묶음은 {@code …Loaded=false} — LUT-886: 다시 채울 때 실패한 빈
+     * 값으로 지금 값을 덮지 않게 가려낸다. 방문객(userId 없음)은 전부 비어 있고 "조회됨"으로 본다.
+     */
+    private record Avatar(
+            String nickname,
+            String picture,
+            Integer level,
+            List<TowerAvatarItem> items,
+            boolean profileLoaded,
+            boolean levelLoaded,
+            boolean itemsLoaded) {}
+
+    private Avatar loadAvatar(@Nullable String userId) {
+        if (userId == null) {
+            return new Avatar(null, null, null, List.of(), true, true, true);
+        }
+        String nickname = null;
+        String picture = null;
+        Integer level = null;
+        List<TowerAvatarItem> items = List.of();
+        boolean profileLoaded = false;
+        boolean levelLoaded = false;
+        boolean itemsLoaded = false;
+        try {
+            UserProfileInfo profile = userQueryFacade.getUserProfile(userId);
+            if (profile != null) {
+                nickname = profile.nickname();
+                picture = profile.picture();
+                level = profile.level();
+                profileLoaded = true;
+                levelLoaded = level != null;
+            }
+        } catch (Exception e) {
+            log.warn("[tower] 프로필 조회 실패: userId={} error={}", userId, e.getMessage());
+        }
+        try {
+            Integer current = gamificationQueryFacade.getUserLevel(userId);
+            if (current != null) {
+                level = current;
+                levelLoaded = true;
+            }
+        } catch (Exception e) {
+            log.debug("[tower] 레벨 조회 실패 — 프로필 값 사용: userId={}", userId);
+        }
+        try {
+            List<UserItemDto> equipped = gamificationQueryFacade.getEquippedItemsByUserId(userId);
+            if (equipped != null) {
+                items = equipped.stream().map(TowerAvatarItem::from).toList();
+                itemsLoaded = true;
+            }
+        } catch (Exception e) {
+            log.warn("[tower] 장착 아이템 조회 실패: userId={} error={}", userId, e.getMessage());
+        }
+        if (level == null) {
+            level = 1;
+        }
+        return new Avatar(nickname, picture, level, items, profileLoaded, levelLoaded, itemsLoaded);
+    }
+
     private TowerPresence build(
             TowerOccupant occupant,
             boolean connected,
             LocalDateTime now,
             @Nullable TowerInstanceEvent.MissionInfo mission) {
-        String nickname = null;
-        String picture = null;
-        Integer level = null;
-        List<TowerAvatarItem> items = List.of();
-        if (occupant.getUserId() != null) {
-            try {
-                UserProfileInfo profile = userQueryFacade.getUserProfile(occupant.getUserId());
-                if (profile != null) {
-                    nickname = profile.nickname();
-                    picture = profile.picture();
-                    level = profile.level();
-                }
-            } catch (Exception e) {
-                log.warn(
-                        "[tower] 프로필 조회 실패: userId={} error={}",
-                        occupant.getUserId(),
-                        e.getMessage());
-            }
-            try {
-                Integer current = gamificationQueryFacade.getUserLevel(occupant.getUserId());
-                if (current != null) {
-                    level = current;
-                }
-            } catch (Exception e) {
-                log.debug("[tower] 레벨 조회 실패 — 프로필 값 사용: userId={}", occupant.getUserId());
-            }
-            try {
-                List<UserItemDto> equipped =
-                        gamificationQueryFacade.getEquippedItemsByUserId(occupant.getUserId());
-                if (equipped != null) {
-                    items = equipped.stream().map(TowerAvatarItem::from).toList();
-                }
-            } catch (Exception e) {
-                log.warn(
-                        "[tower] 장착 아이템 조회 실패: userId={} error={}",
-                        occupant.getUserId(),
-                        e.getMessage());
-            }
-            if (level == null) {
-                level = 1;
-            }
-        }
+        return build(occupant, connected, now, mission, loadAvatar(occupant.getUserId()));
+    }
+
+    private TowerPresence build(
+            TowerOccupant occupant,
+            boolean connected,
+            LocalDateTime now,
+            @Nullable TowerInstanceEvent.MissionInfo mission,
+            Avatar avatar) {
+        String nickname = avatar.nickname();
+        String picture = avatar.picture();
+        Integer level = avatar.level();
+        List<TowerAvatarItem> items = avatar.items();
         return new TowerPresence(
                 occupant.getId(),
                 occupant.getInstanceId(),
