@@ -71,6 +71,10 @@ public class UserUiPreferenceService {
             preference.setMissionCollapsedGuildIds(
                     sanitizeGuildIds(request.getMissionCollapsedGuildIds()));
         }
+        // LUT-893: 자동 번역 — 화면의 기본 표시만 바꾼다(서버는 이 값과 상관없이 번역을 싣는다)
+        if (request.getAutoTranslate() != null) {
+            preference.setAutoTranslate(request.getAutoTranslate());
+        }
         log.info("UI 환경설정 수정: userId={}", userId);
         return UserUiPreferenceResponse.from(preference);
     }
