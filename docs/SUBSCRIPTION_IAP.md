@@ -61,7 +61,7 @@
 
 응답은 `bundle_id`, `diamond_count`, `balance`(블루+핑크), `blue_balance`, `pink_balance`, `already_processed` 다.
 
-- `status` 는 구매 때 `PAID` 로 저장한다. **환불 처리** (LUT-887, `DiamondRefundService`): 결제 건을 `REFUNDED` + `refunded_at` 로 바꾸고 그 결제의 핑크가 쓰인 선물을 회수한다(`CLAUDE.md` "선물하기" 절). 다이아 잔액은 건드리지 않는다. 멱등(이미 `REFUNDED` 면 no-op), 같은 건의 동시 처리는 행 잠금으로 줄 세운다. 부르는 곳은 셋이다.
+- `status` 는 구매 때 `PAID` 로 저장한다. **환불 처리** (LUT-887, `DiamondRefundService`): 결제 건을 `REFUNDED` + `refunded_at` 로 바꾸고 그 결제의 핑크가 쓰인 선물을 회수한다(`CLAUDE.md` "선물하기" 절). 다이아 잔액은 건드리지 않는다 — 대신 **환불된 결제 건의 핑크로는 선물할 수 없다**(`121019`, 본인 구매에는 쓸 수 있다). 멱등(이미 `REFUNDED` 면 no-op), 같은 건의 동시 처리와 선물 보내기는 결제 건 행 잠금(`FOR UPDATE`)으로 줄 세운다. 부르는 곳은 셋이다.
   - **Apple 서버 알림**: `REFUND`·`REVOKE` 의 거래가 구독 행에 없고(`original_transaction_id` 불일치) `diamond_bundle_purchase.store_transaction_id`(= iOS `transactionId`, 없으면 `originalTransactionId`)에 있으면 다이아 환불. 환불 시각은 거래의 `revocationDate`.
   - **Google RTDN**: `voidedPurchaseNotification.productType = 2`(일회성 상품)면 `purchaseToken`(Android 구매의 `store_transaction_id`)으로 다이아 환불. `productType` 이 1 이거나 없으면 예전처럼 구독 행을 찾고, 없을 때만 다이아 결제 건을 본다. 카운터 `lut_rtdn_received_total{kind="voided-product"}`, 맞는 결제 건이 없으면 `lut_rtdn_dropped_total{reason="voided_product_unmatched"}`.
   - **내부 API** `POST /api/internal/diamond-payments/{purchaseId}/refund` — 운영자 수동·알림 누락 대비.

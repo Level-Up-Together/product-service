@@ -72,7 +72,8 @@ class ShopGiftControllerTest {
                     + " 없는 아이템(403) · 121006 핑크 다이아 부족(400) · 121007 선물 제한 계정(403) · 121008 메시지"
                     + " 금칙어(400) · 121009 메시지 40자 초과(400) · 121010 자기 자신(400) · 121011 받는 사람"
                     + " 없음(404) · 121012 Idempotency-Key 형식 오류(400) · 121013 같은 키 요청 처리 중(409) ·"
-                    + " 121015 판매 중이 아닌 아이템(404)";
+                    + " 121015 판매 중이 아닌 아이템(404) · 121019 환불된 결제의 핑크 다이아(403 — 이 선물의 핑크가"
+                    + " 이미 환불된 결제 건에서 나온다. 그 핑크는 본인 구매에만 쓸 수 있다)";
 
     @Autowired private MockMvc mockMvc;
 
@@ -180,7 +181,8 @@ class ShopGiftControllerTest {
                 "USER_NOT_FOUND",
                 "INVALID_IDEMPOTENCY_KEY",
                 "IN_PROGRESS",
-                "ITEM_NOT_AVAILABLE"
+                "ITEM_NOT_AVAILABLE",
+                "REFUNDED_PINK"
             })
     void sendRejected(ShopGiftError error) throws Exception {
         when(shopGiftService.send(eq(USER_ID), any(), any()))
