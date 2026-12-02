@@ -1,9 +1,9 @@
 package io.pinkspider.leveluptogethermvp.guildservice.application;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
-import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import java.util.ArrayList;
@@ -33,7 +33,8 @@ public class GuildTranslator {
      * @param guilds 응답을 만든 길드 (응답과 ID 로 짝짓는다)
      * @param responses 번역을 실을 응답
      * @param viewerId 읽는 사람 (비로그인 null)
-     * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어 영어 — 피드와 같다)
+     * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어 영어 — 피드와 같다). LUT-895: 기기·브라우저 언어({@code
+     *     X-Content-Language})가 있으면 그 언어로 번역한다({@link ContentLocaleContextHolder#targetLocale})
      */
     public void apply(
             Collection<Guild> guilds,
@@ -55,7 +56,7 @@ public class GuildTranslator {
     /** 길드 ID → 번역 (내가 마스터인 길드는 원문) */
     public Map<Long, TranslationInfo> translate(
             Collection<Guild> guilds, String viewerId, String acceptLanguage) {
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         List<TranslationService.BatchItem> items = new ArrayList<>();
         Map<Long, TranslationInfo> mine = new HashMap<>();
         for (Guild guild : guilds) {

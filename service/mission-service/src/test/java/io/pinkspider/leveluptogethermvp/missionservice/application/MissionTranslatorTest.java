@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.TranslationService.BatchItem;
 import io.pinkspider.global.translation.dto.TranslationInfo;
@@ -96,6 +97,30 @@ class MissionTranslatorTest {
         assertThat(othersResponse.getTranslation().isTranslated()).isFalse();
         assertThat(othersResponse.getTranslation().getSourceLocale()).isNull();
         assertThat(unrelated.getTranslation()).isNull();
+    }
+
+    @Test
+    @DisplayName("LUT-895: 기기·브라우저 언어(es)가 있으면 그 언어로 — 영어 문구(title_en)가 있는 미션도 스페인어로 번역한다")
+    void contentLanguageHeaderWins() {
+        Mission localized = mission(3L, "admin", "ko");
+        localized.setTitleEn("Morning run");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("es")))
+                .thenReturn(
+                        Map.of(
+                                3L,
+                                TranslationInfo.translated(
+                                        "Correr por la mañana", "30 minutos al día", "ko", "es")));
+        MissionResponse localizedResponse = response(3L);
+
+        ContentLocaleContextHolder.setFromHeader("es-MX");
+        try {
+            missionTranslator.apply(List.of(localized), List.of(localizedResponse), "me", "en");
+        } finally {
+            ContentLocaleContextHolder.reset();
+        }
+
+        assertThat(localizedResponse.getTranslation().isTranslated()).isTrue();
+        assertThat(localizedResponse.getTranslation().getTargetLocale()).isEqualTo("es");
     }
 
     @Test

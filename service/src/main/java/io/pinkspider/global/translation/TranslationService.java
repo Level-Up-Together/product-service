@@ -15,9 +15,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,6 +44,10 @@ import org.springframework.transaction.annotation.Transactional;
  * </ol>
  *
  * <p>응답 {@code translation.source_locale} 은 실제 원문 언어(모르면 없음). 영어 독자도 다른 언어와 똑같이 번역한다.
+ *
+ * <p>LUT-895 대상 언어: 4개 언어(Accept-Language)에 더해 기기·브라우저 언어({@code X-Content-Language}, {@link
+ * ContentLocaleResolver} 가 정규화)도 받는다. 원문 언어 비교·같은 언어 건너뛰기는 주 언어로 한다({@code zh-TW} 독자 ↔ {@code
+ * zh-CN} 글도 같은 언어). 캐시 키·DB 행은 대상 언어별이라 그대로다.
  *
  * <p>LUT-893 번역 대상: 본문 또는 제목에 글자(유니코드 letter)가 {@value ContentLanguageDetector#MIN_LETTERS}개 이상인 글
  * ({@link ContentLanguageDetector#hasEnoughLetters}, 예전엔 본문 길이 10자 이상만). 본문이 기준을 넘으면 지금처럼 본문을 번역하고
@@ -126,8 +132,11 @@ public class TranslationService {
      * <p>같은 언어 항목은 바로 걸러 내고, 나머지의 항목별 캐시(Redis → DB)를 확인한 뒤 미스된 필드만 모아 Google API 를 청크당 1회 호출한다(목록당
      * 1~2회).
      *
-     * @return contentId → 번역 결과 (모든 항목). 번역 비활성·미지원 locale·제목도 본문도 글자가 {@value
-     *     ContentLanguageDetector#MIN_LETTERS}개 미만인 글은 "번역 안 됨"(원문 언어 = 항목의 값)
+     * @param targetLocale 읽는 사람 언어 — 4개 언어 또는 기기·브라우저 언어(LUT-895, {@link
+     *     ContentLocaleContextHolder#targetLocale(String)} 로 정한 값)
+     * @return contentId → 번역 결과 (모든 항목). 번역 비활성·Google 지원 목록 밖 대상 언어·제목도 본문도 글자가 {@value
+     *     ContentLanguageDetector#MIN_LETTERS}개 미만인 글은 "번역 안 됨"(원문 언어 = 항목의 값). Google 이 대상 언어를
+     *     거절하면(400) 그 요청은 "번역 안 됨"으로 둔다(오류 없음)
      */
     public Map<Long, TranslationInfo> translateContents(
             ContentType contentType, List<BatchItem> items, String targetLocale) {
@@ -135,7 +144,8 @@ public class TranslationService {
         if (items == null || items.isEmpty()) {
             return result;
         }
-        boolean active = translationEnabled && SupportedLocale.isSupported(targetLocale);
+        // LUT-895: 대상 언어는 4개 밖 언어도 된다(기기·브라우저 언어, ContentLocaleContextHolder) — Google 지원 목록 안이면 번역
+        boolean active = translationEnabled && ContentLocaleResolver.isTranslatable(targetLocale);
 
         List<Work> works = new ArrayList<>();
         for (BatchItem item : items) {
@@ -560,18 +570,29 @@ public class TranslationService {
         }
     }
 
-    /** 콘텐츠 삭제 시 번역 캐시 삭제 (DB + 모든 언어의 Redis 키, 옛 키 포함) */
+    /**
+     * 콘텐츠 삭제 시 번역 캐시 삭제 (DB + Redis 키, 옛 키 포함). Redis 키는 4개 언어 + 그 글의 DB 행에 있는 대상 언어(LUT-895 — 4개 밖
+     * 기기·브라우저 언어로 번역해 둔 것)를 지운다.
+     */
     @Transactional(transactionManager = "metaTransactionManager")
     public void deleteTranslationCache(ContentType contentType, Long contentId) {
+        Set<String> targetLocales = new LinkedHashSet<>();
+        for (SupportedLocale locale : SupportedLocale.values()) {
+            targetLocales.add(locale.getCode());
+        }
+        for (ContentTranslation row :
+                translationRepository.findByContentTypeAndContentId(contentType, contentId)) {
+            targetLocales.add(row.getTargetLocale());
+        }
         translationRepository.deleteByContentTypeAndContentId(contentType, contentId);
 
         List<String> keys = new ArrayList<>();
-        for (SupportedLocale locale : SupportedLocale.values()) {
+        for (String targetLocale : targetLocales) {
             for (String fieldName : List.of(FIELD_TITLE, FIELD_CONTENT)) {
-                keys.add(buildCacheKey(contentType, contentId, fieldName, locale.getCode()));
+                keys.add(buildCacheKey(contentType, contentId, fieldName, targetLocale));
                 keys.add(
                         LEGACY_CACHE_KEY_PREFIX
-                                + keySuffix(contentType, contentId, fieldName, locale.getCode()));
+                                + keySuffix(contentType, contentId, fieldName, targetLocale));
             }
         }
         try {

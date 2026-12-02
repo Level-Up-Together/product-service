@@ -1,9 +1,9 @@
 package io.pinkspider.leveluptogethermvp.missionservice.application;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
-import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
 import java.util.ArrayList;
@@ -37,7 +37,9 @@ public class MissionTranslator {
      * @param missions 응답을 만든 미션 (응답과 ID 로 짝짓는다)
      * @param responses 번역을 실을 응답
      * @param viewerId 읽는 사람 (비로그인 null)
-     * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어 영어 — 피드와 같다)
+     * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어 영어 — 피드와 같다). LUT-895: 기기·브라우저 언어({@code
+     *     X-Content-Language})가 있으면 그 언어로 번역한다({@link ContentLocaleContextHolder#targetLocale}) —
+     *     어드민 다국어 문구(title_en 등)는 4개 언어뿐이라 4개 밖 언어 독자에게는 대표 컬럼을 번역한다
      */
     public void apply(
             Collection<Mission> missions,
@@ -59,7 +61,7 @@ public class MissionTranslator {
     /** 미션 ID → 번역 (내가 만든 미션·어드민 다국어 문구가 있는 미션은 원문) */
     public Map<Long, TranslationInfo> translate(
             Collection<Mission> missions, String viewerId, String acceptLanguage) {
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         List<TranslationService.BatchItem> items = new ArrayList<>();
         Map<Long, TranslationInfo> original = new HashMap<>();
         for (Mission mission : missions) {

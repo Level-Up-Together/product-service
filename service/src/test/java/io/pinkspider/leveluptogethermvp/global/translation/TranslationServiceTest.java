@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.test.TestReflectionUtils;
 import io.pinkspider.global.translation.ContentLanguageDetector;
+import io.pinkspider.global.translation.GoogleTranslationConfig;
 import io.pinkspider.global.translation.GoogleTranslationFeignClient;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.TranslationService.BatchItem;
@@ -157,9 +158,11 @@ class TranslationServiceTest {
         }
 
         @Test
-        @DisplayName("지원하지 않는 대상 언어")
+        @DisplayName("Google 지원 목록 밖·정규화되지 않은 대상 언어 (LUT-895 — 4개 밖이어도 목록 안이면 번역한다)")
         void unsupportedTarget() {
             TranslationInfo result = translateOne(KO_CONTENT, "ko", "xx");
+            assertThat(translateOne(KO_CONTENT, "ko", "es-MX").isTranslated()).isFalse();
+            assertThat(translateOne(KO_CONTENT, "ko", null).isTranslated()).isFalse();
 
             assertThat(result.isTranslated()).isFalse();
             assertThat(result.getSourceLocale()).isEqualTo("ko");
@@ -807,6 +810,85 @@ class TranslationServiceTest {
     }
 
     @Nested
+    @DisplayName("4개 밖 대상 언어 — 기기·브라우저 언어 (LUT-895)")
+    class ForeignTarget {
+
+        @Test
+        @DisplayName("한국어 글 → 스페인어 독자: Google 에 es 로 보내고 캐시도 es 로 남긴다")
+        void spanishReader() throws Exception {
+            givenRedisMiss();
+            givenGoogle(response(new Translation("Este es un contenido de prueba.", "ko")));
+
+            TranslationInfo result = translateOne(KO_CONTENT, "ko", "es");
+
+            assertThat(result.isTranslated()).isTrue();
+            assertThat(result.getContent()).isEqualTo("Este es un contenido de prueba.");
+            assertThat(result.getSourceLocale()).isEqualTo("ko");
+            assertThat(result.getTargetLocale()).isEqualTo("es");
+            ArgumentCaptor<GoogleTranslationRequest> captor =
+                    ArgumentCaptor.forClass(GoogleTranslationRequest.class);
+            verify(translationClient).translate(eq("test-api-key"), captor.capture());
+            assertThat(captor.getValue().getTargetLanguage()).isEqualTo("es");
+            assertThat(savedRow().getTargetLocale()).isEqualTo("es");
+            verify(valueOperations)
+                    .set(
+                            eq("translation:v2:FEED:1:content:es"),
+                            eq(hash(KO_CONTENT) + "|ko|Este es un contenido de prueba."),
+                            any(Duration.class));
+        }
+
+        @Test
+        @DisplayName("번체 중국어 독자는 zh-TW 그대로 보낸다")
+        void traditionalChineseReader() {
+            givenRedisMiss();
+            givenGoogleEcho("ko");
+
+            TranslationInfo result = translateOne(KO_CONTENT, "ko", "zh-TW");
+
+            assertThat(result.isTranslated()).isTrue();
+            assertThat(result.getTargetLocale()).isEqualTo("zh-TW");
+            ArgumentCaptor<GoogleTranslationRequest> captor =
+                    ArgumentCaptor.forClass(GoogleTranslationRequest.class);
+            verify(translationClient).translate(eq("test-api-key"), captor.capture());
+            assertThat(captor.getValue().getTargetLanguage()).isEqualTo("zh-TW");
+        }
+
+        @Test
+        @DisplayName("원문이 스페인어(번역 캐시의 Google 감지값 es)인 글 + 스페인어 독자 → Google 을 부르지 않는다")
+        void spanishPostForSpanishReaderSkipsGoogle() throws Exception {
+            String spanish = "Hoy corrí cinco kilómetros con mis amigos.";
+            givenRedisMiss();
+            when(translationRepository
+                            .findByContentTypeAndFieldNameAndContentIdInAndSourceLocaleIsNotNull(
+                                    eq(ContentType.FEED), eq("content"), anyCollection()))
+                    .thenReturn(List.of(row(1L, "en", "es", hash(spanish), "Today I ran 5 km.")));
+
+            TranslationInfo result = translateOne(spanish, null, "es");
+
+            assertThat(result.isTranslated()).isFalse();
+            assertThat(result.getSourceLocale()).isEqualTo("es");
+            verifyNoInteractions(translationClient);
+            verify(translationRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Google 이 대상 언어를 거절하면(400) 그 요청은 번역 안 됨 — 예외를 내지 않는다")
+        void googleRejectsTarget() {
+            givenRedisMiss();
+            when(translationClient.translate(anyString(), any(GoogleTranslationRequest.class)))
+                    .thenThrow(
+                            new GoogleTranslationConfig.GoogleTranslationException(
+                                    "잘못된 요청입니다. 번역할 텍스트 또는 언어 코드를 확인하세요."));
+
+            TranslationInfo result = translateOne(KO_CONTENT, "ko", "haw");
+
+            assertThat(result.isTranslated()).isFalse();
+            assertThat(result.getSourceLocale()).isEqualTo("ko");
+            verify(translationRepository, never()).save(any());
+        }
+    }
+
+    @Nested
     @DisplayName("실패 처리")
     class Failures {
 
@@ -939,6 +1021,30 @@ class TranslationServiceTest {
                             "translation:v2:FEED:7:title:en",
                             "translation:v2:FEED:7:content:ja",
                             "translation:FEED:7:content:ko");
+        }
+
+        @Test
+        @DisplayName("LUT-895: DB 행에 있는 4개 밖 대상 언어(es·zh-TW)의 Redis 키도 지운다")
+        @SuppressWarnings("unchecked")
+        void deletesForeignTargetKeys() {
+            when(translationRepository.findByContentTypeAndContentId(ContentType.FEED, 7L))
+                    .thenReturn(
+                            List.of(
+                                    row(7L, "es", "ko", "h", "Hola."),
+                                    row(7L, "zh-TW", "ko", "h", "你好。"),
+                                    row(7L, "en", "ko", "h", "Hello.")));
+
+            translationService.deleteTranslationCache(ContentType.FEED, 7L);
+
+            ArgumentCaptor<Collection<String>> captor = ArgumentCaptor.forClass(Collection.class);
+            verify(redisTemplate).delete(captor.capture());
+            assertThat(captor.getValue())
+                    .hasSize((SupportedLocale.values().length + 2) * 4)
+                    .contains(
+                            "translation:v2:FEED:7:content:es",
+                            "translation:v2:FEED:7:title:zh-TW",
+                            "translation:FEED:7:content:es");
+            verify(translationRepository).deleteByContentTypeAndContentId(ContentType.FEED, 7L);
         }
 
         @Test

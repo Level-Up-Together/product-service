@@ -47,6 +47,11 @@ class MissionSourceLocaleTest {
         assertThat(system.hasLocalizedText("ja")).isFalse(); // 공백만 — 채운 것으로 보지 않는다
         assertThat(system.hasLocalizedText("ko")).isFalse();
         assertThat(system.hasLocalizedText(null)).isTrue(); // Accept-Language 없음 = 기본 언어(영어)
+        assertThat(system.hasLocalizedText(" ")).isTrue();
+        // LUT-895: 4개 밖 언어(기기·브라우저 언어)는 영어로 바꾸지 않는다 — 영어 문구가 있어도 번역 대상
+        assertThat(system.hasLocalizedText("es")).isFalse();
+        assertThat(system.hasLocalizedText("zh-TW")).isFalse();
+        assertThat(system.hasLocalizedText(",")).isFalse();
 
         Mission user =
                 Mission.builder()

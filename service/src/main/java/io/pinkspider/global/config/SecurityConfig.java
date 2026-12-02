@@ -86,6 +86,7 @@ public class SecurityConfig {
                         "X-Timezone", // 홈/오늘의 미션 등 사용자 타임존
                         "X-Device-Type", // 세션 기기 구분 (LUT-336) — 웹 로그아웃이 직접 호출 (LUT-587)
                         "Idempotency-Key", // 미션 생성 멱등 키 (LUT-577/578)
+                        "X-Content-Language", // 4개 밖 기기·브라우저 언어 — 사용자 글 번역 대상 (LUT-895)
                         "X-Admin-Id", // 어드민 인증 컨텍스트
                         "X-User-Id", // 어드민 → 사용자 위임 호출
                         "X-User-Email",

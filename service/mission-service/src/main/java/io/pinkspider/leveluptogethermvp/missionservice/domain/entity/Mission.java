@@ -378,15 +378,29 @@ public class Mission extends LocalDateTimeBaseEntity {
     /**
      * LUT-894: 어드민이 이 언어의 제목·설명을 따로 채웠는가 (시스템 미션의 title_en 등). 채웠으면 응답 title·description 이 이미 그 언어라
      * 번역하지 않는다. 대표 컬럼(한국어 기본값)을 쓰는 언어(ko·지원 밖)는 false.
+     *
+     * <p>LUT-895: 4개 밖 언어({@code es} 등 — 기기·브라우저 언어 번역 대상)는 영어로 바꾸지 않고 false — 영어 문구가 있어도 그 독자에겐
+     * 번역해야 한다. ({@code extractLanguageCode} 는 모르는 언어를 영어로 돌려 예전엔 {@code es} 도 title_en 이 있으면 true
+     * 였다)
      */
     public boolean hasLocalizedText(String locale) {
-        String code = SupportedLocale.extractLanguageCode(locale);
-        return switch (code) {
+        return switch (localizedColumnCode(locale)) {
             case "en" -> isPresent(titleEn) || isPresent(descriptionEn);
             case "ar" -> isPresent(titleAr) || isPresent(descriptionAr);
             case "ja" -> isPresent(titleJa) || isPresent(descriptionJa);
             default -> false;
         };
+    }
+
+    /**
+     * 다국어 컬럼 언어 — 비었으면 기본 언어(영어, Accept-Language 없음과 같다), Accept-Language 목록이면 첫 언어, 4개 밖 언어는 빈 값
+     */
+    private static String localizedColumnCode(String locale) {
+        if (locale == null || locale.isBlank()) {
+            return SupportedLocale.DEFAULT.getCode();
+        }
+        String primary = ContentLanguageDetector.primaryLanguage(locale.split(",", 2)[0]);
+        return SupportedLocale.fromCode(primary).map(SupportedLocale::getCode).orElse("");
     }
 
     private static boolean isPresent(String value) {

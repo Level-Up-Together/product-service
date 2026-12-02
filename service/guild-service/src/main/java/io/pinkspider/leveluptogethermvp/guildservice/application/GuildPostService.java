@@ -2,10 +2,10 @@ package io.pinkspider.leveluptogethermvp.guildservice.application;
 
 import io.pinkspider.global.enums.ReportTargetType;
 import io.pinkspider.global.event.GuildBulletinCreatedEvent;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
-import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentUpdateRequest;
@@ -97,7 +97,7 @@ public class GuildPostService {
         Guild guild = findActiveGuild(guildId);
         validateReadAccess(guild, userId);
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         Page<GuildPost> posts =
                 guildPostRepository.findByGuildIdOrderByPinnedAndCreatedAt(guildId, pageable);
 
@@ -127,7 +127,7 @@ public class GuildPostService {
         Guild guild = findActiveGuild(guildId);
         validateReadAccess(guild, userId);
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         Page<GuildPost> posts =
                 guildPostRepository.findByGuildIdAndPostType(guildId, postType, pageable);
 
@@ -153,7 +153,7 @@ public class GuildPostService {
         Guild guild = findActiveGuild(guildId);
         validateReadAccess(guild, userId);
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         List<GuildPost> posts = guildPostRepository.findNotices(guildId);
         List<GuildPostListResponse> result =
                 posts.stream()
@@ -183,7 +183,7 @@ public class GuildPostService {
         Guild guild = findActiveGuild(guildId);
         validateReadAccess(guild, userId);
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         Page<GuildPost> posts = guildPostRepository.searchPosts(guildId, keyword, pageable);
 
         // 배치로 신고 상태 조회
@@ -214,7 +214,7 @@ public class GuildPostService {
 
         post.incrementViewCount();
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         TranslationInfo translation = translatePost(post, targetLocale);
         GuildPostResponse response = GuildPostResponse.from(post, translation);
         response.setIsUnderReview(
@@ -345,7 +345,7 @@ public class GuildPostService {
         GuildPost post = findActivePost(postId);
         validatePostBelongsToGuild(post, guildId);
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         List<GuildPostComment> rootComments =
                 guildPostCommentRepository.findAllByPostId(postId).stream()
                         .filter(c -> c.getParent() == null)
@@ -438,7 +438,10 @@ public class GuildPostService {
     // Helper 메서드
     // =====================================================
 
-    /** LUT-892: 피드와 같은 규칙 — 원문 언어가 읽는 사람 언어와 같으면 Google 을 부르지 않는다 */
+    /**
+     * LUT-892: 피드와 같은 규칙 — 원문 언어가 읽는 사람 언어와 같으면 Google 을 부르지 않는다. LUT-895: {@code targetLocale} 은
+     * {@link ContentLocaleContextHolder#targetLocale} 로 정한 값(4개 밖 기기·브라우저 언어 포함)
+     */
     private TranslationInfo translatePost(GuildPost post, String targetLocale) {
         return translationService.translateContent(
                 ContentType.GUILD_POST,

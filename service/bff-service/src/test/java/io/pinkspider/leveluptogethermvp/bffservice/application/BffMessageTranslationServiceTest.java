@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.TranslationService.BatchItem;
 import io.pinkspider.global.translation.dto.TranslationInfo;
@@ -94,6 +95,33 @@ class BffMessageTranslationServiceTest {
                 .containsExactlyInAnyOrder(
                         new BatchItem(457L, null, "좋아요", "ko"),
                         new BatchItem(456L, null, "おはようございます", "ja"));
+    }
+
+    @Test
+    @DisplayName("LUT-895: 기기·브라우저 언어(es-MX)가 있으면 Accept-Language 대신 그 언어(es)로 번역한다")
+    void contentLanguageHeaderWins() {
+        when(guildChat.load(eq(10L), anyList(), any()))
+                .thenReturn(List.of(new TranslatableMessage("456", 456L, "오늘도 같이 달려요")));
+        TranslationInfo translated =
+                TranslationInfo.translated("¡Corramos juntos hoy también!", "ko", "es");
+        when(translationService.translateContents(eq(ContentType.GUILD_CHAT), anyList(), eq("es")))
+                .thenReturn(Map.of(456L, translated));
+
+        ContentLocaleContextHolder.setFromHeader("es-MX");
+        MessageTranslationResponse response;
+        try {
+            response =
+                    service.translate(
+                            new MessageTranslationRequest(
+                                    MessageTranslationType.GUILD_CHAT, 10L, List.of("456"), null),
+                            "user-1",
+                            "en");
+        } finally {
+            ContentLocaleContextHolder.reset();
+        }
+
+        assertThat(response.items().get(0).translation()).isSameAs(translated);
+        assertThat(response.items().get(0).translation().getTargetLocale()).isEqualTo("es");
     }
 
     @Test

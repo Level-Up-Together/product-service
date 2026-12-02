@@ -23,6 +23,9 @@ public interface ContentTranslationRepository extends JpaRepository<ContentTrans
     List<ContentTranslation> findByContentTypeAndContentIdAndTargetLocale(
             ContentType contentType, Long contentId, String targetLocale);
 
+    /** 특정 콘텐츠의 모든 대상 언어 번역 (LUT-895: 삭제 때 4개 밖 언어의 Redis 키도 지우려고) */
+    List<ContentTranslation> findByContentTypeAndContentId(ContentType contentType, Long contentId);
+
     /** 특정 콘텐츠의 모든 번역 삭제 (콘텐츠 삭제 시) */
     @Modifying
     @Query(

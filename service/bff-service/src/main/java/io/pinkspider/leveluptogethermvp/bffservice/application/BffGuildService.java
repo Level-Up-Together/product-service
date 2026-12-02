@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.bffservice.application;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse.PostPageData;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildListDataResponse;
@@ -57,7 +58,8 @@ public class BffGuildService {
         this.feedQueryService = feedQueryService;
         this.guildChatActivityQueryService = guildChatActivityQueryService;
         this.guildMissionActivityQueryService = guildMissionActivityQueryService;
-        this.bffExecutor = bffExecutor;
+        // LUT-895: 섹션을 나눠 조회하는 스레드에서도 이 요청의 기기·브라우저 언어(X-Content-Language)로 번역한다
+        this.bffExecutor = ContentLocaleContextHolder.propagating(bffExecutor);
         this.recentChatMinutes = recentChatMinutes;
         this.recentMissionMinutes = recentMissionMinutes;
     }
