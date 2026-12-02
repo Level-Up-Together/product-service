@@ -24,7 +24,9 @@ import io.pinkspider.global.facade.dto.GuildMembershipInfo;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.feign.admin.AdminInternalFeignClient;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.ActivityFeedResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.admin.FeedAdminPageResponse;
@@ -998,6 +1000,89 @@ class FeedQueryServiceTest {
             assertThat(result.getContent()).isEmpty();
             verify(activityFeedRepository, never())
                     .findByCategoryTypes(anyList(), anyList(), any(Pageable.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-895: 4개 밖 기기·브라우저 언어로 사용자 글 번역 (X-Content-Language)")
+    class ContentLanguageTest {
+
+        @org.junit.jupiter.api.AfterEach
+        void tearDown() {
+            ContentLocaleContextHolder.reset();
+        }
+
+        @Test
+        @DisplayName("스페인어 브라우저 + 화면 한국어 — 피드 내용은 es 로 번역, 화면 문구(칭호)는 한국어 그대로")
+        void publicFeedsTranslateToContentLanguage() {
+            ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
+            when(activityFeedRepository.findAccessibleFeeds(
+                            any(), any(), any(), anyList(), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(feed)));
+            when(feedLikeRepository.findLikedFeedIds(eq(TEST_USER_ID), anyList()))
+                    .thenReturn(Collections.emptyList());
+            when(reportService.isUnderReviewBatch(any(), anyList()))
+                    .thenReturn(Collections.emptyMap());
+
+            ContentLocaleContextHolder.setFromHeader("es-MX");
+            feedQueryService.getPublicFeeds(TEST_USER_ID, 0, 10, "ko");
+
+            verify(translationService).translateContents(eq(ContentType.FEED), anyList(), eq("es"));
+            // 화면 언어가 한국어라 칭호 현지화(4개 언어)는 하지 않는다 — X-Content-Language 는 번역에만 쓴다
+            verify(gamificationQueryFacadeService, never()).getEquippedTitlesByUserIds(anyList());
+        }
+
+        @Test
+        @DisplayName("헤더가 없으면 지금처럼 Accept-Language(4개 언어)로 번역한다")
+        void withoutHeaderUsesAcceptLanguage() {
+            ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
+            when(activityFeedRepository.findById(1L)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.existsByFeedIdAndUserId(1L, TEST_USER_ID)).thenReturn(false);
+            when(reportService.isUnderReview(any(), anyString())).thenReturn(false);
+
+            feedQueryService.getFeed(1L, TEST_USER_ID, "ja-JP,ja;q=0.9");
+
+            verify(translationService)
+                    .translateContent(eq(ContentType.FEED), eq(1L), any(), any(), any(), eq("ja"));
+        }
+
+        @Test
+        @DisplayName("피드 상세·댓글도 기기·브라우저 언어(zh-Hant → zh-TW)로 번역한다")
+        void feedDetailAndCommentsTranslateToContentLanguage() {
+            ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
+            FeedComment comment =
+                    FeedComment.builder()
+                            .feed(feed)
+                            .userId(TEST_USER_ID)
+                            .userNickname("테스트유저")
+                            .content("테스트 댓글")
+                            .isDeleted(false)
+                            .build();
+            setId(comment, 1L);
+            when(activityFeedRepository.findById(1L)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.existsByFeedIdAndUserId(1L, TEST_USER_ID)).thenReturn(false);
+            when(reportService.isUnderReview(any(), anyString())).thenReturn(false);
+            when(feedCommentRepository.findRootCommentsByFeedIdExcluding(
+                            eq(1L), anyList(), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(comment)));
+            when(userQueryFacadeService.getUserProfiles(anyList()))
+                    .thenReturn(
+                            Map.of(
+                                    TEST_USER_ID,
+                                    new UserProfileInfo(
+                                            TEST_USER_ID, "테스트유저", null, 5, null, null, null)));
+            when(reportService.isUnderReviewBatch(any(), anyList()))
+                    .thenReturn(Collections.emptyMap());
+
+            ContentLocaleContextHolder.setFromHeader("zh-Hant");
+            feedQueryService.getFeed(1L, TEST_USER_ID, "en");
+            feedQueryService.getComments(1L, TEST_USER_ID, 0, 10, "en");
+
+            verify(translationService)
+                    .translateContent(
+                            eq(ContentType.FEED), eq(1L), any(), any(), any(), eq("zh-TW"));
+            verify(translationService)
+                    .translateContents(eq(ContentType.FEED_COMMENT), anyList(), eq("zh-TW"));
         }
     }
 

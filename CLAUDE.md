@@ -190,7 +190,7 @@ BRANCH 88.0%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하
 
 **CORS 허용 헤더 회귀 가드** (`SecurityConfigCorsTest`, LUT-587): 같은 `security-guard` 프로필로 실제 `SecurityConfig` 만 올려
 preflight(OPTIONS) 응답의 `Access-Control-Allow-Headers` 를 검증한다. 클라이언트가 붙이는 커스텀 헤더(`X-Timezone`·`X-Signup-Token`·
-`X-Device-Type`·`Idempotency-Key`) 전부 + 모르는 헤더 거부(와일드카드 아님) + 401 에러 응답의 CORS 헤더까지 고정한다.
+`X-Device-Type`·`Idempotency-Key`·`X-Content-Language`(LUT-895)) 전부 + 모르는 헤더 거부(와일드카드 아님) + 401 에러 응답의 CORS 헤더까지 고정한다.
 **커스텀 헤더를 추가할 때 `SecurityConfig` 허용목록과 이 테스트의 `ALLOWED_CLIENT_HEADERS` 양쪽에 등록할 것.**
 
 **OpenAPI 커버리지 가드** (`RestDocsOpenApiCoverageTest`, LUT-741): OpenAPI 명세(`openapi3`)는 epages `MockMvcRestDocumentationWrapper.document` 로 만든
@@ -278,11 +278,12 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 
 `app/src/main/resources/i18n/` 하위에 `errors_{ko,en,ja,ar}.properties`, `notifications_{ko,en,ja,ar}.properties`,
 `messages_{ko,en,ja,ar}.properties`. `MessageConfig`가 `ReloadableResourceBundleMessageSource` Bean 등록 (UTF-8,
-`useCodeAsDefaultMessage=true`). `LocaleInterceptor`가 `Accept-Language` 헤더를 `LocaleContextHolder`로 설정.
+`useCodeAsDefaultMessage=true`). `LocaleInterceptor`가 `Accept-Language` 헤더를 `LocaleContextHolder`로 설정(LUT-895 부터
+`X-Content-Language` 도 `ContentLocaleContextHolder` 에 — 사용자 글 번역 전용, 아래 "기기·브라우저 언어" 절).
 
 ### 콘텐츠 번역 (Google Translation API)
 
-`TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더로 on-demand
+`TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더(4개 밖 기기·브라우저 언어는 `X-Content-Language`, 아래 LUT-895)로 on-demand
 번역, 채팅은 묶음 번역 API(아래 LUT-894). `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`, `GUILD`, `MISSION`, `GUILD_CHAT`, `DM`, `TOWER_CHAT`(이름을 바꾸면 쌓인 캐시를 못 찾는다 — 추가만). 설정: `google.translation.enabled`.
 
 **원문 언어 판정·같은 언어 건너뛰기** (LUT-892): 피드(제목+설명)·피드 댓글·길드 글(제목+본문)·길드 댓글에 `source_locale`(feed_db·guild_db, NULL = 모름).
@@ -317,6 +318,26 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   - 거절(`BffTranslationExceptionHandler`, 이 컨트롤러 한정 HIGHEST_PRECEDENCE): 형식 오류·ids 50개 초과·모르는 종류 400 `000201` · 비로그인으로 길드 채팅·DM 401 `000202` · 권한 없음 403 `000203`(`MessageTranslationException`). 경로는 POST permitAll(탑 방문객) — `SecurityConfigPublicEndpointTest` 등록. 로그인 유저는 `@PerUserRateLimit` 1분 60회(넘으면 429), **방문객은 빈도 제한 없음**(요청당 50개 상한만).
   - **운영 스위치 `app.translation.messages.enabled`(기본 true, 이 레포 `application-prod.yml` 에서 false)**: 채팅·DM 내용이 Google 로 나가므로 개인정보 처리방침의 번역 위탁 항목을 확인하기 전에는 운영에서 끈다(티켓 "확인 필요"). 꺼져 있으면 권한·메시지 확인은 그대로 하고 모든 항목을 `is_translated: false` 로 돌려준다(Google 호출 없음). 켤 때는 config-repository `product-service-prod.yml` 에 `true` 를 넣는다(원격 설정이 로컬 yml 보다 우선).
   - JPQL·콜백은 app `TranslationTargetIntegrationTest`(H2).
+
+**기기·브라우저 언어로 번역 — 4개 밖 언어** (LUT-895, `global/translation/ContentLocaleResolver`·`ContentLocaleContextHolder`):
+화면 문구는 ko·en·ja·ar 4개라 그 밖 언어(스페인어 등) 사용자는 화면이 영어다. 웹·앱은 **기기·브라우저 언어가 4개 밖일 때만** `X-Content-Language: <BCP-47>`
+(예 `es`·`es-MX`·`zh-TW`)를 붙이고, 서버는 **사용자 글 번역 대상 언어만** 그 언어로 바꾼다 — 4개 언어 사용자는 보내지 않는다(화면 언어를 직접 고른 사람의 선택 = Accept-Language 를 지킨다).
+화면 문구·오류 메시지·카테고리명·칭호(MessageSource·`LocaleUtils`)는 그대로 `Accept-Language`. 응답 모양은 같고 `translation.target_locale` 에 실제 대상 언어가 들어간다.
+
+- **대상 언어는 한 곳**: 번역하는 곳(피드·피드 댓글 `FeedQueryService` 번역 헬퍼 3개, 길드 글·댓글 `GuildPostService`, `GuildTranslator`, `MissionTranslator`, 채팅 묶음 `BffMessageTranslationService`)은
+  `ContentLocaleContextHolder.targetLocale(acceptLanguage)` 로 정한다 = 유효한 헤더 값, 없거나 무효면 `SupportedLocale.extractLanguageCode(acceptLanguage)`.
+  `FeedQueryService` 안의 `uiLocale` 은 화면 언어(칭호·카테고리명)라 번역에 직접 넘기지 말 것. 새로 번역을 붙이는 곳도 이 함수를 쓴다.
+- **값은 스레드에 묶인다**(ThreadLocal, `LocaleInterceptor` 가 요청 처음에 담고 `afterCompletion` 에 비운다 — `LocaleContextHolder` 와 같은 방식). 조회를 실행기로 나누는 BFF 는
+  `bffExecutor` 를 `ContentLocaleContextHolder.propagating(...)` 으로 감싼다(`BffHomeService`·`BffGuildService` — 맡길 때의 값을 작업 스레드에 옮기고 끝나면 되돌림).
+  **다른 스레드에서 번역하는 코드를 새로 만들면 실행기를 감쌀 것** — 안 감싸면 오류 없이 Accept-Language 로 번역된다(조용한 회귀).
+- **정규화** (`ContentLocaleResolver.normalize`): 형식 `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$`(밑줄 → 하이픈, 35자 이하), 주 언어만 소문자(`es-MX` → `es`, `pt-BR` → `pt`),
+  중국어만 번체·간체 유지(`Hant`·TW·HK·MO → `zh-TW`, `zh`·`Hans`·CN·SG → `zh-CN`, 문자가 지역보다 우선), 옛 코드 `iw`→`he`·`in`→`id`·`ji`→`yi`·`jw`→`jv`·`fil`→`tl`·`nb`/`nn`→`no`.
+  **Google 지원 목록은 정적**(`GOOGLE_LANGUAGES`, 2022년까지 지원된 133개 − 메이테이어 = 132개 — 2024년 추가분은 넣지 않았다). 목록 밖·형식 오류 = 무효 → Accept-Language 로 번역(티켓 "Google 이 지원하지 않으면 지금처럼").
+  목록 안인데 Google 이 400 을 주면 `TranslationService` 가 그 요청을 "번역 안 됨"으로 둔다(오류 없음, error 로그). `TranslationService` 의 대상 언어 검사도 이 목록(`isTranslatable`)이다.
+- 원문 언어 비교·같은 언어 건너뛰기는 그대로 **주 언어**로 — `zh-CN` 글을 `zh-TW` 독자는 번역하지 않는다. 캐시(Redis 키·`content_translation` 행)는 대상 언어별이라 그대로,
+  글 삭제 때는 그 글의 DB 행에 있는 대상 언어의 Redis 키까지 지운다(`deleteTranslationCache`).
+- `Mission.hasLocalizedText` 는 4개 밖 언어에 false — 예전엔 `extractLanguageCode` 가 `es` 를 `en` 으로 바꿔 title_en 이 있는 미션을 스페인어 독자에게 번역하지 않았다.
+- 비용: 대상 언어가 늘수록 (글 × 언어) 캐시 미스가 는다(티켓 추정 — 10개 언어여도 월 약 32만 자, 무료 한도 50만 자 안).
 
 ### 유저 언어 설정
 
@@ -951,7 +972,8 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   그 헤더를 돌려주지 않아 **브라우저가 본 요청을 아예 보내지 않는다** — 서버 로그엔 아무것도 안 남고 "그 API 만 실패"로 보인다.
   LUT-577/578 이 `Idempotency-Key` 를 빼먹어 미션 생성이 dev 에서 전부 CORS error 였고, 같이 점검하다 `X-Device-Type`(웹 로그아웃 직접
   호출)도 누락된 것을 발견했다(실패를 try/catch 로 삼켜 증상이 안 보였다). **프론트·RN 에 커스텀 헤더를 추가하면 이 목록과
-  `SecurityConfigCorsTest.ALLOWED_CLIENT_HEADERS` 에 함께 추가할 것.** 에러 응답(401/409 등)에는 CORS 필터가 인가 필터보다 앞이라
+  `SecurityConfigCorsTest.ALLOWED_CLIENT_HEADERS` 에 함께 추가할 것.** 지금 클라이언트 커스텀 헤더: `X-Timezone`·`X-Signup-Token`·`X-Device-Type`·
+  `Idempotency-Key`·`X-Content-Language`(LUT-895 — 4개 밖 기기·브라우저 언어, 빠지면 4개 밖 언어 사용자의 모든 조회가 CORS error). 에러 응답(401/409 등)에는 CORS 필터가 인가 필터보다 앞이라
   헤더가 정상 포함된다. `maxAge=3600` 이므로 수정 배포 후에도 브라우저가 최대 1시간 옛 preflight 를 캐시한다 — 검증은 하드 리로드/시크릿 창.
 - **어드민·웹이 이미지 픽셀을 못 읽음 (`crossOrigin` + 403 Invalid CORS request)** (LUT-731): `crossOrigin="anonymous"` 로 이미지를 받으면 브라우저가 Origin 을 붙인다. 전역 CORS(`/**`)는 웹 출처(`oauth2.allowed-origins`)만 허용해 어드민의 탑 마스크 읽기가 403 이었다.
   `SecurityConfig` 가 **`/uploads/**` 만 따로** 등록한다 — 우리 도메인 패턴(`app.cors.uploads.allowed-origin-patterns`, 기본 `https://level-up-together.com:[*]`·`https://*.level-up-together.com:[*]`·localhost) + 웹 출처, GET/HEAD, 쿠키 없음(`SecurityConfigCorsTest`). 어드민 출처는 API 경로에는 여전히 거부.

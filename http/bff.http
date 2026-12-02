@@ -160,6 +160,19 @@ Accept-Language: ko
 {"type": "GUILD_CHAT", "scope_id": 1, "ids": ["456", "457"]}
 
 ### ----------------------------------------------------------
+### 채팅 묶음 번역 (LUT-895) — 4개 밖 기기·브라우저 언어(스페인어) 사용자
+### - X-Content-Language 가 있으면 Accept-Language(화면 언어) 대신 그 언어로 번역 (es-MX → es, zh-Hant → zh-TW)
+### - 피드·길드·미션 조회도 같은 헤더를 따른다. 무효·Google 미지원 언어면 무시하고 Accept-Language 로
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/v1/translations
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept-Language: en
+X-Content-Language: es-MX
+
+{"type": "GUILD_CHAT", "scope_id": 1, "ids": ["456", "457"]}
+
+### ----------------------------------------------------------
 ### 채팅 묶음 번역 (LUT-894) — DM (scope_id = 대화방 ID, 대화 당사자만)
 ### ----------------------------------------------------------
 POST {{baseUrl}}/api/v1/translations

@@ -1,9 +1,9 @@
 package io.pinkspider.leveluptogethermvp.bffservice.application;
 
 import io.pinkspider.global.translation.ContentLanguageDetector;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
-import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.global.translation.message.MessageTranslationException;
 import io.pinkspider.global.translation.message.MessageTranslationRequester;
 import io.pinkspider.global.translation.message.MessageTranslationSource;
@@ -56,7 +56,8 @@ public class BffMessageTranslationService {
 
     /**
      * @param userId 로그인 유저 (비로그인 null — 탑 채팅만 방문객 허용)
-     * @param acceptLanguage 읽는 사람 언어 (없으면 기본 언어 영어 — 피드와 같다)
+     * @param acceptLanguage 읽는 사람 언어 (없으면 기본 언어 영어 — 피드와 같다). LUT-895: 기기·브라우저 언어({@code
+     *     X-Content-Language})가 있으면 그 언어로 번역한다({@link ContentLocaleContextHolder#targetLocale})
      */
     public MessageTranslationResponse translate(
             MessageTranslationRequest request, String userId, String acceptLanguage) {
@@ -97,7 +98,7 @@ public class BffMessageTranslationService {
                         ? translationService.translateContents(
                                 request.type().getContentType(),
                                 items,
-                                SupportedLocale.extractLanguageCode(acceptLanguage))
+                                ContentLocaleContextHolder.targetLocale(acceptLanguage))
                         : Map.of();
 
         List<MessageTranslationResponse.Item> result = new ArrayList<>();

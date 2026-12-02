@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.bffservice.api;
 
 import static com.epages.restdocs.apispec.ResourceDocumentation.headerWithName;
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -18,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.message.MessageTranslationException;
 import io.pinkspider.global.translation.message.MessageTranslationType;
@@ -26,6 +28,7 @@ import io.pinkspider.leveluptogethermvp.bffservice.api.dto.MessageTranslationRes
 import io.pinkspider.leveluptogethermvp.bffservice.application.BffMessageTranslationService;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -114,6 +117,19 @@ class BffTranslationControllerTest {
                                                                 .description(
                                                                         "읽는 사람 언어 (ko·en·ja·ar, 없거나"
                                                                                 + " 모르는 언어면 en)")
+                                                                .optional(),
+                                                        headerWithName("X-Content-Language")
+                                                                .description(
+                                                                        "LUT-895: 4개 밖 기기·브라우저 언어"
+                                                                            + " (BCP-47, 예"
+                                                                            + " es·es-MX·zh-TW) —"
+                                                                            + " 있으면 Accept-Language"
+                                                                            + " 대신 이 언어로 번역한다(es-MX"
+                                                                            + " → es, zh-Hant →"
+                                                                            + " zh-TW). 형식이 틀렸거나"
+                                                                            + " Google 이 지원하지 않는"
+                                                                            + " 언어면 무시. 피드·길드·미션"
+                                                                            + " 조회에도 같다")
                                                                 .optional())
                                                 .requestFields(
                                                         fieldWithPath("type")
@@ -173,7 +189,12 @@ class BffTranslationControllerTest {
                                                         fieldWithPath(
                                                                         "value.items[].translation.target_locale")
                                                                 .type(JsonFieldType.STRING)
-                                                                .description("읽는 사람 언어 (번역했을 때만)")
+                                                                .description(
+                                                                        "번역한 언어 —"
+                                                                            + " X-Content-Language"
+                                                                            + " 가 있으면 그 언어, 없으면"
+                                                                            + " Accept-Language"
+                                                                            + " (번역했을 때만)")
                                                                 .optional(),
                                                         fieldWithPath(
                                                                         "value.items[].translation.is_translated")
@@ -186,6 +207,33 @@ class BffTranslationControllerTest {
                 .andExpect(jsonPath("$.value.items[0].id").value("456"))
                 .andExpect(jsonPath("$.value.items[0].translation.is_translated").value(true))
                 .andExpect(jsonPath("$.value.items[1].translation.is_translated").value(false));
+    }
+
+    @Test
+    @DisplayName("LUT-895: X-Content-Language 가 있으면 번역 대상 언어가 그 언어가 된다 (요청이 끝나면 비운다)")
+    void contentLanguageHeader() throws Exception {
+        AtomicReference<String> target = new AtomicReference<>();
+        when(messageTranslationService.translate(any(), eq(MOCK_USER_ID), eq("en")))
+                .thenAnswer(
+                        inv -> {
+                            target.set(ContentLocaleContextHolder.targetLocale(inv.getArgument(2)));
+                            return new MessageTranslationResponse(List.of());
+                        });
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/translations")
+                                .with(user(MOCK_USER_ID))
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")
+                                .header("X-Content-Language", "es-MX")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+{"type":"GUILD_CHAT","scope_id":123,"ids":["456"]}
+"""))
+                .andExpect(status().isOk());
+
+        assertThat(target.get()).isEqualTo("es");
+        assertThat(ContentLocaleContextHolder.getRequested()).isNull();
     }
 
     @Test

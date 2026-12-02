@@ -14,6 +14,7 @@ import io.pinkspider.global.facade.dto.SeasonDto;
 import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
 import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
 import io.pinkspider.global.facade.dto.SeasonMvpPlayerDto;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeMvpDataResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.ActivityFeedResponse;
@@ -383,6 +384,61 @@ class BffHomeServiceTest {
             verify(feedQueryService).getPublicFeeds(anyString(), anyInt(), anyInt(), eq("en"));
             verify(feedQueryService)
                     .getPublicFeedsByCategory(eq(1L), anyString(), anyInt(), anyInt(), eq("en"));
+        }
+
+        @Test
+        @DisplayName("LUT-895: 섹션을 다른 스레드에서 조회해도 이 요청의 기기·브라우저 언어(X-Content-Language)로 번역한다")
+        void getHomeData_propagatesContentLanguageToWorkers() {
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(4);
+            try {
+                BffHomeService threaded =
+                        new BffHomeService(
+                                feedQueryService,
+                                homeService,
+                                missionCategoryService,
+                                guildQueryService,
+                                noticeService,
+                                eventService,
+                                gamificationQueryFacade,
+                                achievementService,
+                                pool);
+                java.util.concurrent.atomic.AtomicReference<String> feedTarget =
+                        new java.util.concurrent.atomic.AtomicReference<>();
+                java.util.concurrent.atomic.AtomicReference<String> guildTarget =
+                        new java.util.concurrent.atomic.AtomicReference<>();
+                Page<ActivityFeedResponse> feedPage =
+                        new PageImpl<>(List.of(testFeedResponse), PageRequest.of(0, 20), 1);
+                when(feedQueryService.getPublicFeeds(anyString(), anyInt(), anyInt(), any()))
+                        .thenAnswer(
+                                inv -> {
+                                    feedTarget.set(ContentLocaleContextHolder.targetLocale("en"));
+                                    return feedPage;
+                                });
+                when(missionCategoryService.getActiveCategories())
+                        .thenReturn(List.of(testCategoryResponse));
+                when(guildQueryService.getMyGuilds(eq(testUserId), any()))
+                        .thenAnswer(
+                                inv -> {
+                                    guildTarget.set(ContentLocaleContextHolder.targetLocale("en"));
+                                    return List.of(testGuildResponse);
+                                });
+                when(guildQueryService.getPublicGuilds(any(), any(), any()))
+                        .thenReturn(new PageImpl<>(List.of(testGuildResponse)));
+                when(noticeService.getActiveNotices()).thenReturn(List.of(testNoticeResponse));
+
+                ContentLocaleContextHolder.setFromHeader("zh-Hant-HK");
+                try {
+                    threaded.getHomeData(testUserId, (Long) null, null, 0, 20, 5, "en", null);
+                } finally {
+                    ContentLocaleContextHolder.reset();
+                }
+
+                assertThat(feedTarget.get()).isEqualTo("zh-TW");
+                assertThat(guildTarget.get()).isEqualTo("zh-TW");
+            } finally {
+                pool.shutdownNow();
+            }
         }
 
         @Test

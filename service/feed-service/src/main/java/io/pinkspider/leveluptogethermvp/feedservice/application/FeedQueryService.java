@@ -12,6 +12,7 @@ import io.pinkspider.global.facade.dto.GuildMembershipInfo;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.feign.admin.AdminInternalFeignClient;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TitleNameUtils;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
@@ -92,7 +93,7 @@ public class FeedQueryService {
     public Page<ActivityFeedResponse> getPublicFeeds(
             String currentUserId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         List<String> friendIds = resolveFriendIds(currentUserId);
         List<Long> guildIds = resolveGuildIds(currentUserId);
@@ -114,7 +115,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -166,7 +167,7 @@ public class FeedQueryService {
     private Page<ActivityFeedResponse> getFriendsOnlyFeeds(
             String userId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         List<String> friendIds = new ArrayList<>(resolveFriendIds(userId));
         friendIds.remove(userId);
@@ -175,7 +176,7 @@ public class FeedQueryService {
         }
 
         Page<ActivityFeed> feeds = activityFeedRepository.findFriendsFeeds(friendIds, pageable);
-        return enrichFeeds(feeds, userId, targetLocale);
+        return enrichFeeds(feeds, userId, uiLocale);
     }
 
     /**
@@ -187,7 +188,7 @@ public class FeedQueryService {
     private Page<ActivityFeedResponse> getMyGuildFeeds(
             String userId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         List<Long> guildIds =
                 guildQueryFacadeService.getUserGuildMemberships(userId).stream()
@@ -204,17 +205,17 @@ public class FeedQueryService {
         Page<ActivityFeed> feeds =
                 activityFeedRepository.findGuildOnlyFeedsByGuildIds(
                         guildIds, excludedUserIds, pageable);
-        return enrichFeeds(feeds, userId, targetLocale);
+        return enrichFeeds(feeds, userId, uiLocale);
     }
 
     /** 내가 쓴 피드만 조회 (PRIVATE 제외 — 홈피드 MINE 필터용) */
     private Page<ActivityFeedResponse> getMyFeeds(
             String userId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         Page<ActivityFeed> feeds = activityFeedRepository.findPublicFeedsByUserId(userId, pageable);
-        return enrichFeeds(feeds, userId, targetLocale);
+        return enrichFeeds(feeds, userId, uiLocale);
     }
 
     /** LUT-367: 차단한 유저 콘텐츠 제외 목록. JPQL NOT IN 은 빈 리스트에서 오동작하므로 항상 매치되지 않는 센티널을 넣는다. */
@@ -250,7 +251,7 @@ public class FeedQueryService {
 
     /** 피드 목록을 좋아요/신고/번역/다중이미지 정보로 보강 (QA-139: enrich 누락 제거) */
     private Page<ActivityFeedResponse> enrichFeeds(
-            Page<ActivityFeed> feeds, String userId, String targetLocale) {
+            Page<ActivityFeed> feeds, String userId, String uiLocale) {
         Set<Long> likedFeedIds = getLikedFeedIds(userId, feeds.getContent());
         List<String> feedIds =
                 feeds.getContent().stream().map(f -> String.valueOf(f.getId())).toList();
@@ -259,7 +260,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -277,9 +278,9 @@ public class FeedQueryService {
                             return response;
                         });
         enrichWithImageUrls(result.getContent());
-        localizeUserTitles(result.getContent(), targetLocale);
+        localizeUserTitles(result.getContent(), uiLocale);
         enrichAuthorLiveInfo(result.getContent());
-        enrichMissionCategoryNames(result.getContent(), targetLocale);
+        enrichMissionCategoryNames(result.getContent(), uiLocale);
         return result;
     }
 
@@ -352,7 +353,7 @@ public class FeedQueryService {
             return getPublicFeeds(currentUserId, page, size, acceptLanguage);
         }
         Pageable pageable = PageRequest.of(page, size);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         // 1. Admin Featured Feeds 먼저 조회 (카테고리 순서 유지, 중복 제거)
         List<Long> featuredFeedIds = new ArrayList<>();
@@ -425,8 +426,7 @@ public class FeedQueryService {
                 reportService.isUnderReviewBatch(ReportTargetType.FEED, feedIds);
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
-        Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(combinedFeeds, targetLocale);
+        Map<Long, TranslationInfo> translationMap = translateFeedsBatch(combinedFeeds, uiLocale);
 
         List<ActivityFeedResponse> responseList =
                 combinedFeeds.stream()
@@ -470,7 +470,7 @@ public class FeedQueryService {
             String userId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
         List<String> friendIds = userQueryFacadeService.getFriendIds(userId);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         Page<ActivityFeed> feeds;
         if (friendIds.isEmpty()) {
@@ -489,7 +489,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -528,7 +528,7 @@ public class FeedQueryService {
     public Page<ActivityFeedResponse> getUserFeeds(
             String targetUserId, String currentUserId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         // LUT-367: 차단한 유저의 피드 탭은 빈 목록 — 프론트 탭 숨김의 서버측 방어
         if (currentUserId != null && resolveExcludedUserIds(currentUserId).contains(targetUserId)) {
@@ -541,7 +541,7 @@ public class FeedQueryService {
         Page<ActivityFeed> feeds =
                 activityFeedRepository.findAccessibleFeedsByUserId(
                         targetUserId, currentUserId, friendIds, guildIds, pageable);
-        return enrichFeeds(feeds, currentUserId, targetLocale);
+        return enrichFeeds(feeds, currentUserId, uiLocale);
     }
 
     /** 길드 피드 조회 */
@@ -572,7 +572,7 @@ public class FeedQueryService {
         Page<ActivityFeed> feeds =
                 activityFeedRepository.findGuildFeeds(
                         guildId, resolveExcludedUserIds(currentUserId), pageable);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         Set<Long> likedFeedIds = getLikedFeedIds(currentUserId, feeds.getContent());
 
@@ -584,7 +584,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -619,7 +619,7 @@ public class FeedQueryService {
             String category, String currentUserId, int page, int size, String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
         List<ActivityType> types = ActivityType.getByCategory(category);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         if (types.isEmpty()) {
             return Page.empty(pageable);
@@ -638,7 +638,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -675,7 +675,7 @@ public class FeedQueryService {
         Page<ActivityFeed> feeds =
                 activityFeedRepository.searchByKeyword(
                         keyword, resolveExcludedUserIds(currentUserId), pageable);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         Set<Long> likedFeedIds = getLikedFeedIds(currentUserId, feeds.getContent());
 
@@ -687,7 +687,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -727,7 +727,7 @@ public class FeedQueryService {
             String acceptLanguage) {
         Pageable pageable = PageRequest.of(page, size);
         List<ActivityType> types = ActivityType.getByCategory(category);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         if (types.isEmpty()) {
             return Page.empty(pageable);
@@ -746,7 +746,7 @@ public class FeedQueryService {
 
         // 번역 일괄 처리 (피드별 개별 Google 호출 방지)
         Map<Long, TranslationInfo> translationMap =
-                translateFeedsBatch(feeds.getContent(), targetLocale);
+                translateFeedsBatch(feeds.getContent(), uiLocale);
 
         Page<ActivityFeedResponse> result =
                 feeds.map(
@@ -786,13 +786,13 @@ public class FeedQueryService {
                                                 ApiStatus.CLIENT_ERROR.getResultCode(),
                                                 "error.feed.not_found"));
         feedAccessChecker.assertAccessible(feed, currentUserId);
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         boolean likedByMe =
                 currentUserId != null
                         && feedLikeRepository.existsByFeedIdAndUserId(feedId, currentUserId);
         boolean isMyFeed = currentUserId != null && feed.getUserId().equals(currentUserId);
-        TranslationInfo translation = translateFeed(feed, targetLocale);
+        TranslationInfo translation = translateFeed(feed, uiLocale);
         ActivityFeedResponse response =
                 ActivityFeedResponse.from(feed, likedByMe, isMyFeed, translation);
 
@@ -804,7 +804,7 @@ public class FeedQueryService {
         enrichWithImageUrls(List.of(response));
         localizeUserTitles(List.of(response), acceptLanguage);
         enrichAuthorLiveInfo(List.of(response));
-        enrichMissionCategoryNames(List.of(response), targetLocale);
+        enrichMissionCategoryNames(List.of(response), uiLocale);
         return response;
     }
 
@@ -841,7 +841,7 @@ public class FeedQueryService {
             return rootPage.map(c -> FeedCommentResponse.from(c, null, currentUserId));
         }
 
-        String targetLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
+        String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
         // 1) 대댓글 일괄 조회 (N+1 방지) — LUT-367: 차단 유저 대댓글도 제외
         List<Long> rootIds = roots.stream().map(FeedComment::getId).toList();
@@ -886,7 +886,7 @@ public class FeedQueryService {
 
         // 2-1b) LUT-422: 댓글 작성자 장착 칭호 일괄 조회 → locale 반영 좌/우 칭호 구성
         Map<String, DetailedTitleInfoDto> commentTitleMap =
-                loadCommentUserTitles(commentUserIds, targetLocale);
+                loadCommentUserTitles(commentUserIds, uiLocale);
 
         // 2-1c) LUT-424: 댓글 작성자 장착 아이템 타입·희귀도 일괄 조회 (썸네일 등급 표식용)
         Map<String, List<EquippedItemRarityDto>> commentItemRarityMap =
@@ -896,7 +896,7 @@ public class FeedQueryService {
         List<FeedComment> allComments = new ArrayList<>(roots);
         allComments.addAll(replies);
         Map<Long, TranslationInfo> commentTranslationMap =
-                translateCommentsBatch(allComments, targetLocale);
+                translateCommentsBatch(allComments, uiLocale);
 
         // 3) 부모 댓글별 활성 대댓글 카운트 (수정 가능 여부 결정용)
         Map<Long, Long> activeReplyCountByParent =
@@ -1085,20 +1085,23 @@ public class FeedQueryService {
     /**
      * 피드 번역 (제목 + 설명). LUT-892: 읽는 사람 언어와 상관없이(영어 포함) 같은 규칙 — 원문 언어가 같으면 {@code TranslationService}
      * 가 Google 을 부르지 않는다.
+     *
+     * <p>LUT-895: 번역 대상 언어는 화면 언어({@code uiLocale})가 아니라 {@link
+     * ContentLocaleContextHolder#targetLocale} — 기기·브라우저 언어가 4개 밖이면 그 언어. 아래 두 일괄 번역도 같다.
      */
-    private TranslationInfo translateFeed(ActivityFeed feed, String targetLocale) {
+    private TranslationInfo translateFeed(ActivityFeed feed, String uiLocale) {
         return translationService.translateContent(
                 ContentType.FEED,
                 feed.getId(),
                 feed.getTitle(),
                 feed.getDescription(),
                 feed.getSourceLocale(),
-                targetLocale);
+                ContentLocaleContextHolder.targetLocale(uiLocale));
     }
 
     /** 피드 목록 일괄 번역 — 캐시 미스 항목만 모아 Google API 를 목록당 1~2회 호출 (피드별 순차 호출 방지) */
     private Map<Long, TranslationInfo> translateFeedsBatch(
-            List<ActivityFeed> feeds, String targetLocale) {
+            List<ActivityFeed> feeds, String uiLocale) {
         if (feeds.isEmpty()) {
             return Map.of();
         }
@@ -1112,12 +1115,13 @@ public class FeedQueryService {
                                                 f.getDescription(),
                                                 f.getSourceLocale()))
                         .toList();
-        return translationService.translateContents(ContentType.FEED, items, targetLocale);
+        return translationService.translateContents(
+                ContentType.FEED, items, ContentLocaleContextHolder.targetLocale(uiLocale));
     }
 
     /** 댓글 목록 일괄 번역 (삭제된 댓글 제외) */
     private Map<Long, TranslationInfo> translateCommentsBatch(
-            List<FeedComment> comments, String targetLocale) {
+            List<FeedComment> comments, String uiLocale) {
         if (comments.isEmpty()) {
             return Map.of();
         }
@@ -1132,7 +1136,8 @@ public class FeedQueryService {
                                                 c.getContent(),
                                                 c.getSourceLocale()))
                         .toList();
-        return translationService.translateContents(ContentType.FEED_COMMENT, items, targetLocale);
+        return translationService.translateContents(
+                ContentType.FEED_COMMENT, items, ContentLocaleContextHolder.targetLocale(uiLocale));
     }
 
     /** 배치 번역 결과에서 피드 번역 정보 조회 (없으면 원문 언어만 담은 notTranslated) */

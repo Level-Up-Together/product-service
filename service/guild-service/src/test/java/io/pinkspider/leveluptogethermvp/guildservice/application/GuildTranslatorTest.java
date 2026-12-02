@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.TranslationService.BatchItem;
 import io.pinkspider.global.translation.dto.TranslationInfo;
@@ -95,6 +96,23 @@ class GuildTranslatorTest {
         assertThat(othersResponse.getTranslation().getSourceLocale()).isNull();
         // Accept-Language 가 없으면 기본 언어(영어) — 피드와 같다
         verify(translationService).translateContents(eq(ContentType.GUILD), anyList(), eq("en"));
+    }
+
+    @Test
+    @DisplayName("LUT-895: 기기·브라우저 언어(zh-Hant)가 있으면 화면 언어(ko) 대신 zh-TW 로 번역한다")
+    void contentLanguageHeaderWins() {
+        Guild others = guild(1L, "master-a", "Morning Club", "Run together", null);
+        when(translationService.translateContents(eq(ContentType.GUILD), anyList(), eq("zh-TW")))
+                .thenReturn(Map.of());
+
+        ContentLocaleContextHolder.setFromHeader("zh-Hant");
+        try {
+            guildTranslator.apply(List.of(others), List.of(response(1L)), "me", "ko");
+        } finally {
+            ContentLocaleContextHolder.reset();
+        }
+
+        verify(translationService).translateContents(eq(ContentType.GUILD), anyList(), eq("zh-TW"));
     }
 
     @Test

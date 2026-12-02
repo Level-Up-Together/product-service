@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ReportTargetType;
 import io.pinkspider.global.event.GuildBulletinCreatedEvent;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentCreateRequest;
@@ -516,6 +517,27 @@ class GuildPostServiceTest {
 
             verify(translationService)
                     .translateContent(ContentType.GUILD_POST, 1L, "테스트 게시글", "테스트 내용", "ko", "en");
+        }
+
+        @Test
+        @DisplayName("LUT-895: 기기·브라우저 언어(pt-BR)가 있으면 게시글을 그 언어(pt)로 번역한다")
+        void getPost_contentLanguageHeader() {
+            testPost.setSourceLocale("ko");
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+
+            ContentLocaleContextHolder.setFromHeader("pt-BR");
+            try {
+                guildPostService.getPost(1L, 1L, memberId, "en");
+            } finally {
+                ContentLocaleContextHolder.reset();
+            }
+
+            verify(translationService)
+                    .translateContent(ContentType.GUILD_POST, 1L, "테스트 게시글", "테스트 내용", "ko", "pt");
         }
     }
 

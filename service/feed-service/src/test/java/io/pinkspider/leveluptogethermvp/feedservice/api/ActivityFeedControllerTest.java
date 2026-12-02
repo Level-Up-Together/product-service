@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.feedservice.api;
 
+import static com.epages.restdocs.apispec.ResourceDocumentation.headerWithName;
 import static com.epages.restdocs.apispec.ResourceDocumentation.parameterWithName;
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +48,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders;
 import org.springframework.restdocs.payload.JsonFieldType;
@@ -111,6 +113,38 @@ class ActivityFeedControllerTest {
                                                         .description(
                                                                 "전체 공개 피드 조회 (비로그인 허용). categoryIds"
                                                                     + " 로 복수 카테고리(OR) 필터 (LUT-548)")
+                                                        .requestHeaders(
+                                                                headerWithName(
+                                                                                HttpHeaders
+                                                                                        .ACCEPT_LANGUAGE)
+                                                                        .description(
+                                                                                "화면 언어"
+                                                                                    + " (ko·en·ja·ar,"
+                                                                                    + " 없거나 모르는 언어면"
+                                                                                    + " en) —"
+                                                                                    + " 칭호·카테고리명,"
+                                                                                    + " X-Content-Language"
+                                                                                    + " 가 없으면 피드 번역"
+                                                                                    + " 언어")
+                                                                        .optional(),
+                                                                headerWithName("X-Content-Language")
+                                                                        .description(
+                                                                                "LUT-895: 4개 밖"
+                                                                                    + " 기기·브라우저 언어"
+                                                                                    + " (BCP-47, 예"
+                                                                                    + " es·es-MX·zh-TW)"
+                                                                                    + " — 있으면 사용자"
+                                                                                    + " 글(피드)을 이"
+                                                                                    + " 언어로 번역한다"
+                                                                                    + " (es-MX →"
+                                                                                    + " es, zh-Hant"
+                                                                                    + " → zh-TW)."
+                                                                                    + " 형식이 틀렸거나"
+                                                                                    + " Google 이"
+                                                                                    + " 지원하지 않는 언어면"
+                                                                                    + " 무시. 화면 문구는"
+                                                                                    + " Accept-Language")
+                                                                        .optional())
                                                         .queryParameters(
                                                                 parameterWithName("categoryIds")
                                                                         .type(SimpleType.STRING)
