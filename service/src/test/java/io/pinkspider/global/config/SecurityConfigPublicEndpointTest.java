@@ -142,7 +142,9 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/mypage/profile",
                 "/api/v1/diamonds/balance",
                 "/api/v1/diamonds/me", // LUT-356: 잔액은 개인 데이터 — 묶음상품 permitAll 이 새지 않는지
-                "/api/v1/tower/me" // LUT-713: 내 자리는 로그인 유저만 — 탑 공개 GET 이 새지 않는지
+                "/api/v1/tower/me", // LUT-713: 내 자리는 로그인 유저만 — 탑 공개 GET 이 새지 않는지
+                // LUT-887: 받은 선물은 개인 데이터 — 상점 목록 공개 GET 이 새지 않는지
+                "/api/v1/shop/gifts/received/unopened"
             })
     void 익명_GET_은_401_이어야_한다(String path) throws Exception {
         int status = mockMvc.perform(get(path)).andReturn().getResponse().getStatus();
@@ -156,7 +158,9 @@ class SecurityConfigPublicEndpointTest {
             strings = {
                 "/api/v1/shop-items/1/purchase",
                 "/api/v1/guild-invite-links/ABC123/join", // LUT-519: 초대 링크 합류는 로그인 필수
-                "/api/v1/subscriptions/verify" // LUT-451: 영수증 검증은 로그인 필수 — 웹훅 permitAll 이 새지 않는지
+                "/api/v1/subscriptions/verify", // LUT-451: 영수증 검증은 로그인 필수 — 웹훅 permitAll 이 새지 않는지
+                "/api/v1/shop/gifts", // LUT-887: 선물 보내기는 로그인 필수
+                "/api/v1/shop/gifts/1/open" // LUT-887: 선물 열기는 받는 사람(로그인) 전용
             })
     void 익명_POST_는_401_이어야_한다(String path) throws Exception {
         int status = mockMvc.perform(post(path)).andReturn().getResponse().getStatus();

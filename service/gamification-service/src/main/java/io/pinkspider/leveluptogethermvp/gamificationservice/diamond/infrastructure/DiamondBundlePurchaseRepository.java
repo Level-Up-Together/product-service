@@ -3,12 +3,14 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.diamond.infrastruct
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.DiamondPaymentHistoryRow;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.entity.DiamondBundlePurchase;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.enums.DiamondPurchaseStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -21,6 +23,25 @@ public interface DiamondBundlePurchaseRepository
 
     /** LUT-404: 번들 삭제 가드 — 결제 기록(재무 증적)이 있는 번들은 하드 삭제를 거부한다. */
     boolean existsByBundleId(Long bundleId);
+
+    /** LUT-887: 환불 처리용 — 같은 결제 건의 동시 처리(스토어 알림 재전송·운영자 수동)를 행 잠금으로 줄 세운다 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.id = :id")
+    Optional<DiamondBundlePurchase> findByIdForUpdate(@Param("id") Long id);
+
+    /** LUT-887: 환불 처리용 — 스토어 거래 ID(iOS transactionId / Android purchaseToken)로 찾아 잠근다 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+            "SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.storeTransactionId ="
+                    + " :storeTransactionId")
+    Optional<DiamondBundlePurchase> findByStoreTransactionIdForUpdate(
+            @Param("storeTransactionId") String storeTransactionId);
+
+    /**
+     * LUT-887: 유저의 결제 건을 핑크 다이아가 들어온 순서(결제 시각, 같으면 ID)로. 환불된 건도 포함한다 — 환불돼도 지급한 핑크는 회수하지 않으므로 "들어온
+     * 순서" 에는 그대로 남는다.
+     */
+    List<DiamondBundlePurchase> findByUserIdOrderByCreatedAtAscIdAsc(String userId);
 
     /**
      * LUT-401: 어드민 결제이력 — 닉네임 필터 없음(기간/플랫폼/상품/상태만). keyword 미입력이거나 닉네임 매칭 결과가 없을 때 사용한다(닉네임 매칭 시엔

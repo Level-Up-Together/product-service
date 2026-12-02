@@ -189,6 +189,44 @@ public class DiamondService {
     }
 
     /**
+     * LUT-887: 선물에 쓸 핑크 다이아 차감 — 핑크만 뺀다(블루는 그대로). 원장에는 {@code GIFT} 로 남긴다({@code SHOP} 으로 남기면 어드민
+     * 구매 이력에 보낸 사람의 구매로 보인다). 가격 0 인 아이템도 이력은 남긴다.
+     *
+     * @return 차감 후 잔액 (블루·핑크·합계)
+     * @throws IllegalStateException 핑크 다이아가 모자람
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public UserDiamondBalanceResponse spendPinkForGift(
+            String userId, int amount, Long itemId, String itemName) {
+        UserDiamond diamond = getOrCreate(userId);
+        int balanceAfter = diamond.spendPink(amount);
+        diamondHistoryRepository.save(
+                DiamondHistory.builder()
+                        .userId(userId)
+                        .type(DiamondType.GIFT)
+                        .sourceId(itemId)
+                        .amount(-amount)
+                        .pinkAmount(-amount)
+                        .balanceAfter(balanceAfter)
+                        .description(itemName + " 선물")
+                        .build());
+
+        log.info(
+                "선물 핑크다이아 차감: userId={}, amount={}, itemId={}, balance={}",
+                userId,
+                amount,
+                itemId,
+                balanceAfter);
+        return UserDiamondBalanceResponse.of(diamond.getBalance(), diamond.getPinkBalance());
+    }
+
+    /** LUT-887: 이 유저가 지금까지 쓴 핑크 다이아 총합 — 선물에 쓰인 핑크의 결제 건을 계산할 때 쓴다 */
+    public long getSpentPinkTotal(String userId) {
+        Long spent = diamondHistoryRepository.sumSpentPink(userId);
+        return spent == null ? 0L : spent;
+    }
+
+    /**
      * LUT-354: 핑크다이아 지급 (IAP 묶음상품 구매 검증 완료 후 호출).
      *
      * @return 지급 후 총잔액 (블루+핑크)

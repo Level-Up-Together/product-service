@@ -1564,4 +1564,92 @@ class NotificationEventListenerTest {
                     new TowerFloorUnlockedEvent(TARGET_USER_ID, 2, "이름", null, null, null, 5));
         }
     }
+
+    // ==================== LUT-887: 선물하기 ====================
+
+    @Nested
+    @DisplayName("선물 도착·회수 알림 (LUT-887)")
+    class HandleShopGiftTest {
+
+        @SuppressWarnings("unchecked")
+        private Function<Locale, Object[]> captureArgs(NotificationType type, Long giftId) {
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
+            verify(notificationService)
+                    .sendLocalizedNotification(
+                            eq("recipient-1"), eq(type), eq(giftId), isNull(), captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName(
+                "선물 도착 → 받는 사람에게 GIFT_RECEIVED, referenceId=선물 ID, 인자는 보낸 사람·locale 아이템명·메시지 꼬리")
+        void giftReceived_withMessage() {
+            eventListener.handleShopGiftReceived(
+                    new io.pinkspider.global.event.ShopGiftReceivedEvent(
+                            "recipient-1",
+                            501L,
+                            "sender-1",
+                            "보낸이",
+                            7L,
+                            "별빛 날개",
+                            "Starlight Wings",
+                            "أجنحة",
+                            "星の翼",
+                            " 생일 축하해 "));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_RECEIVED, 501L);
+            assertThat(args.apply(Locale.KOREAN))
+                    .containsExactly("보낸이", "별빛 날개", " \u201C생일 축하해\u201D");
+            assertThat(args.apply(Locale.ENGLISH)[1]).isEqualTo("Starlight Wings");
+            assertThat(args.apply(Locale.JAPANESE)[1]).isEqualTo("星の翼");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))[1]).isEqualTo("أجنحة");
+        }
+
+        @Test
+        @DisplayName("메시지가 없으면 꼬리는 빈 문자열, 닉네임·아이템명이 없어도 \"null\" 이 찍히지 않는다")
+        void giftReceived_withoutMessage() {
+            eventListener.handleShopGiftReceived(
+                    new io.pinkspider.global.event.ShopGiftReceivedEvent(
+                            "recipient-1",
+                            502L,
+                            "sender-1",
+                            null,
+                            7L,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_RECEIVED, 502L);
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("", "", "");
+            assertThat(NotificationEventListener.giftMessageTail("   ")).isEmpty();
+        }
+
+        @Test
+        @DisplayName("선물 회수 → 받는 사람에게 GIFT_REVOKED, referenceId=선물 ID, 인자는 locale 아이템명")
+        void giftRevoked() {
+            eventListener.handleShopGiftRevoked(
+                    new io.pinkspider.global.event.ShopGiftRevokedEvent(
+                            "recipient-1", 501L, 7L, "별빛 날개", "Starlight Wings", null, null));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_REVOKED, 501L);
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("별빛 날개");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Starlight Wings");
+            // 등록되지 않은 언어는 기본 이름으로
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("별빛 날개");
+        }
+
+        @Test
+        @DisplayName("회수된 선물의 아이템이 지워졌으면 이름은 빈 문자열")
+        void giftRevoked_itemDeleted() {
+            eventListener.handleShopGiftRevoked(
+                    new io.pinkspider.global.event.ShopGiftRevokedEvent(
+                            "recipient-1", 503L, 7L, null, null, null, null));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_REVOKED, 503L);
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("");
+        }
+    }
 }

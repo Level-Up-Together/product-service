@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondBalanceResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondHistoryAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.DiamondHistory;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.UserDiamond;
@@ -465,6 +466,78 @@ class DiamondServiceTest {
             assertThat(captor.getValue().getAmount()).isEqualTo(100);
             assertThat(captor.getValue().getPinkAmount()).isEqualTo(100);
             assertThat(captor.getValue().getBalanceAfter()).isEqualTo(110);
+        }
+    }
+
+    @Nested
+    @DisplayName("spendPinkForGift 테스트 (LUT-887: 선물은 핑크만 차감)")
+    class SpendPinkForGiftTest {
+
+        @Test
+        @DisplayName("핑크만 차감하고 블루는 그대로 둔다 — 원장은 GIFT, amount = pink_amount = -가격")
+        void spendsPinkOnly() {
+            UserDiamond d = diamond(100, 5);
+            d.setPinkBalance(50);
+            when(userDiamondRepository.findByUserId(USER_ID)).thenReturn(Optional.of(d));
+
+            UserDiamondBalanceResponse balances =
+                    diamondService.spendPinkForGift(USER_ID, 30, 7L, "별빛 날개");
+
+            assertThat(balances.getBlueBalance()).isEqualTo(100);
+            assertThat(balances.getPinkBalance()).isEqualTo(20);
+            assertThat(balances.getBalance()).isEqualTo(120);
+            assertThat(d.getBalance()).isEqualTo(100);
+            assertThat(d.getPinkBalance()).isEqualTo(20);
+
+            ArgumentCaptor<DiamondHistory> captor = ArgumentCaptor.forClass(DiamondHistory.class);
+            verify(diamondHistoryRepository).save(captor.capture());
+            DiamondHistory history = captor.getValue();
+            // SHOP 이 아니다 — 어드민 구매 이력(SHOP 행)에 보낸 사람의 구매로 보이지 않게
+            assertThat(history.getType()).isEqualTo(DiamondType.GIFT);
+            assertThat(history.getSourceId()).isEqualTo(7L);
+            assertThat(history.getAmount()).isEqualTo(-30);
+            assertThat(history.getPinkAmount()).isEqualTo(-30);
+            assertThat(history.getBalanceAfter()).isEqualTo(120);
+            assertThat(history.getDescription()).isEqualTo("별빛 날개 선물");
+        }
+
+        @Test
+        @DisplayName("블루가 많아도 핑크가 모자라면 예외 — 아무것도 차감·기록하지 않는다")
+        void pinkInsufficient_throwsEvenWithBlue() {
+            UserDiamond d = diamond(9_999, 5);
+            d.setPinkBalance(29);
+            when(userDiamondRepository.findByUserId(USER_ID)).thenReturn(Optional.of(d));
+
+            assertThatThrownBy(() -> diamondService.spendPinkForGift(USER_ID, 30, 7L, "별빛 날개"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(d.getBalance()).isEqualTo(9_999);
+            assertThat(d.getPinkBalance()).isEqualTo(29);
+            verify(diamondHistoryRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("가격 0 도 원장은 남긴다, 음수는 예외")
+        void zeroAndNegative() {
+            UserDiamond d = diamond(0, 5);
+            when(userDiamondRepository.findByUserId(USER_ID)).thenReturn(Optional.of(d));
+
+            UserDiamondBalanceResponse balances =
+                    diamondService.spendPinkForGift(USER_ID, 0, 7L, "무료 아이템");
+            assertThat(balances.getBalance()).isZero();
+            verify(diamondHistoryRepository, times(1)).save(any());
+
+            assertThatThrownBy(() -> diamondService.spendPinkForGift(USER_ID, -1, 7L, "무료 아이템"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("getSpentPinkTotal — 원장의 음수 pink_amount 합(양수), 없으면 0")
+        void spentPinkTotal() {
+            when(diamondHistoryRepository.sumSpentPink(USER_ID)).thenReturn(45L);
+            when(diamondHistoryRepository.sumSpentPink("nobody")).thenReturn(null);
+
+            assertThat(diamondService.getSpentPinkTotal(USER_ID)).isEqualTo(45L);
+            assertThat(diamondService.getSpentPinkTotal("nobody")).isZero();
         }
     }
 

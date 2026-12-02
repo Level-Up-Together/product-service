@@ -118,6 +118,24 @@ public class UserDiamond extends LocalDateTimeBaseEntity {
         return fromPink;
     }
 
+    /**
+     * LUT-887: 핑크 다이아만 차감 — 선물은 결제 재화(핑크)로만 낸다. 블루는 건드리지 않는다({@link #spendCombined} 의 "블루 먼저" 와
+     * 다르다).
+     *
+     * @return 차감 후 총잔액 (블루+핑크)
+     */
+    public int spendPink(int amount) {
+        if (amount < 0) {
+            throw new IllegalArgumentException("차감량은 0 이상이어야 합니다. amount=" + amount);
+        }
+        if (this.pinkBalance < amount) {
+            throw new IllegalStateException(
+                    "핑크 다이아 잔액이 부족합니다. pinkBalance=" + this.pinkBalance + ", amount=" + amount);
+        }
+        this.pinkBalance -= amount;
+        return getTotalBalance();
+    }
+
     /** LUT-354: 핑크다이아 지급 (IAP 구매) 후 총잔액 반환 */
     public int addPink(int amount) {
         if (amount < 0) {
