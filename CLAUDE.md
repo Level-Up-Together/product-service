@@ -316,7 +316,7 @@ Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
-- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM만 — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 36종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED` 포함)
+- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM만 — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 38종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED` 포함)
 - GUILD_DM은 수신자가 DM방 열람 중이면 이벤트 자체 미발행 (`DmPresenceService`, Redis TTL 60초, LUT-263)
 - Consumer 재현지화는 외부 발행 타입(INQUIRY_REPLIED, admin-service 발행)만 — 내부 발행분을 재현지화하면 `{1}` 리터럴 노출 (LUT-262)
 - 뱃지 동기화 3경로: 푸시 발송 시 +1 / 읽음 처리 시 badge-only silent push(iOS, content-available 없음) / 웹→앱 `badgeSync` 브릿지(Android 유일 해제 경로) (LUT-291)
@@ -590,7 +590,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 
 ## 상점 · 다이아 경제 (gamificationservice/shop, LUT-327/348/349/350/354/356/401)
 
-다이아(`DiamondType`: `LEVEL_UP` / `MISSION_BOOK` / `SHOP` / `PINK_PURCHASE` / `SUBSCRIPTION`)로 프로필 꾸미기 아이템을 사고 장착하는 구조.
+다이아(`DiamondType`: `LEVEL_UP` / `MISSION_BOOK` / `SHOP` / `PINK_PURCHASE` / `SUBSCRIPTION` / `GIFT`(LUT-887 선물에 쓴 핑크 — `SHOP` 과 나눠 어드민 구매 이력에 섞이지 않는다))로 프로필 꾸미기 아이템을 사고 장착하는 구조.
 **핑크다이아** (LUT-356): 결제 구매 재화 — `user_diamond.pink_balance`로 블루(기존 `balance`)와 분리 관리.
 `/diamonds/me` 응답의 `balance`는 블루+핑크 합계(하위호환), `blue_balance`/`pink_balance`로 세부 제공.
 묶음상품(`diamond_bundle`)은 어드민이 등록(이름·설명 다국어/개수/이미지/스토어 상품ID).
@@ -613,7 +613,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   가격 캡처는 **best-effort**(모든 예외를 잡아 `IapVerificationResult.withoutPrice(...)`로 폴백) — 실패해도 결제/지급 자체는
   막지 않는다(가격 없이 저장). Prod 배포 전 App Store Connect에서 .p8 키 발급 + Key ID/Issuer ID/App Apple ID 확보 후
   `config-repository/product-service/product-service-prod.yml`의 `iap.apple.*`에 등록 필수(코드베이스 직접 커밋 금지).
-- 환불 자동 감지(Apple Server Notifications V2 / Google RTDN)는 미구현 — `status`/`refunded_at` 컬럼만 확보(후속 과제).
+- **환불 처리** (LUT-887, `diamond/application/DiamondRefundService`): 스토어 환불 알림(Apple 서버 알림의 소모성 거래 `REFUND`·`REVOKE` / Google RTDN `voidedPurchaseNotification` 의 일회성 상품)과 운영자 수동 처리(`POST /api/internal/diamond-payments/{purchaseId}/refund`)가 결제 건을 `REFUNDED` + `refunded_at` 로 표시하고 그 핑크가 쓰인 **선물을 회수**한다(아래 "선물하기" 절). 멱등(이미 `REFUNDED` 면 no-op, 행 잠금). **다이아 잔액은 건드리지 않는다** — 환불된 결제로 받은 핑크 중 남은 것을 회수하는 정책은 없다(미결).
 - **iOS 영수증 없는 요청** (LUT-498): react-native-iap v16(StoreKit 2)은 `getReceiptDataIOS()`가 빈 값을 줄 수 있어 RN이
   `transaction_id`만 보낸다. `receipt`가 없으면 `verifyReceipt` 대신 **App Store Server API**(`fetchAppleTransaction`,
   prod→sandbox 폴백)로 상품 일치·미환불(`revocationDate`)을 검증한다 — 구독 검증과 같은 경로. `receipt`가 있으면 기존
@@ -640,6 +640,10 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 | `GET /api/internal/subscription-payments`                         | Internal      | Admin 구독 결제 이력 — 유저 상세 탭(`user_id`, LUT-486)과 결제이력 통합 페이지(닉네임·기간·플랫폼·플랜·이벤트 필터, LUT-488) 공용. `subscription_payment_history` append-only 원장(만료 엄격 연장 시에만 기록, verify·웹훅 이중 도착 자연 멱등). 가격은 iOS JWS + Android Orders API(LUT-617) |
 | `POST /api/internal/subscription-payments/reconcile`              | Internal      | Android 구독 원장을 Play 주문 연번(1..latest)과 전수 대조 — 누락 갱신 백필·어긋난 행 정정, 구독 권한은 불변 (LUT-617). `user_id` 필수 |
 | `POST/GET /api/internal/item-grants`, `DELETE .../{id}`           | Internal      | Admin 아이템 수동 지급/이력/회수 — 멱등(보유 시 no-op), 회수=인벤토리 삭제+이력 revoked 마킹, `ITEM_GRANTED` 푸시 (LUT-472) |
+| `POST /api/v1/shop/gifts`                                         | 필요            | 친구에게 아이템 선물 — 핑크 다이아만 차감, `Idempotency-Key` (LUT-887) |
+| `GET /api/v1/shop/gifts/received/unopened`, `POST .../{giftId}/open` | 필요         | 받은 선물(안 연 것, 최대 20개) · 선물 상자 열기 (LUT-887) |
+| `GET /api/internal/shop-gifts`, `.../restrictions`(+`POST`·`/{userId}/lift`·`/{userId}/logs`) | Internal | Admin 선물 내역 · 선물 제한 목록/수동 제한/해제/이력 (LUT-887, 어드민 전달 LUT-889) |
+| `POST /api/internal/diamond-payments/{purchaseId}/refund`         | Internal      | 다이아 결제 건 환불 처리 + 선물 회수 — 운영자 수동·스토어 알림 누락 대비 (LUT-887) |
 
 **합산 차감** (LUT-354): 아이템 구매는 블루+핑크 합산 잔액에서 **블루(무상) 우선 소진**
 (`UserDiamond.spendCombined`) — 유상 재화 환불 정산 관행. 원장(`diamond_history`)에 `pink_amount`로
@@ -664,6 +668,23 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 `UserItemService.grantItem`(중복 insert 흡수)과 달리 **중복을 실패로 처리**해 이중 차감을 막는다.
 
 **비로그인 열람 (LUT-350)** — `userId == null`이면 보유 아이템 없음 + 레벨 1(COMMON)로 잠금을 판정한다. 가격은 레벨과 무관하다(LUT-758).
+
+### 선물하기 (LUT-887, `gamificationservice/gift`)
+
+핑크 다이아로 상점 아이템을 **친구에게** 선물한다. 다이아 잔액 이체는 없다(받는 사람은 아이템을 받는다). 어드민 전달·화면은 LUT-889, 웹은 별도 티켓.
+
+- **정책**: 결제 재화는 **핑크만**(블루가 있어도 안 쓴다 — 부계정으로 모은 블루를 몰아주는 길을 막는다. `UserDiamond.spendPink`, 일반 구매의 `spendCombined` "블루 먼저" 와 다르다) · 대상은 수락된 친구, 어느 쪽이든 차단이면 불가 · 받는 사람이 이미 가진 아이템 불가 · **보내는 사람·받는 사람 둘 다에게 열린 아이템만**(상점과 같은 `LevelRarityPolicy.isLocked` 를 각자의 레벨 + 같은 `ShopService.rankInSection` 으로) · 가격은 상점 표시가(`ShopItemResponse.fixedPrice`) · 메시지 한 줄 40자(선택).
+- **확인 순서 — 전부 차감 전**(`ShopGiftTxService.send`, 순서가 곧 화면에 먼저 보이는 사유): 키 형식 `121012` → (같은 키의 저장된 선물이 있으면 그대로 응답) → 자기 자신 `121010` → 받는 사람 없음·탈퇴·정지 `121011`(`getActiveUserIds`) → 보내는 사람 선물 제한 `121007` → 차단 `121002` → 친구 아님 `121001` → 판매 중 아님 `121015` → 메시지 길이 `121009`·금칙어 `121008` → 받는 사람 보유 `121003` → 보내는 사람 잠금 `121004` → 받는 사람 잠금 `121005` → 핑크 부족 `121006`. 그다음 핑크 차감(원장 `diamond_history.type = GIFT`) → 선물 행 → 핑크 출처 행 → 받는 사람 `user_item`(유니크 위반 = 그사이 보유 → `121003` 으로 전체 롤백) → 커밋 뒤 `GIFT_RECEIVED` 알림.
+- **오류는 4xx**: `ShopGiftException`(`ShopGiftError` — 코드·문구 키·상태) → 선물 패키지 한정 `ShopGiftExceptionHandler`(`HIGHEST_PRECEDENCE`, 탑 `TowerExceptionHandler` 와 같은 구조 — 플랫폼은 `CustomException` 을 500 으로 바꾼다). `121001` 친구 아님 403 · `121002` 차단 403(**문구는 121001 과 같다** — 차단 사실 비노출) · `121003` 이미 보유 409 · `121004`·`121005` 잠금 403 · `121006` 핑크 부족 400 · `121007` 제한 계정 403 · `121008`·`121009` 메시지 400 · `121010` 자기 자신 400 · `121011` 유저 없음 404 · `121012` 키 형식 400 · `121013` 같은 키 처리 중 409 · `121014` 선물 없음 404 · `121015` 판매 중 아님 404. 어드민 내부 전용: `121016` 결제 건 없음 404 · `121017` 제한 중 아님 404 · `121018` 이미 제한 중 409.
+- **멱등**: `Idempotency-Key`(선택, 영숫자·하이픈 8~64자) — `shop_gift` 유니크 `(sender_id, idempotency_key)`. 같은 키 재요청은 차감·지급 없이 저장된 선물로 응답(잔액은 지금 값), 동시에 오면 유니크에 진 쪽이 `121013`. 키가 없으면 매번 새 선물. 같은 유저의 다이아 지출이 겹쳐 `UserDiamond` 낙관적 락이 충돌하면 `ShopGiftService` 가 트랜잭션을 처음부터 3회까지 다시 돌린다(LUT-504 와 같은 방식 — 핑크 출처도 다시 계산된다).
+- **메시지 금칙어**는 탑 채팅과 같은 규칙 — 가리는 함수를 공용 `profanity/application/ProfanityMasker`(순수 함수)로 꺼냈고 `TowerChatModerationService` 도 그것을 부른다(탑 동작 그대로). LOW·MEDIUM 은 `**` 로 가려 저장, HIGH 는 거절. 원문은 저장하지 않는다.
+- **핑크 출처 추적 `shop_gift_funding`** (`PinkFundingAllocator`, 상태 없는 선입선출 계산): 유저의 `diamond_bundle_purchase` 를 결제 순(시각, ID)으로 늘어놓은 것이 "핑크가 들어온 순서"(환불된 건 포함), `spentBefore` = 원장의 음수 `pink_amount` 합. 이번 선물의 핑크는 `[spentBefore, spentBefore + 가격)` 구간 → 겹치는 결제 건마다 겹친 양이 한 행, 결제 건 총합을 넘는 몫은 `purchase_id = NULL`(운영 지급 등 추적 불가). 일반 구매 경로는 건드리지 않는다(원장에 쓴 양이 이미 있다). ⚠ **핑크를 차감하는 새 경로를 만들면 반드시 `diamond_history.pink_amount` 를 음수로 남길 것** — 안 남기면 이 계산이 어긋난다.
+- **환불 → 회수** (`DiamondRefundService` → `ShopGiftRevokeService`): 결제 건이 환불되면 그 결제 건이 funding 에 걸린 `DELIVERED` 선물을 전부 회수한다 — 받는 사람 `user_item` 삭제(장착 중이었으면 `ItemEquippedEvent(false)`, 관리자 회수와 같은 방식), 선물 `REVOKED`·`revoke_reason = REFUND`·`revoked_purchase_id`, 받는 사람에게 `GIFT_REVOKED` 알림. 보내는 사람 추가 차감 없음, 받는 사람은 회수 외 불이익 없음. 선물 하나가 결제 두 건에 걸쳤으면 먼저 환불된 건이 회수하고 나중 건은 건너뛴다(처음 기록 유지).
+- **선물 제한** (`ShopGiftRestrictionService` = 규칙, `ShopGiftRestrictionAdminService` = 어드민 조회·요청 — `shop_gift_restriction` 유저당 1행 + `shop_gift_restriction_log` 이력): 보낸 사람의 **선물 관련 환불 건수**(그 사람의 선물 funding 에 걸린 결제 건 중 `REFUNDED`, 중복 없이)가 **2 이상이면 자동 제한**(`AUTO_REFUND`, 이미 제한 중이면 그대로). 운영자 수동 제한·해제는 사유 필수(`ADMIN`). 제한은 **보내기만** 막는다. 운영자가 푼 뒤 환불이 또 생기면 다시 제한된다. 행 생성은 `ON CONFLICT DO NOTHING` 후 재조회(LUT-719 방식). ⚠ **`ShopGiftRestrictionService`·`ShopGiftRevokeService`·`DiamondRefundService` 에 `UserQueryFacade` 를 주입하지 말 것** — 환불 처리가 구독 웹훅·자가 치유를 거쳐 `GamificationQueryFacadeService` 에서 닿는 자리라 빈 순환(유저 파사드 → 프로필 캐시 → 게이미피케이션 파사드 → 구독 → 환불 → 선물 제한 → 유저 파사드)으로 서버가 뜨지 않는다(app 컨텍스트 테스트가 잡는다). 닉네임·유저 존재 확인은 어드민 쪽 빈에서만.
+- **알림**: `GIFT_RECEIVED`·`GIFT_REVOKED`(kernel `ShopGiftReceivedEvent`·`ShopGiftRevokedEvent`, ITEM 카테고리 = 항상 발송, 이동 `/mypage/inventory`). `referenceId` 는 아이템이 아니라 **선물 ID**(`reference_type = GIFT`) — 같은 아이템을 다시 선물받아도 알림이 간다. 선물 메시지는 문장 끝에 따옴표로 붙는다(`{2}`).
+- **받은 선물 표시**: `GET /shop/gifts/received/unopened`(`opened_at` 이 NULL 인 `DELIVERED`, 최신 20개 — 회수된 선물은 빠진다) → `POST /shop/gifts/{giftId}/open`(받는 사람만, 멱등).
+- **완전 삭제 스크립트**(`docs/scripts/delete_user`): `shop_gift`·`shop_gift_funding` 은 결제 기록처럼 **보존**(환불 회수의 근거 — 보낸 사람이 지워져도 환불 시 받는 사람 아이템을 회수해야 한다), `shop_gift_restriction`·`_log` 는 지운다.
+- 통합 테스트 app `ShopGiftFlowIntegrationTest`(H2) — 쓴 핑크 합계·출처·환불 건수·내역 검색·행 잠금은 쿼리 안에 있어 Mockito 로 검증되지 않는다.
 
 ### 가입 보상 아이템 — 성장의 새싹 (LUT-593 → LUT-607, `experience/application/LevelRewardItemService`)
 
@@ -972,5 +993,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 50개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계).
+베이스 경로는 코드 기준 53개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불).
 README "Internal API" 절도 같은 40개를 서비스별로 요약한다(2026-10-29).

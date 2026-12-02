@@ -234,6 +234,47 @@ class SubscriptionWebhookServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-887: 일회성 상품(productType 2) 환불은 다이아 환불로 넘긴다 — 구독 환불 경로를 타지 않는다")
+        void voidedOneTimeProductRefundsDiamondPurchase() {
+            when(webhookTxService.refundGoogleDiamondPurchase("token-diamond")).thenReturn(true);
+
+            webhookService.handleGoogleNotification(
+                    b64(
+                            "{\"voidedPurchaseNotification\":{\"purchaseToken\":\"token-diamond\","
+                                + "\"orderId\":\"GPA.5678\",\"productType\":2,\"refundType\":1}}"));
+
+            verify(webhookTxService).refundGoogleDiamondPurchase("token-diamond");
+            verify(webhookTxService, never()).revokeByPurchaseToken(any(), any());
+            verify(metrics).received("voided-product");
+            verify(metrics, never()).dropped(anyString());
+        }
+
+        @Test
+        @DisplayName("LUT-887: 일회성 상품 환불인데 맞는 결제 건이 없으면 폐기 카운터만 남긴다 (200 응답)")
+        void voidedOneTimeProductUnmatched() {
+            when(webhookTxService.refundGoogleDiamondPurchase("token-unknown")).thenReturn(false);
+
+            webhookService.handleGoogleNotification(
+                    b64(
+                            "{\"voidedPurchaseNotification\":{\"purchaseToken\":\"token-unknown\","
+                                    + "\"productType\":2}}"));
+
+            verify(metrics).received("voided-product");
+            verify(metrics).dropped("voided_product_unmatched");
+        }
+
+        @Test
+        @DisplayName("LUT-887: productType 이 없는 환불 알림은 예전처럼 구독 환불 경로로 간다")
+        void voidedWithoutProductTypeGoesToSubscriptionPath() {
+            webhookService.handleGoogleNotification(
+                    b64("{\"voidedPurchaseNotification\":{\"purchaseToken\":\"token-001\"}}"));
+
+            verify(webhookTxService).revokeByPurchaseToken("token-001", null);
+            verify(webhookTxService, never()).refundGoogleDiamondPurchase(anyString());
+            verify(metrics).received("voided");
+        }
+
+        @Test
         @DisplayName("가격 변경 동의(8)도 최신 상태로 동기화한다")
         void priceChangeConfirmedSyncs() {
             GoogleSubscriptionState state =

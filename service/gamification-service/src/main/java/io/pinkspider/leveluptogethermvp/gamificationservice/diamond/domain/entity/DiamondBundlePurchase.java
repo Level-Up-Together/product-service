@@ -97,7 +97,7 @@ public class DiamondBundlePurchase extends LocalDateTimeBaseEntity {
     private DiamondPurchaseStatus status = DiamondPurchaseStatus.PAID;
 
     @Column(name = "refunded_at")
-    @Comment("환불 처리 일시 (LUT-401, 자동 감지는 후속 범위)")
+    @Comment("환불 처리 일시 (LUT-401 컬럼, LUT-887 부터 스토어 환불 알림·운영자 수동 처리로 채운다)")
     private LocalDateTime refundedAt;
 
     /** LUT-666: 스토어 테스트 결제(iOS Sandbox·Google purchaseType=0) — KPI 매출·결제 유저에서 제외 */

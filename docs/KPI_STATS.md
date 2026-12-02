@@ -152,7 +152,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - **스토어 테스트 결제 제외** (LUT-666): 위 표의 구독 지표(`new_subscriptions`~`churned_subscriptions`)·`paying_users`·매출·코호트 매출은 `test_purchase = FALSE` 인 행만 센다(`subscription_payment_history`·`user_subscription`·`diamond_bundle_purchase`). iOS Sandbox(TestFlight·샌드박스 계정)·Google 라이선스 테스터 결제가 여기에 해당한다. 판정 규칙은 `SUBSCRIPTION_IAP.md` §9. 새 결제 쿼리를 추가하면 `GamificationSourceReaderTest.paymentQueriesExcludeTestPurchases` 목록에도 넣는다. 2026-10-29 이전 운영 스냅샷의 매출(58,800원)·결제 유저는 전부 테스트 결제였다 — 핫픽스 배포·백필 뒤 rebuild 로 다시 계산한다.
 - **매출 규칙**
   - 구독: `price_amount`·`price_currency`·`price_source` 가 모두 NOT NULL 인 행만 더한다. `STORE`/`LIST`/`TRIAL(0)` 이 모두 포함된다. `REFUND` 는 음수다(환불 행 금액은 보통 정가 `LIST`. `SUBSCRIPTION_IAP.md` §9 참고).
-  - 다이아: `status='PAID'` 이고 금액·통화가 있는 행만 더한다. 환불 차감은 없다(`REFUNDED` 전환 로직 자체가 없음).
+  - 다이아: `status='PAID'` 이고 금액·통화가 있는 행만 더한다. LUT-887(2026-12-02)부터 스토어 환불 알림·운영자 수동 처리가 결제 건을 `REFUNDED` 로 바꾼다 — 그 건은 **결제한 날의 매출에서 빠진다**(환불일에 음수로 더하는 구독과 다르다). 스냅샷은 매일 어제·그제만 다시 만들므로 그보다 오래된 결제의 환불은 `kpi/rebuild` 로 소급해야 반영된다.
   - 통화 환산: KRW 는 그대로 더한다. 다른 통화는 그 달의 `fx_rate` 가 있을 때만 환산해 더한다. 없으면 `환율 없음 — revenue_krw 에서 제외` warn 로그를 남기고, 원본은 JSON 에만 남긴다.
 
 ### 3.6 코호트 리텐션 (`CohortRetentionService`)

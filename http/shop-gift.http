@@ -1,0 +1,78 @@
+### ============================================================
+### 상점 아이템 선물하기 (Shop Gift) APIs — LUT-887
+### ============================================================
+
+### ----------------------------------------------------------
+### 친구에게 아이템 선물 — 핑크 다이아만 차감(블루는 쓰지 않는다)
+### Idempotency-Key(선택, 영숫자·하이픈 8~64자): 같은 키 재요청은 차감·지급 없이 같은 응답
+### 응답: gift_id, item_id, recipient_user_id, pink_spent, balance, blue_balance, pink_balance
+### 거절: 121001 친구 아님(403) · 121002 차단(403) · 121003 받는 사람 보유(409) · 121004 내 잠금(403)
+###       121005 받는 사람 잠금(403) · 121006 핑크 부족(400) · 121007 제한 계정(403) · 121008 금칙어(400)
+###       121009 40자 초과(400) · 121010 자기 자신(400) · 121011 받는 사람 없음(404) · 121012 키 형식(400)
+###       121013 같은 키 처리 중(409) · 121015 판매 중 아님(404)
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/v1/shop/gifts
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Idempotency-Key: 2f1c9a7e-0b5d-4c3a-9e1f-6a7b8c9d0e1f
+
+{
+  "item_id": 1,
+  "recipient_user_id": "<친구 유저 ID>",
+  "message": "생일 축하해"
+}
+
+### ----------------------------------------------------------
+### 받은 선물 중 아직 열지 않은 것 (최신 먼저 최대 20개)
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/v1/shop/gifts/received/unopened
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### ----------------------------------------------------------
+### 선물 상자 열기 — 받는 사람만(아니면 404 121014), 여러 번 불러도 같은 결과
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/v1/shop/gifts/1/open
+Authorization: Bearer {{accessToken}}
+
+### ============================================================
+### 어드민 내부 API (admin-service 전달 LUT-889)
+### 로컬은 internal api key 미설정(fail-open)이라 X-Internal-Api-Key 헤더 불필요
+### ============================================================
+
+### 선물 내역 — user_id = 보낸 사람이거나 받는 사람, from·to = KST 날짜
+GET {{baseUrl}}/api/internal/shop-gifts?user_id={{userId}}&status=DELIVERED&from=2026-12-01&to=2026-12-31&page=0&size=20
+
+### 선물 제한 목록 (active 없으면 제한된 적 있는 유저 전부)
+GET {{baseUrl}}/api/internal/shop-gifts/restrictions?active=true&page=0&size=20
+
+### 수동 제한 — 사유 필수. 이미 제한 중 409 121018
+POST {{baseUrl}}/api/internal/shop-gifts/restrictions
+Content-Type: application/json
+X-Admin-Id: 1
+
+{
+  "user_id": "{{userId}}",
+  "reason": "어뷰징 의심"
+}
+
+### 제한 해제 — 사유 필수. 제한 중 아님 404 121017
+POST {{baseUrl}}/api/internal/shop-gifts/restrictions/{{userId}}/lift
+Content-Type: application/json
+X-Admin-Id: 1
+
+{
+  "reason": "소명 확인"
+}
+
+### 제한·해제 이력
+GET {{baseUrl}}/api/internal/shop-gifts/restrictions/{{userId}}/logs
+
+### ----------------------------------------------------------
+### 다이아 결제 건 환불 처리 — 결제 건 REFUNDED + 그 핑크가 쓰인 선물 회수
+### (스토어 환불 알림과 같은 처리. 운영자 수동·알림 누락 대비·개발 서버 검증)
+### 응답: purchase_id, already_refunded, revoked_gift_ids[], restricted_user_ids[]
+### 없는 결제 건 404 121016
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/internal/diamond-payments/1/refund
+X-Admin-Id: 1

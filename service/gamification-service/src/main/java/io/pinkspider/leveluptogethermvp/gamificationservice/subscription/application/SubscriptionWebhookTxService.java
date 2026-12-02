@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.subscription.applic
 import com.apple.itunes.storekit.model.JWSRenewalInfoDecodedPayload;
 import com.apple.itunes.storekit.model.JWSTransactionDecodedPayload;
 import io.pinkspider.global.exception.CustomException;
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondRefundService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.application.SubscriptionRefundAmountResolver.RefundAmount;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.SubscriptionAccountToken;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.SubscriptionPlanMapping;
@@ -30,6 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>LUT-507: 결제 알림(구매·갱신)의 거래에 앱 계정 토큰이 있고 그 계정이 현재 주인이 아니면, 검증과 같은 소유권 규칙({@link
  * SubscriptionGrantTxService})으로 결제한 계정에게 이전을 시도한다 — 만료 후 다른 계정이 재구독한 경우. 옛 주인이 아직 권한이 있으면(120802)
  * 이전하지 않고 기존 행에 그대로 적용한다.
+ *
+ * <p>LUT-887: 환불 알림이 구독이 아니라 <b>다이아 묶음(소모성·일회성) 거래</b>의 것이면 다이아 환불({@link DiamondRefundService} —
+ * 결제 건 환불 표시 + 그 핑크가 쓰인 선물 회수)로 넘긴다. 구독 행이 매칭되는 알림의 처리는 그대로다.
  */
 @Service
 @RequiredArgsConstructor
@@ -41,6 +45,10 @@ public class SubscriptionWebhookTxService {
     private final SubscriptionGrantTxService grantTxService;
     private final GoogleOrderLedgerSync ledgerSync;
     private final SubscriptionRefundAmountResolver refundAmountResolver;
+    private final DiamondRefundService diamondRefundService;
+
+    /** LUT-887: 다이아 묶음 거래로 넘겨 볼 환불성 알림 */
+    private static final Set<String> APPLE_REFUND_TYPES = Set.of("REFUND", "REVOKE");
 
     /** 주인 교체를 검토하는 결제성 알림 — 새 거래(구매·갱신·오퍼)가 동반되는 타입만 */
     private static final Set<String> APPLE_PAYMENT_TYPES =
@@ -60,6 +68,11 @@ public class SubscriptionWebhookTxService {
                         .findByOriginalTransactionId(transaction.getOriginalTransactionId())
                         .orElse(null);
         if (subscription == null) {
+            // LUT-887: 구독이 아닌 다이아 묶음(소모성) 거래의 환불 알림이면 다이아 환불로 처리한다
+            if (APPLE_REFUND_TYPES.contains(notification.notificationType())
+                    && refundAppleDiamondPurchase(transaction)) {
+                return;
+            }
             // 유저가 아직 /verify 를 호출하지 않은 구매 — 이후 verify/Restore 가 등록한다
             log.warn(
                     "ASSN 매칭 구독 행 없음 — 스킵: type={}, originalTransactionId={}",
@@ -146,6 +159,31 @@ public class SubscriptionWebhookTxService {
             default ->
                     log.info("ASSN 미처리 타입 — 스킵: type={}, subtype={}", type, notification.subtype());
         }
+    }
+
+    /**
+     * LUT-887: 환불 알림의 거래가 다이아 묶음 결제({@code diamond_bundle_purchase.store_transaction_id} = iOS
+     * transactionId)면 환불 처리한다. 소모성 상품은 transactionId 와 originalTransactionId 가 같지만, 다를 때를 대비해 둘 다
+     * 찾아본다.
+     *
+     * @return 다이아 결제 건을 찾아 처리했으면 true
+     */
+    private boolean refundAppleDiamondPurchase(JWSTransactionDecodedPayload transaction) {
+        LocalDateTime refundedAt =
+                transaction.getRevocationDate() != null
+                        ? SubscriptionVerificationService.toLocalDateTime(
+                                transaction.getRevocationDate())
+                        : null;
+        if (diamondRefundService
+                .refundByStoreTransactionId(transaction.getTransactionId(), refundedAt, "apple")
+                .isPresent()) {
+            return true;
+        }
+        String originalTransactionId = transaction.getOriginalTransactionId();
+        return !originalTransactionId.equals(transaction.getTransactionId())
+                && diamondRefundService
+                        .refundByStoreTransactionId(originalTransactionId, refundedAt, "apple")
+                        .isPresent();
     }
 
     /**
@@ -450,6 +488,10 @@ public class SubscriptionWebhookTxService {
         UserSubscription subscription =
                 userSubscriptionRepository.findByPurchaseToken(purchaseToken).orElse(null);
         if (subscription == null) {
+            // LUT-887: 구독이 아닌 구매의 환불 — 다이아 묶음 결제(purchaseToken 이 거래 ID)면 다이아 환불로 처리한다
+            if (refundGoogleDiamondPurchase(purchaseToken)) {
+                return;
+            }
             log.warn("RTDN 환불 매칭 구독 행 없음 — 스킵");
             return;
         }
@@ -467,6 +509,20 @@ public class SubscriptionWebhookTxService {
                 revokedAt,
                 revokedAt);
         log.info("RTDN 환불/회수 — 권한 종료: userId={}", subscription.getUserId());
+    }
+
+    /**
+     * LUT-887: Google 일회성 상품(다이아 묶음) 환불 — {@code voidedPurchaseNotification} 의 purchaseToken 이
+     * {@code diamond_bundle_purchase.store_transaction_id} 다(Android 구매는 purchaseToken 을 거래 ID 로
+     * 저장한다).
+     *
+     * @return 다이아 결제 건을 찾아 처리했으면 true
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public boolean refundGoogleDiamondPurchase(String purchaseToken) {
+        return diamondRefundService
+                .refundByStoreTransactionId(purchaseToken, null, "google")
+                .isPresent();
     }
 
     /** 권한 즉시 종료 — 만료를 회수 시각으로 당기고 유예·자동갱신 해제 */

@@ -4,6 +4,8 @@
 --   (users 행이 사라져도 이 표들은 FK 가 없어 남는다. 스토어 키 유니크 제약은 유지되어 같은 스토어 구독을 다른 계정이
 --    이어받는 규칙(LUT-507)도 그대로 동작한다.)
 --   user_diamond(잔액)·diamond_history(재화 원장)는 지운다 — 구매 사실은 diamond_bundle_purchase 에 남는다.
+--   선물 원장(LUT-887) shop_gift · shop_gift_funding 도 지우지 않는다 — 보낸 사람의 결제가 환불되면 이 표로 받는 사람의
+--   아이템을 회수한다(보낸 사람·받는 사람 어느 쪽이 지워져도 상대방 쪽 기록이다). 선물 제한(shop_gift_restriction·_log)은 지운다.
 -- 사용법: psql -v ON_ERROR_STOP=1 -v uid="'<USER-UUID>'" -f gamification_db.sql
 
 \echo === gamification_db: deleting data for :'uid' ===
@@ -27,7 +29,10 @@ DELETE FROM user_item                 WHERE user_id = :'uid';
 DELETE FROM diamond_history           WHERE user_id = :'uid';
 DELETE FROM user_diamond              WHERE user_id = :'uid';
 DELETE FROM subscription_stipend      WHERE user_id = :'uid';
--- 보존: user_subscription / subscription_payment_history / diamond_bundle_purchase (위 주석 참고)
+-- LUT-887 추가 (선물 제한 — 선물 원장 shop_gift·shop_gift_funding 은 보존)
+DELETE FROM shop_gift_restriction_log WHERE user_id = :'uid';
+DELETE FROM shop_gift_restriction     WHERE user_id = :'uid';
+-- 보존: user_subscription / subscription_payment_history / diamond_bundle_purchase / shop_gift / shop_gift_funding (위 주석 참고)
 
 COMMIT;
 

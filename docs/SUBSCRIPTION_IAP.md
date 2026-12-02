@@ -15,7 +15,7 @@
 | 멱등 키 | `diamond_bundle_purchase.store_transaction_id` 유니크 (iOS transactionId / Android purchaseToken) | `user_subscription` 1행 upsert + 원장 uk `(user_id, event_type, expires_at)` |
 | 원장 | `diamond_bundle_purchase` (`PAID`/`REFUNDED`) | `subscription_payment_history` (append-only, `PURCHASE`/`RENEWAL`/`REFUND`) |
 | 금액 출처 | 스토어 값만, 없으면 null | `price_source` = `STORE`/`TRIAL`/`LIST`/null (LUT-600) |
-| 스토어 알림 | 처리 안 함 (환불 자동 감지 미구현) | ASSN V2 + Google RTDN (LUT-452/617) |
+| 스토어 알림 | 환불만 처리 (LUT-887 — 구독 웹훅이 다이아 거래의 환불 알림을 `DiamondRefundService` 로 넘긴다) | ASSN V2 + Google RTDN (LUT-452/617) |
 
 ## 1. 공통 설정 · 자격증명
 
@@ -61,7 +61,11 @@
 
 응답은 `bundle_id`, `diamond_count`, `balance`(블루+핑크), `blue_balance`, `pink_balance`, `already_processed` 다.
 
-- `status` 는 항상 `PAID` 로 저장한다. `REFUNDED` 전환 로직은 없다. RTDN `voidedPurchaseNotification` 은 구독 행만 찾으므로, 다이아 토큰이면 "RTDN 환불 매칭 구독 행 없음" 로그만 남는다.
+- `status` 는 구매 때 `PAID` 로 저장한다. **환불 처리** (LUT-887, `DiamondRefundService`): 결제 건을 `REFUNDED` + `refunded_at` 로 바꾸고 그 결제의 핑크가 쓰인 선물을 회수한다(`CLAUDE.md` "선물하기" 절). 다이아 잔액은 건드리지 않는다. 멱등(이미 `REFUNDED` 면 no-op), 같은 건의 동시 처리는 행 잠금으로 줄 세운다. 부르는 곳은 셋이다.
+  - **Apple 서버 알림**: `REFUND`·`REVOKE` 의 거래가 구독 행에 없고(`original_transaction_id` 불일치) `diamond_bundle_purchase.store_transaction_id`(= iOS `transactionId`, 없으면 `originalTransactionId`)에 있으면 다이아 환불. 환불 시각은 거래의 `revocationDate`.
+  - **Google RTDN**: `voidedPurchaseNotification.productType = 2`(일회성 상품)면 `purchaseToken`(Android 구매의 `store_transaction_id`)으로 다이아 환불. `productType` 이 1 이거나 없으면 예전처럼 구독 행을 찾고, 없을 때만 다이아 결제 건을 본다. 카운터 `lut_rtdn_received_total{kind="voided-product"}`, 맞는 결제 건이 없으면 `lut_rtdn_dropped_total{reason="voided_product_unmatched"}`.
+  - **내부 API** `POST /api/internal/diamond-payments/{purchaseId}/refund` — 운영자 수동·알림 누락 대비.
+  - ⚠ 실제 스토어 환불 알림으로는 아직 확인하지 못했다(샌드박스 환불 테스트 필요). Apple `REFUND_REVERSED`(환불 취소)는 처리하지 않는다 — 회수한 선물을 되돌리지 않는다.
 - ⚠ 이미 처리된 트랜잭션이면, 원래 지급받은 유저와 요청 유저를 대조하지 않고 요청 유저의 잔액으로 `already_processed=true` 를 응답한다. 이때 지급은 없다(LUT-662, 2026-10-30 미수정).
 - RN(`iapService.ts`): 서버 지급이 성공한 뒤에만 `finishTransaction` 을 부른다. 스토어 결제 대기 상한 `STORE_PURCHASE_TIMEOUT_MS` 는 **60초**다(LUT-502, 이전 4분). 늦게 끝난 트랜잭션은 전역 리스너나 앱 재시작 때 `restorePendingPurchases` 가 멱등하게 다시 처리한다.
 - 어드민 결제이력은 `GET /api/internal/diamond-payments` 다. 필터는 `start_at`, `end_at`, `nickname`, `user_id`, `platform`, `bundle_id`, `status`, `page`, `size` 다.
@@ -207,7 +211,7 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
 
 | 메트릭 | 라벨 |
 |---|---|
-| `lut_rtdn_received_total` | `kind` = `test` / `voided` / `subscription-{type}` / `other` |
+| `lut_rtdn_received_total` | `kind` = `test` / `voided` / `voided-product`(LUT-887 일회성 상품 환불) / `subscription-{type}` / `other` |
 | `lut_rtdn_dropped_total` | `reason` = `empty` / `unparseable` / `not_subscription` / `refetch_rejected` |
 | `lut_google_order_lookup_failed_total` | `reason` = `transient` / `rejected` / `not_found` |
 | `lut_subscription_ledger_rows_written_total` | `source` = `rtdn` / `reconcile` / `daily`(LUT-677 일일 정합 — **0 이 정상**, 양수면 RTDN 경로 이상) |

@@ -38,6 +38,8 @@
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |
 | SeasonRewardProcessorService | `SeasonRewardItemGrantedEvent`     | `NotificationEventListener`          | 시즌 보상 아이템 알림 `SEASON_REWARD_ITEM` — 신규 지급 시에만 (LUT-410) |
 | ItemGrantAdminService        | `ItemGrantedByAdminEvent`          | `NotificationEventListener`          | 관리자 수동 지급 알림 `ITEM_GRANTED` (LUT-472)        |
+| ShopGiftTxService            | `ShopGiftReceivedEvent`            | `NotificationEventListener`          | 선물 도착 알림 `GIFT_RECEIVED` — 받는 사람에게, referenceId = 선물 ID, 보낸 사람 닉네임·수신자 locale 아이템명·메시지 (LUT-887) |
+| ShopGiftRevokeService        | `ShopGiftRevokedEvent`             | `NotificationEventListener`          | 선물 회수 알림 `GIFT_REVOKED` — 선물에 쓴 핑크의 원 결제 환불로 받는 사람 인벤토리에서 회수 (LUT-887). 장착 중이었으면 `ItemEquippedEvent(false)` 도 낸다 |
 | LevelRewardItemService       | `LevelRewardItemGrantedEvent`      | `NotificationEventListener`          | 레벨 5 도달 성장의 새싹 지급 알림 `ITEM_GRANTED` — 이미 보유면 미발행 (LUT-593) |
 | ItemPushDispatchService      | `EquippedItemPushDueEvent`         | `NotificationEventListener`          | 장착 아이템 푸시 `EQUIPPED_ITEM_PUSH` — 유저별 트랜잭션 커밋 후 발송, 제목=아이템명·본문=대사(`{nickname}` 치환) (LUT-516/573) |
 | UserExperienceService        | `UserLevelUpEvent`                 | `FeedProjectionEventListener`        | 레벨업 피드 생성 — 10단위 마일스톤만                    |

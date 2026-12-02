@@ -20,6 +20,15 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
 
     boolean existsByUserIdAndTypeAndSourceId(String userId, DiamondType type, Long sourceId);
 
+    /**
+     * LUT-887: 이 유저가 지금까지 쓴 핑크 다이아 총합(양수) — 원장의 음수 {@code pink_amount} 합의 절댓값. 선물에 쓰인 핑크가 어느 결제 건에서
+     * 왔는지(먼저 들어온 것부터 쓴다) 계산할 때 "이 선물 전에 쓴 양" 으로 쓴다.
+     */
+    @Query(
+            "SELECT COALESCE(SUM(-dh.pinkAmount), 0) FROM DiamondHistory dh "
+                    + "WHERE dh.userId = :userId AND dh.pinkAmount < 0")
+    Long sumSpentPink(@Param("userId") String userId);
+
     /** QA-220 마이그레이션: 이미 지급된 미션북 템플릿 ID 목록 */
     @Query(
             "SELECT dh.sourceId FROM DiamondHistory dh "

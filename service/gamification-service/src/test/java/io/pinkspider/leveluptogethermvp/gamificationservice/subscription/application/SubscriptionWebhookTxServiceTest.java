@@ -15,6 +15,8 @@ import com.apple.itunes.storekit.model.AutoRenewStatus;
 import com.apple.itunes.storekit.model.Environment;
 import com.apple.itunes.storekit.model.JWSRenewalInfoDecodedPayload;
 import com.apple.itunes.storekit.model.JWSTransactionDecodedPayload;
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondRefundService;
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.DiamondRefundResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.application.SubscriptionRefundAmountResolver.RefundAmount;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.AppleSubscriptionNotification;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.GoogleSubscriptionState;
@@ -50,6 +52,8 @@ class SubscriptionWebhookTxServiceTest {
     @Mock private GoogleOrderLedgerSync ledgerSync;
 
     @Mock private SubscriptionRefundAmountResolver refundAmountResolver;
+
+    @Mock private DiamondRefundService diamondRefundService;
 
     @InjectMocks private SubscriptionWebhookTxService webhookTxService;
 
@@ -1638,6 +1642,176 @@ class SubscriptionWebhookTxServiceTest {
                             eq(NOW.plusMinutes(5)),
                             any());
             assertThat(captor.getValue().testPurchase()).isTrue();
+        }
+    }
+
+    // LUT-887: 환불 알림이 구독이 아니라 다이아 묶음(소모성·일회성) 거래의 것이면 다이아 환불로 넘긴다
+    @Nested
+    @DisplayName("다이아 묶음 거래 환불 (LUT-887)")
+    class DiamondRefundRoutingTest {
+
+        private static final DiamondRefundResponse REFUNDED =
+                new DiamondRefundResponse(11L, false, java.util.List.of(501L), java.util.List.of());
+
+        private JWSTransactionDecodedPayload consumable(String transactionId) {
+            // 소모성 상품은 transactionId 와 originalTransactionId 가 같다
+            return new JWSTransactionDecodedPayload()
+                    .transactionId(transactionId)
+                    .originalTransactionId(transactionId)
+                    .productId("diamond_box_1");
+        }
+
+        @Test
+        @DisplayName("Apple REFUND — 구독 행이 없고 다이아 결제 건이 있으면 다이아 환불로 처리한다 (환불 시각 전달)")
+        void appleRefundOfDiamondPurchase() {
+            LocalDateTime revokedAt =
+                    NOW.minusMinutes(3).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            when(userSubscriptionRepository.findByOriginalTransactionId("2000001"))
+                    .thenReturn(Optional.empty());
+            when(diamondRefundService.refundByStoreTransactionId("2000001", revokedAt, "apple"))
+                    .thenReturn(Optional.of(REFUNDED));
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "REFUND",
+                            null,
+                            consumable("2000001").revocationDate(millis(revokedAt)),
+                            null));
+
+            verify(diamondRefundService).refundByStoreTransactionId("2000001", revokedAt, "apple");
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Apple REVOKE — 환불 시각이 없으면 null 로 넘긴다(서비스가 지금 시각으로 채움)")
+        void appleRevokeWithoutRevocationDate() {
+            when(userSubscriptionRepository.findByOriginalTransactionId("2000001"))
+                    .thenReturn(Optional.empty());
+            when(diamondRefundService.refundByStoreTransactionId("2000001", null, "apple"))
+                    .thenReturn(Optional.of(REFUNDED));
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification("REVOKE", null, consumable("2000001"), null));
+
+            verify(diamondRefundService).refundByStoreTransactionId("2000001", null, "apple");
+        }
+
+        @Test
+        @DisplayName("Apple REFUND — transactionId 로 못 찾으면 originalTransactionId 로 한 번 더 찾는다")
+        void appleRefundFallsBackToOriginalTransactionId() {
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-9"))
+                    .thenReturn(Optional.empty());
+            when(diamondRefundService.refundByStoreTransactionId("tx-9", null, "apple"))
+                    .thenReturn(Optional.empty());
+            when(diamondRefundService.refundByStoreTransactionId("orig-9", null, "apple"))
+                    .thenReturn(Optional.of(REFUNDED));
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "REFUND",
+                            null,
+                            new JWSTransactionDecodedPayload()
+                                    .transactionId("tx-9")
+                                    .originalTransactionId("orig-9"),
+                            null));
+
+            verify(diamondRefundService).refundByStoreTransactionId("orig-9", null, "apple");
+        }
+
+        @Test
+        @DisplayName("Apple REFUND — 구독 행도 다이아 결제 건도 없으면 예외 없이 스킵한다")
+        void appleRefundUnmatched() {
+            when(userSubscriptionRepository.findByOriginalTransactionId("2000001"))
+                    .thenReturn(Optional.empty());
+
+            assertThatCode(
+                            () ->
+                                    webhookTxService.applyAppleNotification(
+                                            new AppleSubscriptionNotification(
+                                                    "REFUND", null, consumable("2000001"), null)))
+                    .doesNotThrowAnyException();
+            // 같은 ID 라 두 번 찾지 않는다
+            verify(diamondRefundService, org.mockito.Mockito.times(1))
+                    .refundByStoreTransactionId(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Apple 환불이 아닌 알림(DID_RENEW 등)은 구독 행이 없어도 다이아 환불을 찾지 않는다")
+        void appleNonRefundTypeNotRouted() {
+            when(userSubscriptionRepository.findByOriginalTransactionId("2000001"))
+                    .thenReturn(Optional.empty());
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_RENEW", null, consumable("2000001"), null));
+
+            verify(diamondRefundService, never()).refundByStoreTransactionId(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Apple REFUND — 구독 행이 매칭되면 예전처럼 구독 환불로만 처리한다")
+        void appleSubscriptionRefundUnchanged() {
+            UserSubscription sub = row(NOW.plusDays(20));
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "REFUND", null, transaction("membership_1m", NOW.plusDays(20)), null));
+
+            assertThat(sub.getAutoRenew()).isFalse();
+            verify(diamondRefundService, never()).refundByStoreTransactionId(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Google 일회성 상품 환불 — purchaseToken 으로 다이아 환불, 결과(찾음/없음)를 돌려준다")
+        void googleOneTimeRefund() {
+            when(diamondRefundService.refundByStoreTransactionId("token-diamond", null, "google"))
+                    .thenReturn(Optional.of(REFUNDED));
+
+            assertThat(webhookTxService.refundGoogleDiamondPurchase("token-diamond")).isTrue();
+            assertThat(webhookTxService.refundGoogleDiamondPurchase("token-unknown")).isFalse();
+        }
+
+        @Test
+        @DisplayName("Google 환불 — 구독 행이 없으면 다이아 결제 건인지 본다(productType 없는 알림 대비)")
+        void googleVoidedWithoutSubscriptionRow() {
+            when(userSubscriptionRepository.findByPurchaseToken("token-diamond"))
+                    .thenReturn(Optional.empty());
+            when(diamondRefundService.refundByStoreTransactionId("token-diamond", null, "google"))
+                    .thenReturn(Optional.of(REFUNDED));
+
+            webhookTxService.revokeByPurchaseToken("token-diamond", "GPA.1111");
+
+            verify(diamondRefundService)
+                    .refundByStoreTransactionId("token-diamond", null, "google");
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("Google 환불 — 구독 행이 매칭되면 예전처럼 구독 환불로만 처리한다")
+        void googleSubscriptionRefundUnchanged() {
+            UserSubscription sub =
+                    UserSubscription.builder()
+                            .userId("user-1")
+                            .platform("android")
+                            .productId("membership")
+                            .plan(SubscriptionPlan.MONTHLY)
+                            .startedAt(NOW.minusMonths(1))
+                            .expiresAt(NOW.plusDays(20))
+                            .autoRenew(true)
+                            .trialUsed(false)
+                            .purchaseToken("token-001")
+                            .build();
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.revokeByPurchaseToken("token-001", "GPA.1111");
+
+            assertThat(sub.getAutoRenew()).isFalse();
+            verify(diamondRefundService, never()).refundByStoreTransactionId(any(), any(), any());
         }
     }
 }
