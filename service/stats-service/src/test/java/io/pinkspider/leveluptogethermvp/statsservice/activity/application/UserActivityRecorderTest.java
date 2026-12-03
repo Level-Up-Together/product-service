@@ -42,7 +42,7 @@ class UserActivityRecorderTest {
     void recordsNewMemberWithTtl() {
         when(setOperations.add(anyString(), eq("u1"))).thenReturn(1L);
 
-        recorder.record("u1", "ios", DATE);
+        recorder.record("u1", "ios", null, DATE);
 
         verify(setOperations).add("active:2026-10-23", "u1");
         verify(setOperations).add("active:2026-10-23:ios", "u1");
@@ -56,7 +56,7 @@ class UserActivityRecorderTest {
         when(setOperations.add("active:2026-10-23", "u1")).thenReturn(0L);
         when(setOperations.add("active:2026-10-23:web", "u1")).thenReturn(null);
 
-        recorder.record("u1", "web", DATE);
+        recorder.record("u1", "web", null, DATE);
 
         verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
     }
@@ -66,8 +66,8 @@ class UserActivityRecorderTest {
     void dailyKeyOnlyWithoutDeviceType() {
         when(setOperations.add(anyString(), eq("u1"))).thenReturn(1L);
 
-        recorder.record("u1", null, DATE);
-        recorder.record("u1", " ", DATE);
+        recorder.record("u1", null, null, DATE);
+        recorder.record("u1", " ", " ", DATE);
 
         verify(setOperations, never()).add(startsWith("active:2026-10-23:"), anyString());
     }
@@ -78,7 +78,7 @@ class UserActivityRecorderTest {
         when(setOperations.add(anyString(), anyString()))
                 .thenThrow(new IllegalStateException("connection refused"));
 
-        recorder.record("u1", "web", DATE);
+        recorder.record("u1", "web", "es", DATE);
     }
 
     @Test
@@ -87,9 +87,35 @@ class UserActivityRecorderTest {
         when(setOperations.add(anyString(), eq("u1"))).thenReturn(0L);
         String today = LocalDate.now(UserActivityKeys.KST).toString();
 
-        recorder.recordAsync("u1", "android");
+        recorder.recordAsync("u1", "android", "ko");
 
         verify(setOperations).add("active:" + today, "u1");
         verify(setOperations).add("active:" + today + ":android", "u1");
+        verify(setOperations).add("active:lang:" + today + ":ko", "u1");
+        verify(setOperations).add("active:lang:" + today, "ko");
+    }
+
+    @Test
+    @DisplayName("LUT-900: 언어가 있으면 언어 집합에 userId, 색인에 언어 코드를 넣고 새로 들어간 키마다 TTL 40일")
+    void recordsLanguage() {
+        when(setOperations.add(anyString(), anyString())).thenReturn(1L);
+
+        recorder.record("u1", "web", "zh-TW", DATE);
+
+        verify(setOperations).add("active:lang:2026-10-23:zh-TW", "u1");
+        verify(setOperations).add("active:lang:2026-10-23", "zh-TW");
+        verify(redisTemplate).expire("active:lang:2026-10-23:zh-TW", Duration.ofDays(40));
+        verify(redisTemplate).expire("active:lang:2026-10-23", Duration.ofDays(40));
+    }
+
+    @Test
+    @DisplayName("LUT-900: 언어가 없거나 비어 있으면 언어 키를 건드리지 않는다")
+    void noLanguageKeysWithoutLanguage() {
+        when(setOperations.add(anyString(), eq("u1"))).thenReturn(0L);
+
+        recorder.record("u1", "web", null, DATE);
+        recorder.record("u1", "web", "", DATE);
+
+        verify(setOperations, never()).add(startsWith("active:lang:"), anyString());
     }
 }

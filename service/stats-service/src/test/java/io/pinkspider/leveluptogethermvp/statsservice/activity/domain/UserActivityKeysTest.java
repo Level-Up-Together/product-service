@@ -16,6 +16,10 @@ class UserActivityKeysTest {
         LocalDate date = LocalDate.of(2026, 10, 23);
         assertThat(UserActivityKeys.dailyKey(date)).isEqualTo("active:2026-10-23");
         assertThat(UserActivityKeys.deviceKey(date, "ios")).isEqualTo("active:2026-10-23:ios");
+        // LUT-900
+        assertThat(UserActivityKeys.languageIndexKey(date)).isEqualTo("active:lang:2026-10-23");
+        assertThat(UserActivityKeys.languageKey(date, "zh-TW"))
+                .isEqualTo("active:lang:2026-10-23:zh-TW");
     }
 
     @Test
