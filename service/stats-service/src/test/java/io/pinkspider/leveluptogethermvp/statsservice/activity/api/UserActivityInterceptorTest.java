@@ -71,7 +71,7 @@ class UserActivityInterceptorTest {
         boolean proceed = interceptor.preHandle(request, response, new Object());
 
         assertThat(proceed).isTrue();
-        verify(recorder).recordAsync("user-1", "ios");
+        verify(recorder).recordAsync("user-1", "ios", "en");
     }
 
     @Test
@@ -82,7 +82,7 @@ class UserActivityInterceptorTest {
 
         interceptor.preHandle(request, response, new Object());
 
-        verify(recorder).recordAsync("user-1", "web");
+        verify(recorder).recordAsync("user-1", "web", "en");
     }
 
     @Test
@@ -93,7 +93,7 @@ class UserActivityInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
 
-        verify(recorder, never()).recordAsync(anyString(), any());
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test
@@ -101,7 +101,7 @@ class UserActivityInterceptorTest {
     void noAuthentication() {
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
 
-        verify(recorder, never()).recordAsync(anyString(), any());
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test
@@ -116,7 +116,7 @@ class UserActivityInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
 
-        verify(recorder, never()).recordAsync(anyString(), any());
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test
@@ -128,7 +128,7 @@ class UserActivityInterceptorTest {
         authenticateAs("  ");
         interceptor.preHandle(request, response, new Object());
 
-        verify(recorder, never()).recordAsync(anyString(), any());
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test
@@ -140,7 +140,7 @@ class UserActivityInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
 
-        verify(recorder, never()).recordAsync(anyString(), any());
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test
@@ -151,7 +151,7 @@ class UserActivityInterceptorTest {
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
 
-        verify(recorder, never()).recordAsync(anyString(), any());
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test
@@ -161,9 +161,87 @@ class UserActivityInterceptorTest {
         when(deviceTypeResolver.resolve(eq(request), any())).thenReturn("web");
         doThrow(new IllegalStateException("executor saturated"))
                 .when(recorder)
-                .recordAsync("user-1", "web");
+                .recordAsync("user-1", "web", "en");
 
         assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
+    }
+
+    @Test
+    @DisplayName("LUT-900: 유효한 X-Content-Language 가 있으면 정규화한 언어로 기록한다 (화면 언어보다 우선)")
+    void recordsContentLanguage() {
+        authenticateAs("user-1");
+        when(deviceTypeResolver.resolve(eq(request), any())).thenReturn("web");
+        request.addHeader("X-Content-Language", "es-MX");
+        request.addHeader("Accept-Language", "ko-KR,ko;q=0.9");
+
+        interceptor.preHandle(request, response, new Object());
+
+        verify(recorder).recordAsync("user-1", "web", "es");
+    }
+
+    @Test
+    @DisplayName("LUT-900: 중국어 번체는 지역·문자를 지켜 zh-TW 로 기록한다")
+    void recordsTraditionalChinese() {
+        authenticateAs("user-1");
+        when(deviceTypeResolver.resolve(eq(request), any())).thenReturn("ios");
+        request.addHeader("X-Content-Language", "zh-Hant-HK");
+
+        interceptor.preHandle(request, response, new Object());
+
+        verify(recorder).recordAsync("user-1", "ios", "zh-TW");
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-900: X-Content-Language 가 무효(형식·지원 목록 밖)면 화면 언어(Accept-Language 4개 중 하나)로 기록한다")
+    void invalidContentLanguageFallsBackToUiLanguage() {
+        authenticateAs("user-1");
+        when(deviceTypeResolver.resolve(eq(request), any())).thenReturn("web");
+        request.addHeader("X-Content-Language", "tlh");
+        request.addHeader("Accept-Language", "ja-JP,ja;q=0.9");
+
+        interceptor.preHandle(request, response, new Object());
+
+        verify(recorder).recordAsync("user-1", "web", "ja");
+    }
+
+    @Test
+    @DisplayName("LUT-900: 화면 언어는 4개로 줄인다 — 4개 밖 Accept-Language 는 en")
+    void uiLanguageReducedToFour() {
+        authenticateAs("user-1");
+        when(deviceTypeResolver.resolve(eq(request), any())).thenReturn("web");
+        request.addHeader("Accept-Language", "es-ES,es;q=0.9");
+
+        interceptor.preHandle(request, response, new Object());
+
+        verify(recorder).recordAsync("user-1", "web", "en");
+    }
+
+    @Test
+    @DisplayName("LUT-900: resolveLanguage — 헤더 둘 다 없으면 en, 화면 언어 ar 은 ar")
+    void resolveLanguage() {
+        assertThat(UserActivityInterceptor.resolveLanguage(request)).isEqualTo("en");
+
+        MockHttpServletRequest arabic = new MockHttpServletRequest("GET", "/api/v1/feeds");
+        arabic.addHeader("Accept-Language", "ar-SA");
+        assertThat(UserActivityInterceptor.resolveLanguage(arabic)).isEqualTo("ar");
+
+        MockHttpServletRequest portuguese = new MockHttpServletRequest("GET", "/api/v1/feeds");
+        portuguese.addHeader("X-Content-Language", "pt_BR");
+        portuguese.addHeader("Accept-Language", "en-US");
+        assertThat(UserActivityInterceptor.resolveLanguage(portuguese)).isEqualTo("pt");
+    }
+
+    @Test
+    @DisplayName("LUT-900: 제외 유저는 언어 헤더가 있어도 기록하지 않는다")
+    void excludedUserWithContentLanguage() {
+        properties.setExcludedUserIds(Set.of("bot-1"));
+        authenticateAs("bot-1");
+        request.addHeader("X-Content-Language", "es");
+
+        assertThat(interceptor.preHandle(request, response, new Object())).isTrue();
+
+        verify(recorder, never()).recordAsync(anyString(), any(), any());
     }
 
     @Test

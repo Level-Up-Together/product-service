@@ -415,6 +415,7 @@ erDiagram
 
     stats_db {
         user_daily_activity PK
+        user_daily_language "LUT-900"
         daily_kpi_snapshot
         cohort_retention
         cohort_revenue
@@ -676,6 +677,8 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 
 - **유저 일별 활동 — DAU 신호** (LUT-598) — `UserActivityInterceptor`가 인증된 요청마다 Redis `active:{KST날짜}` 집합에 기록(비동기, 실패해도 요청 무영향),
   00:20 KST `UserActivityFlushScheduler`가 그제·어제분을 `user_daily_activity`에 멱등 적재
+- **언어별 사용자 수 — 4개 밖 언어 수요** (LUT-900) — 같은 요청의 언어(유효한 `X-Content-Language` 정규화 값, 없으면 화면 언어)를
+  `active:lang:{KST날짜}:{언어}`에 기록, 활동 flush 와 함께 `user_daily_language`에 적재. 조회 `GET /api/internal/kpi/languages`
 - **KPI 일별 스냅샷 · 코호트** (LUT-601) — 00:40 KST `KpiSnapshotScheduler`가 어제·그제 `daily_kpi_snapshot` + `cohort_retention`·`cohort_revenue` 재계산(멱등).
   원천은 다른 서비스 Repository 대신 각 DB 에 읽기 전용 SQL(`*SourceReader`, ADR-008). 소급은 `POST /api/internal/kpi/rebuild`
 - **Micrometer 게이지** (LUT-605) — 최신 스냅샷을 `lut_kpi_*`로 `/showmethemoney/prometheus`에 노출 (`KpiMetricsExporter`)
@@ -803,7 +806,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | gamification (gamification_db) | `achievements`, `achievement-categories`, `titles`, `title-grants`, `check-logic-types`, `events`, `seasons`, `seasons/{seasonId}/rank-rewards`, `experience-history`, `mvp-history` |
 | gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템, LUT-657), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사, LUT-516/528/573), `shop-purchases`(LUT-328), `item-grants`(LUT-472), `shop-gifts`(선물 내역·선물 제한, LUT-887), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`, LUT-887), `subscription-payments`(+ `POST /reconcile`, LUT-617) |
 | notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력, LUT-508)                                                  |
-| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush, LUT-598), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild, LUT-601) |
+| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush, LUT-598), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild, LUT-601), `kpi/languages`(언어별 사용자 수, LUT-900) |
 | tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK` 배경·마스크 업로드, LUT-629/635), `tower/settings`(탑 전체 동시 접속 상한, LUT-635) |
 
 ## 관련 프로젝트
