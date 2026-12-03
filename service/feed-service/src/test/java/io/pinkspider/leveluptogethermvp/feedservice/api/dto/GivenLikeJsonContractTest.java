@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.pinkspider.global.component.LmObjectMapper;
 import io.pinkspider.global.facade.dto.GivenLikeProgressDto;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,8 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * LUT-890: 좋아요 응답의 JSON 모양을 고정한다 — 웹이 같은 계약으로 따로 개발한다. 추가된 것은 {@code given_like} 하나뿐이고 기존 필드 이름은
- * 그대로여야 한다(구앱 호환). 댓글 좋아요 응답의 기존 필드는 {@code is_liked} 가 아니라 {@code liked} 다(Lombok {@code
- * isLiked()} 게터 — LUT-890 이전부터).
+ * 그대로여야 한다(구앱 호환). 댓글 좋아요 응답의 기존 필드는 {@code is_liked} 가 아니라 {@code liked} 였고(Lombok {@code
+ * isLiked()} 게터 — LUT-890 이전부터), LUT-897 이 웹이 읽는 {@code is_liked} 를 같은 값으로 더했다({@code liked} 는 유지).
  */
 @DisplayName("좋아요 응답 JSON 계약 (LUT-890)")
 class GivenLikeJsonContractTest {
@@ -51,7 +52,9 @@ class GivenLikeJsonContractTest {
     }
 
     @Test
-    @DisplayName("댓글 좋아요: 기존 liked · like_count 는 그대로, given_like 가 같은 모양으로 붙는다")
+    @DisplayName(
+            "댓글 좋아요: 기존 liked · like_count 는 그대로, is_liked(LUT-897) 가 같은 값으로 붙고 given_like 가 같은"
+                    + " 모양으로 붙는다")
     void feedCommentLikeResponse() throws Exception {
         JsonNode json =
                 mapper.readTree(
@@ -59,11 +62,30 @@ class GivenLikeJsonContractTest {
                                 new FeedCommentLikeResponse(
                                         true, 1, new GivenLikeResponse(true, 47, 50, 3, false))));
 
-        assertThat(fieldNames(json)).containsExactlyInAnyOrder("liked", "like_count", "given_like");
+        assertThat(fieldNames(json))
+                .containsExactlyInAnyOrder("liked", "is_liked", "like_count", "given_like");
+        assertThat(json.get("liked").asBoolean()).isTrue();
+        assertThat(json.get("is_liked").asBoolean()).isTrue();
+        assertThat(json.get("like_count").asInt()).isEqualTo(1);
         assertThat(fieldNames(json.get("given_like")))
                 .containsExactlyInAnyOrder(
                         "counted", "total", "next_required", "remaining", "achieved");
         assertThat(json.get("given_like").get("achieved").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("LUT-897 댓글 좋아요 취소: liked · is_liked 가 둘 다 false (서비스 ObjectMapper 기준)")
+    void feedCommentUnlikeResponse() throws Exception {
+        LmObjectMapper serviceMapper = new LmObjectMapper();
+        JsonNode json =
+                serviceMapper.readTree(
+                        serviceMapper.writeValueAsString(new FeedCommentLikeResponse(false, 0)));
+
+        assertThat(fieldNames(json))
+                .containsExactlyInAnyOrder("liked", "is_liked", "like_count", "given_like");
+        assertThat(json.get("liked").asBoolean()).isFalse();
+        assertThat(json.get("is_liked").asBoolean()).isFalse();
+        assertThat(json.get("like_count").asInt()).isZero();
     }
 
     @Test
