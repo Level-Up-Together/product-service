@@ -18,11 +18,12 @@ public interface ShopItemRepository extends JpaRepository<ShopItem, Long> {
     /** LUT-327: 상점 노출용 — 판매중(활성) 아이템 전체 */
     List<ShopItem> findByIsActiveTrue();
 
+    /** 어드민 검색 — 이름은 4개 언어 모두 본다(LUT-899, 예전엔 ko·en 만) */
     @Query(
             "SELECT s FROM ShopItem s WHERE (:keyword IS NULL OR s.name LIKE %:keyword% OR s.nameEn"
-                + " LIKE %:keyword%) AND (:itemType IS NULL OR s.itemType = :itemType) AND (:rarity"
-                + " IS NULL OR s.rarity = :rarity) AND (:isActive IS NULL OR s.isActive ="
-                + " :isActive)")
+                + " LIKE %:keyword% OR s.nameJa LIKE %:keyword% OR s.nameAr LIKE %:keyword%) AND"
+                + " (:itemType IS NULL OR s.itemType = :itemType) AND (:rarity IS NULL OR s.rarity"
+                + " = :rarity) AND (:isActive IS NULL OR s.isActive = :isActive)")
     Page<ShopItem> search(
             @Param("keyword") String keyword,
             @Param("itemType") ShopItemType itemType,

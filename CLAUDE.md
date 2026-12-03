@@ -281,6 +281,12 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 `useCodeAsDefaultMessage=true`). `LocaleInterceptor`가 `Accept-Language` 헤더를 `LocaleContextHolder`로 설정(LUT-895 부터
 `X-Content-Language` 도 `ContentLocaleContextHolder` 에 — 사용자 글 번역 전용, 아래 "기기·브라우저 언어" 절).
 
+**4개 언어 어긋남 정리 (LUT-899)** — 일본어를 나중에 더할 때 빠뜨린 곳들:
+- **문구 번들은 언어마다 키가 같아야 한다** — 한 언어에 키가 없으면 다른 언어로 떨어지지 않고 **키 이름이 그대로** 나간다(`setFallbackToSystemLocale(false)`·기본 언어 없음). `errors_ar` 6개·`messages_ar` 1개가 빠져 있었다. app `I18nBundleKeyParityTest` 가 errors·notifications·messages 의 ko·en·ja·ar 키 집합을 비교한다 — **키를 더할 때 4개 파일 모두에**. ar 파일은 `\uXXXX` 이스케이프(백슬래시 하나 — `I18nUnicodeEscapeTest`).
+- **공통 코드 일본어**: `common_code.code_title_ja`(칸은 예전부터 있었고 값이 없었다 → meta Flyway `V1_2_0_002` 가 dev 45행 기준 id·code_name 일치 행을 채움, 운영에만 있는 코드는 비어 한국어로 나온다) + platform `CommonCodeDto.codeTitleJa`(`getLocalizedTitle` 이 ja·`ja-JP` 처리, 비면 한국어). 공통 코드 Redis 키는 `CommonCodeRedisConfig` 가 **기동마다 DB 전체로 덮어쓰므로** 배포 뒤 따로 지울 필요 없다.
+- **이벤트 API `Accept-Language` 기본값**: `EventController` 가 `defaultValue = "ko"` 였다 → `SupportedLocale.extractLanguageCode`(헤더 없음·4개 밖 = en, 목록이면 첫 언어)로 전역 규칙과 같게.
+- **어드민 이름 검색은 4개 언어 이름을 본다**: 칭호(`TitleRepository` 2개)·이벤트·상점 아이템·다이아 묶음·아이템 구매이력(`DiamondHistoryRepository` 2개) — 예전엔 ko·en 만. 검증은 app `AdminNameSearchQueryIntegrationTest`(H2). 업적·미션·미션 템플릿·카테고리·시즌·칭호/아이템 부여 이력은 원래 한국어만 보던 검색이라 그대로다.
+
 ### 콘텐츠 번역 (Google Translation API)
 
 `TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더(4개 밖 기기·브라우저 언어는 `X-Content-Language`, 아래 LUT-895)로 on-demand

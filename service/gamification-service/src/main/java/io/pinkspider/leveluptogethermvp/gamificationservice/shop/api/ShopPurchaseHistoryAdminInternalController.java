@@ -20,7 +20,7 @@ public class ShopPurchaseHistoryAdminInternalController {
 
     private final ShopPurchaseHistoryAdminService shopPurchaseHistoryAdminService;
 
-    // 구매이력 목록 — keyword 는 아이템명(한/영) OR 구매자 닉네임 매칭, 최신순
+    // 구매이력 목록 — keyword 는 아이템명(4개 언어, LUT-899) OR 구매자 닉네임 매칭, 최신순
     @GetMapping
     public ApiResult<ShopPurchaseHistoryAdminPageResponse> getPurchaseHistory(
             @RequestParam(required = false) String keyword,
