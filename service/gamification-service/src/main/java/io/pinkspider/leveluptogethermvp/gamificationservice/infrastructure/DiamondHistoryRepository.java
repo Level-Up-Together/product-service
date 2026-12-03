@@ -38,7 +38,7 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
             @Param("type") DiamondType type,
             @Param("sourceIds") Set<Long> sourceIds);
 
-    /** LUT-328: 어드민 아이템 구매이력 — 아이템명 검색 (keyword null 이면 전체) */
+    /** LUT-328: 어드민 아이템 구매이력 — 아이템명 검색 (keyword null 이면 전체, 이름은 4개 언어 — LUT-899) */
     @Query(
             value =
                     "SELECT new"
@@ -46,15 +46,17 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
                         + " dh.userId, dh.amount, dh.createdAt, si.id, si.name, si.rarity) FROM"
                         + " DiamondHistory dh JOIN ShopItem si ON si.id = dh.sourceId WHERE dh.type"
                         + " = :type AND (:keyword IS NULL OR si.name LIKE %:keyword% OR si.nameEn"
-                        + " LIKE %:keyword%) ORDER BY dh.id DESC",
+                        + " LIKE %:keyword% OR si.nameJa LIKE %:keyword% OR si.nameAr LIKE"
+                        + " %:keyword%) ORDER BY dh.id DESC",
             countQuery =
                     "SELECT COUNT(dh) FROM DiamondHistory dh JOIN ShopItem si ON si.id ="
                         + " dh.sourceId WHERE dh.type = :type AND (:keyword IS NULL OR si.name LIKE"
-                        + " %:keyword% OR si.nameEn LIKE %:keyword%)")
+                        + " %:keyword% OR si.nameEn LIKE %:keyword% OR si.nameJa LIKE %:keyword% OR"
+                        + " si.nameAr LIKE %:keyword%)")
     Page<ShopPurchaseHistoryRow> searchShopPurchases(
             @Param("type") DiamondType type, @Param("keyword") String keyword, Pageable pageable);
 
-    /** LUT-328: 어드민 아이템 구매이력 — 아이템명 OR 구매자(닉네임 매칭 userId) 검색 */
+    /** LUT-328: 어드민 아이템 구매이력 — 아이템명(4개 언어, LUT-899) OR 구매자(닉네임 매칭 userId) 검색 */
     @Query(
             value =
                     "SELECT new"
@@ -62,11 +64,13 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
                         + " dh.userId, dh.amount, dh.createdAt, si.id, si.name, si.rarity) FROM"
                         + " DiamondHistory dh JOIN ShopItem si ON si.id = dh.sourceId WHERE dh.type"
                         + " = :type AND (si.name LIKE %:keyword% OR si.nameEn LIKE %:keyword% OR"
-                        + " dh.userId IN :userIds) ORDER BY dh.id DESC",
+                        + " si.nameJa LIKE %:keyword% OR si.nameAr LIKE %:keyword% OR dh.userId IN"
+                        + " :userIds) ORDER BY dh.id DESC",
             countQuery =
                     "SELECT COUNT(dh) FROM DiamondHistory dh JOIN ShopItem si ON si.id ="
                             + " dh.sourceId WHERE dh.type = :type AND (si.name LIKE %:keyword% OR"
-                            + " si.nameEn LIKE %:keyword% OR dh.userId IN :userIds)")
+                            + " si.nameEn LIKE %:keyword% OR si.nameJa LIKE %:keyword% OR si.nameAr"
+                            + " LIKE %:keyword% OR dh.userId IN :userIds)")
     Page<ShopPurchaseHistoryRow> searchShopPurchasesWithUsers(
             @Param("type") DiamondType type,
             @Param("keyword") String keyword,

@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.event.api;
 
 import io.pinkspider.global.api.ApiResult;
 import io.pinkspider.global.moderation.annotation.ModerateImage;
+import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.gamificationservice.event.api.dto.EventImageUploadResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.event.api.dto.EventResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.event.application.EventImageStorageService;
@@ -29,20 +30,18 @@ public class EventController {
     /** 현재 진행중인 이벤트 목록 조회 */
     @GetMapping("/current")
     public ApiResult<List<EventResponse>> getCurrentEvents(
-            @RequestHeader(value = "Accept-Language", required = false, defaultValue = "ko")
-                    String locale) {
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
         return ApiResult.<List<EventResponse>>builder()
-                .value(eventService.getCurrentEvents(locale))
+                .value(eventService.getCurrentEvents(languageOf(acceptLanguage)))
                 .build();
     }
 
     /** 현재 진행중 또는 예정된 이벤트 목록 조회 (Home 표시용) */
     @GetMapping("/active")
     public ApiResult<List<EventResponse>> getActiveOrUpcomingEvents(
-            @RequestHeader(value = "Accept-Language", required = false, defaultValue = "ko")
-                    String locale) {
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
         return ApiResult.<List<EventResponse>>builder()
-                .value(eventService.getActiveOrUpcomingEvents(locale))
+                .value(eventService.getActiveOrUpcomingEvents(languageOf(acceptLanguage)))
                 .build();
     }
 
@@ -50,9 +49,10 @@ public class EventController {
     @GetMapping("/{id}")
     public ApiResult<EventResponse> getEvent(
             @PathVariable Long id,
-            @RequestHeader(value = "Accept-Language", required = false, defaultValue = "ko")
-                    String locale) {
-        return ApiResult.<EventResponse>builder().value(eventService.getEvent(id, locale)).build();
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
+        return ApiResult.<EventResponse>builder()
+                .value(eventService.getEvent(id, languageOf(acceptLanguage)))
+                .build();
     }
 
     /** 이벤트 이미지 업로드 (Admin용) */
@@ -64,5 +64,13 @@ public class EventController {
         return ApiResult.<EventImageUploadResponse>builder()
                 .value(new EventImageUploadResponse(imageUrl))
                 .build();
+    }
+
+    /**
+     * LUT-899: 헤더가 없거나 4개 밖 언어면 기본 언어(영어) — 전역 {@code LocaleInterceptor} 와 같은 규칙. 예전엔 {@code
+     * defaultValue = "ko"} 라 헤더 없는 요청만 다른 API 와 달리 한국어였다.
+     */
+    private static String languageOf(String acceptLanguage) {
+        return SupportedLocale.extractLanguageCode(acceptLanguage);
     }
 }
