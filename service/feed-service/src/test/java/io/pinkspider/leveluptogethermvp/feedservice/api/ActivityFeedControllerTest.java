@@ -1911,12 +1911,22 @@ class ActivityFeedControllerTest {
                                                                 fieldWithPath("value")
                                                                         .type(JsonFieldType.OBJECT)
                                                                         .description("좋아요 결과"),
-                                                                fieldWithPath("value.liked")
+                                                                fieldWithPath("value.is_liked")
                                                                         .type(JsonFieldType.BOOLEAN)
                                                                         .description(
                                                                                 "좋아요 상태 (true: 좋아요,"
                                                                                     + " false: 좋아요"
-                                                                                    + " 취소)"),
+                                                                                    + " 취소)."
+                                                                                    + " LUT-897 추가"
+                                                                                    + " — 피드 좋아요"
+                                                                                    + " 응답과 같은 이름"),
+                                                                fieldWithPath("value.liked")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구 필드 — is_liked 와"
+                                                                                    + " 같은 값 (구"
+                                                                                    + " 클라이언트 호환으로"
+                                                                                    + " 유지)"),
                                                                 fieldWithPath("value.like_count")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description(
@@ -1983,6 +1993,8 @@ class ActivityFeedControllerTest {
         // then
         resultActions
                 .andExpect(MockMvcResultMatchers.status().isOk())
+                // LUT-897: 웹이 읽는 is_liked 와 구 필드 liked 가 둘 다 같은 값으로 나간다
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_liked").value(true))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.liked").value(true))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like.counted").value(true))
@@ -2007,10 +2019,28 @@ class ActivityFeedControllerTest {
                                 .with(user(MOCK_USER_ID))
                                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_liked").value(true))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.liked").value(true))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like").hasJsonPath())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.given_like").isEmpty());
+    }
+
+    @Test
+    @DisplayName("LUT-897: 댓글 좋아요 취소 응답 — is_liked · liked 가 둘 다 false")
+    void toggleCommentLike_unliked() throws Exception {
+        when(feedCommandService.toggleCommentLike(anyLong(), anyLong(), anyString()))
+                .thenReturn(new FeedCommentLikeResponse(false, 0));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/feeds/{feedId}/comments/{commentId}/like", 1L, 1L)
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_liked").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.liked").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.like_count").value(0));
     }
 
     @Test
