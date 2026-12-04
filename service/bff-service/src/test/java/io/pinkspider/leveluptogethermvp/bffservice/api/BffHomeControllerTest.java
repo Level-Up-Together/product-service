@@ -877,6 +877,17 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.rankings[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 오늘의 플레이어"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rankings[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -1401,6 +1412,17 @@ class BffHomeControllerTest {
                                                                                 "value.posts.content[].author_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.posts.content[].author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 게시글 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.posts.content[].title")
                                                                         .type(JsonFieldType.STRING)
@@ -1948,6 +1970,17 @@ class BffHomeControllerTest {
                                                                                 "value.guild_notices[].author_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.guild_notices[].author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 공지 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.guild_notices[].title")
                                                                         .type(JsonFieldType.STRING)
@@ -2819,6 +2852,17 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.feeds[].user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 피드 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.feeds[].image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("피드 이미지 URL")
@@ -2863,6 +2907,16 @@ class BffHomeControllerTest {
                                                                                 "value.users[].nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.users[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 유저 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.users[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)

@@ -1573,4 +1573,122 @@ class GuildChatServiceTest {
             verify(chatImageService).deleteAfterCommit(IMAGE_URL, 1L, testUserId);
         }
     }
+
+    @Nested
+    @DisplayName("LUT-905: 보낸 사람·참여자 국기")
+    class CountryCodeTest {
+
+        @Test
+        @DisplayName("전송 응답에 보낸 사람의 공개 국가를 싣는다")
+        void sendMessage_setsSenderCountry() {
+            when(guildQueryFacadeService.getGuildBasicInfo(1L))
+                    .thenReturn(new GuildBasicInfo(1L, "테스트길드", null, 1));
+            when(guildQueryFacadeService.isActiveMember(1L, testUserId)).thenReturn(true);
+            when(guildQueryFacadeService.getActiveMemberUserIds(1L)).thenReturn(List.of());
+            when(chatMessageRepository.save(any(GuildChatMessage.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+            when(userQueryFacadeService.getPublicCountryCodes(java.util.Set.of(testUserId)))
+                    .thenReturn(java.util.Map.of(testUserId, "KR"));
+
+            ChatMessageResponse response =
+                    guildChatService.sendMessage(
+                            1L,
+                            testUserId,
+                            testNickname,
+                            ChatMessageRequest.builder().content("안녕").build());
+
+            assertThat(response.getSenderCountryCode()).isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("목록은 보낸 사람 ID 를 모아 한 번에 읽고, 숨긴 유저·시스템 메시지는 null")
+        void getMessages_setsSenderCountries() {
+            GuildChatMessage hidden =
+                    GuildChatMessage.createTextMessage(1L, "hidden-user", "숨김", "안녕");
+            GuildChatMessage system =
+                    GuildChatMessage.createSystemMessage(1L, ChatMessageType.SYSTEM_JOIN, "입장");
+            Pageable pageable = PageRequest.of(0, 20);
+            when(guildQueryFacadeService.isActiveMember(1L, testUserId)).thenReturn(true);
+            when(chatMessageRepository.findByGuildIdOrderByCreatedAtDesc(
+                            eq(1L), anyList(), eq(pageable)))
+                    .thenReturn(new PageImpl<>(List.of(testMessage, hidden, system), pageable, 3));
+            when(userQueryFacadeService.getPublicCountryCodes(
+                            java.util.Set.of(testUserId, "hidden-user")))
+                    .thenReturn(java.util.Map.of(testUserId, "JP"));
+
+            Page<ChatMessageResponse> result =
+                    guildChatService.getMessages(1L, testUserId, pageable);
+
+            assertThat(result.getContent())
+                    .extracting(ChatMessageResponse::getSenderCountryCode)
+                    .containsExactly("JP", null, null);
+        }
+
+        @Test
+        @DisplayName("새 메시지·안읽은 수 포함 목록도 보낸 사람 국기를 채운다")
+        void listVariants_setSenderCountries() {
+            LocalDateTime since = LocalDateTime.now().minusMinutes(5);
+            Pageable pageable = PageRequest.of(0, 20);
+            when(guildQueryFacadeService.isActiveMember(1L, testUserId)).thenReturn(true);
+            when(chatMessageRepository.findNewMessages(eq(1L), eq(since), anyList()))
+                    .thenReturn(List.of(testMessage));
+            when(chatMessageRepository.findByGuildIdOrderByCreatedAtDesc(
+                            eq(1L), anyList(), eq(pageable)))
+                    .thenReturn(new PageImpl<>(List.of(testMessage), pageable, 1));
+            when(participantRepository.countActiveParticipants(1L)).thenReturn(2L);
+            when(readStatusRepository.countReadersForMessages(eq(1L), anyList()))
+                    .thenReturn(new ArrayList<>());
+            when(userQueryFacadeService.getPublicCountryCodes(java.util.Set.of(testUserId)))
+                    .thenReturn(java.util.Map.of(testUserId, "SA"));
+
+            assertThat(guildChatService.getNewMessages(1L, testUserId, since))
+                    .extracting(ChatMessageResponse::getSenderCountryCode)
+                    .containsExactly("SA");
+            assertThat(
+                            guildChatService
+                                    .getMessagesWithUnreadCount(1L, testUserId, pageable)
+                                    .getContent())
+                    .extracting(ChatMessageResponse::getSenderCountryCode)
+                    .containsExactly("SA");
+        }
+
+        @Test
+        @DisplayName("국가 조회가 실패해도 목록은 국기 없이 내려간다")
+        void getMessages_countryLookupFails_stillReturns() {
+            Pageable pageable = PageRequest.of(0, 20);
+            when(guildQueryFacadeService.isActiveMember(1L, testUserId)).thenReturn(true);
+            when(chatMessageRepository.searchMessages(eq(1L), eq("안녕"), anyList(), eq(pageable)))
+                    .thenReturn(new PageImpl<>(List.of(testMessage), pageable, 1));
+            when(userQueryFacadeService.getPublicCountryCodes(org.mockito.ArgumentMatchers.any()))
+                    .thenThrow(new IllegalStateException("user_db down"));
+
+            Page<ChatMessageResponse> result =
+                    guildChatService.searchMessages(1L, testUserId, "안녕", pageable);
+
+            assertThat(result.getContent()).hasSize(1);
+            assertThat(result.getContent().get(0).getSenderCountryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("참여자 목록·입장 응답에 참여자 국기를 싣는다")
+        void participants_setCountries() {
+            GuildChatParticipant participant =
+                    GuildChatParticipant.create(1L, testUserId, testNickname);
+            when(guildQueryFacadeService.isActiveMember(1L, testUserId)).thenReturn(true);
+            when(guildQueryFacadeService.guildExists(1L)).thenReturn(true);
+            when(participantRepository.findActiveParticipants(1L)).thenReturn(List.of(participant));
+            when(participantRepository.findByGuildIdAndUserId(1L, testUserId))
+                    .thenReturn(Optional.of(participant));
+            when(readStatusRepository.findByGuildIdAndUserId(1L, testUserId))
+                    .thenReturn(Optional.of(GuildChatReadStatus.create(1L, testUserId)));
+            when(userQueryFacadeService.getPublicCountryCodes(java.util.Set.of(testUserId)))
+                    .thenReturn(java.util.Map.of(testUserId, "KR"));
+
+            assertThat(guildChatService.getActiveParticipants(1L, testUserId))
+                    .extracting(ChatParticipantResponse::getUserCountryCode)
+                    .containsExactly("KR");
+            assertThat(guildChatService.joinChat(1L, testUserId, testNickname).getUserCountryCode())
+                    .isEqualTo("KR");
+        }
+    }
 }

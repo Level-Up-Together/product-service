@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.userservice.home.event.listener;
 import io.pinkspider.global.event.ItemEquippedEvent;
 import io.pinkspider.global.event.TitleEquippedEvent;
 import io.pinkspider.global.event.UserLevelUpEvent;
+import io.pinkspider.global.event.UserProfileChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.CacheManager;
@@ -45,6 +46,18 @@ public class HomeCacheEvictListener {
                 event.userId(),
                 event.shopItemId(),
                 event.equipped());
+    }
+
+    /**
+     * LUT-905: 닉네임·사진·국기 설정이 바뀌면 그 값이 실리는 홈 MVP(todayPlayers*, TTL 2분)·시즌 MVP(seasonMvpData, TTL
+     * 10분) 캐시를 비운다 — 국기를 끈 유저의 국가가 캐시 TTL 동안 남지 않게. 레벨업 재발행({@code
+     * UserLevelUpProfileSyncListener})은 커밋 뒤 콜백 안에서 내므로 {@code fallbackExecution = true}(LUT-653).
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void handleProfileChanged(UserProfileChangedEvent event) {
+        evictMvpCaches();
+        evictCache("seasonMvpData");
+        log.debug("프로필 변경으로 MVP·시즌 캐시 무효화: userId={}", event.userId());
     }
 
     private void evictMvpCaches() {

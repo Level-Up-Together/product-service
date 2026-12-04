@@ -1070,4 +1070,130 @@ class GuildDirectMessageServiceTest {
             verify(chatImageService).deleteAfterCommit(IMAGE_URL, 1L, USER_ID_1);
         }
     }
+
+    @Nested
+    @DisplayName("LUT-905: 보낸 사람·대화 상대 국기")
+    class CountryCodeTest {
+
+        @Test
+        @DisplayName("전송 응답과 실시간 전달에 보낸 사람의 공개 국가를 싣는다")
+        void sendMessage_setsSenderCountry() {
+            when(guildQueryFacadeService.guildExists(1L)).thenReturn(true);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_2)).thenReturn(true);
+            when(userQueryFacadeService.getActiveUserIds(List.of(USER_ID_2)))
+                    .thenReturn(List.of(USER_ID_2));
+            when(userQueryFacadeService.getUserNickname(USER_ID_1)).thenReturn(NICKNAME_1);
+            when(conversationRepository.findConversationIncludingInactive(1L, USER_ID_1, USER_ID_2))
+                    .thenReturn(Optional.of(testConversation));
+            when(messageRepository.save(any(GuildDirectMessage.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+            when(userQueryFacadeService.getPublicCountryCodes(java.util.Set.of(USER_ID_1)))
+                    .thenReturn(java.util.Map.of(USER_ID_1, "KR"));
+
+            DirectMessageResponse response =
+                    dmService.sendMessage(
+                            1L,
+                            USER_ID_1,
+                            USER_ID_2,
+                            DirectMessageRequest.builder().content("안녕").build());
+
+            assertThat(response.getSenderCountryCode()).isEqualTo("KR");
+            ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+            verify(dmRealtimePublisher)
+                    .publishToUser(eq(USER_ID_2), eq("/queue/dm"), payload.capture());
+            assertThat(((DirectMessageResponse) payload.getValue()).getSenderCountryCode())
+                    .isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("메시지 목록은 보낸 사람 ID 로 한 번에 읽고, 숨긴 유저는 null")
+        void getMessages_setsSenderCountries() {
+            GuildDirectMessage reply =
+                    GuildDirectMessage.createTextMessage(
+                            testConversation, USER_ID_2, NICKNAME_2, "답장");
+            Pageable pageable = PageRequest.of(0, 50);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(conversationRepository.findConversation(1L, USER_ID_1, USER_ID_2))
+                    .thenReturn(Optional.of(testConversation));
+            when(conversationRepository.findById(1L)).thenReturn(Optional.of(testConversation));
+            when(messageRepository.findByConversationId(1L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(testMessage, reply), pageable, 2));
+            when(messageRepository.findMessagesBeforeId(1L, 10L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(reply), pageable, 1));
+            when(userQueryFacadeService.getPublicCountryCodes(any()))
+                    .thenReturn(java.util.Map.of(USER_ID_2, "JP"));
+
+            assertThat(dmService.getMessages(1L, USER_ID_1, USER_ID_2, pageable).getContent())
+                    .extracting(DirectMessageResponse::getSenderCountryCode)
+                    .containsExactly(null, "JP");
+            assertThat(
+                            dmService
+                                    .getMessagesByConversationId(1L, USER_ID_1, 1L, pageable)
+                                    .getContent())
+                    .extracting(DirectMessageResponse::getSenderCountryCode)
+                    .containsExactly(null, "JP");
+            assertThat(dmService.getMessagesBeforeId(1L, USER_ID_1, 1L, 10L, pageable).getContent())
+                    .extracting(DirectMessageResponse::getSenderCountryCode)
+                    .containsExactly("JP");
+        }
+
+        @Test
+        @DisplayName("대화 목록·방 열기 응답에 상대의 공개 국가(프로필 값)를 싣는다")
+        void conversations_setOtherUserCountry() {
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_2)).thenReturn(true);
+            when(guildQueryFacadeService.guildExists(1L)).thenReturn(true);
+            when(conversationRepository.findAllByGuildIdAndUserId(1L, USER_ID_1))
+                    .thenReturn(List.of(testConversation));
+            when(conversationRepository.findConversationIncludingInactive(1L, USER_ID_1, USER_ID_2))
+                    .thenReturn(Optional.of(testConversation));
+            when(guildQueryFacadeService.getActiveMemberUserIds(1L))
+                    .thenReturn(List.of(USER_ID_1, USER_ID_2));
+            when(userQueryFacadeService.getActiveUserIds(List.of(USER_ID_2)))
+                    .thenReturn(List.of(USER_ID_2));
+            UserProfileInfo other =
+                    new UserProfileInfo(USER_ID_2, NICKNAME_2, null, 1, null, null, null, "SA");
+            when(userQueryFacadeService.getUserProfiles(List.of(USER_ID_2)))
+                    .thenReturn(java.util.Map.of(USER_ID_2, other));
+            when(userQueryFacadeService.getUserProfile(USER_ID_2)).thenReturn(other);
+
+            assertThat(dmService.getConversations(1L, USER_ID_1))
+                    .extracting(DirectConversationResponse::getOtherUserCountryCode)
+                    .containsExactly("SA");
+            assertThat(
+                            dmService
+                                    .getOrCreateConversation(1L, USER_ID_1, USER_ID_2)
+                                    .getOtherUserCountryCode())
+                    .isEqualTo("SA");
+        }
+
+        @Test
+        @DisplayName("상대 프로필이 없으면 국기도 없다")
+        void conversations_noProfile_noCountry() {
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_2)).thenReturn(true);
+            when(guildQueryFacadeService.guildExists(1L)).thenReturn(true);
+            when(conversationRepository.findAllByGuildIdAndUserId(1L, USER_ID_1))
+                    .thenReturn(List.of(testConversation));
+            when(conversationRepository.findConversationIncludingInactive(1L, USER_ID_1, USER_ID_2))
+                    .thenReturn(Optional.of(testConversation));
+            when(guildQueryFacadeService.getActiveMemberUserIds(1L))
+                    .thenReturn(List.of(USER_ID_1, USER_ID_2));
+            when(userQueryFacadeService.getActiveUserIds(List.of(USER_ID_2)))
+                    .thenReturn(List.of(USER_ID_2));
+            when(userQueryFacadeService.getUserProfiles(List.of(USER_ID_2)))
+                    .thenReturn(java.util.Map.of());
+            when(userQueryFacadeService.getUserProfile(USER_ID_2)).thenReturn(null);
+
+            assertThat(dmService.getConversations(1L, USER_ID_1))
+                    .extracting(DirectConversationResponse::getOtherUserCountryCode)
+                    .containsOnlyNulls();
+            assertThat(
+                            dmService
+                                    .getOrCreateConversation(1L, USER_ID_1, USER_ID_2)
+                                    .getOtherUserCountryCode())
+                    .isNull();
+        }
+    }
 }

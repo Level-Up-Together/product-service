@@ -125,7 +125,8 @@ public class SeasonRankingService {
                                                                                         != null
                                                                                 ? p
                                                                                         .equippedItemRarities()
-                                                                                : List.of()))
+                                                                                : List.of(),
+                                                                        p.countryCode()))
                                                 .toList(),
                                         data.seasonMvpGuilds().stream()
                                                 .map(
@@ -219,19 +220,21 @@ public class SeasonRankingService {
 
             result.add(
                     SeasonMvpPlayerResponse.of(
-                            odayUserId,
-                            profile != null ? profile.nickname() : null,
-                            profile != null ? profile.picture() : null,
-                            level,
-                            titleInfo.name(),
-                            titleInfo.rarity(),
-                            titleInfo.leftTitle(),
-                            titleInfo.leftRarity(),
-                            titleInfo.rightTitle(),
-                            titleInfo.rightRarity(),
-                            earnedExp,
-                            rank++,
-                            itemRarityMap.getOrDefault(odayUserId, List.of())));
+                                    odayUserId,
+                                    profile != null ? profile.nickname() : null,
+                                    profile != null ? profile.picture() : null,
+                                    level,
+                                    titleInfo.name(),
+                                    titleInfo.rarity(),
+                                    titleInfo.leftTitle(),
+                                    titleInfo.leftRarity(),
+                                    titleInfo.rightTitle(),
+                                    titleInfo.rightRarity(),
+                                    earnedExp,
+                                    rank++,
+                                    itemRarityMap.getOrDefault(odayUserId, List.of()))
+                            // LUT-905: 공개 국가(국기 표시를 켠 유저만) — 프로필 값
+                            .withCountryCode(profile != null ? profile.countryCode() : null));
         }
 
         return result;
@@ -538,19 +541,21 @@ public class SeasonRankingService {
 
             result.add(
                     SeasonMvpPlayerResponse.of(
-                            odayUserId,
-                            profile != null ? profile.nickname() : null,
-                            profile != null ? profile.picture() : null,
-                            level,
-                            titleInfo.name(),
-                            titleInfo.rarity(),
-                            titleInfo.leftTitle(),
-                            titleInfo.leftRarity(),
-                            titleInfo.rightTitle(),
-                            titleInfo.rightRarity(),
-                            earnedExp,
-                            rank++,
-                            itemRarityMap.getOrDefault(odayUserId, List.of())));
+                                    odayUserId,
+                                    profile != null ? profile.nickname() : null,
+                                    profile != null ? profile.picture() : null,
+                                    level,
+                                    titleInfo.name(),
+                                    titleInfo.rarity(),
+                                    titleInfo.leftTitle(),
+                                    titleInfo.leftRarity(),
+                                    titleInfo.rightTitle(),
+                                    titleInfo.rightRarity(),
+                                    earnedExp,
+                                    rank++,
+                                    itemRarityMap.getOrDefault(odayUserId, List.of()))
+                            // LUT-905: 공개 국가(국기 표시를 켠 유저만) — 프로필 값
+                            .withCountryCode(profile != null ? profile.countryCode() : null));
         }
 
         return result;

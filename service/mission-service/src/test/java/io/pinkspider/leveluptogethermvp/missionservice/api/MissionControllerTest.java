@@ -4002,6 +4002,17 @@ class MissionControllerTest {
                                                                         .description("작성자 닉네임")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 댓글 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
@@ -4181,6 +4192,17 @@ class MissionControllerTest {
                                                                 fieldWithPath("value.user_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 댓글 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.user_profile_image_url")

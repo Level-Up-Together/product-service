@@ -87,6 +87,7 @@ class HomeServiceTest {
             Object[] row1 = {testUserId, 100L};
             List<Object[]> topGainers = new ArrayList<>();
             topGainers.add(row1);
+            testUser.updateCountry("KR", true); // LUT-905
 
             when(gamificationQueryFacadeService.findTopExpGainersByPeriod(any(), any(), any()))
                     .thenReturn(topGainers);
@@ -106,6 +107,7 @@ class HomeServiceTest {
             assertThat(result.get(0).getNickname()).isEqualTo("테스터");
             assertThat(result.get(0).getLevel()).isEqualTo(5);
             assertThat(result.get(0).getRank()).isEqualTo(1);
+            assertThat(result.get(0).getCountryCode()).isEqualTo("KR"); // LUT-905: 공개 국가
         }
 
         @Test
@@ -450,6 +452,7 @@ class HomeServiceTest {
                             .picture("https://example.com/featured.jpg")
                             .build();
             setId(featuredUser, featuredUserId);
+            featuredUser.updateCountry("JP", true); // LUT-905
 
             when(adminInternalFeignClient.getFeaturedPlayerUserIds(testCategoryId))
                     .thenReturn(List.of(featuredUserId));
@@ -484,6 +487,8 @@ class HomeServiceTest {
             // Featured Player가 먼저
             assertThat(result.get(0).getUserId()).isEqualTo(featuredUserId);
             assertThat(result.get(0).getRank()).isEqualTo(1);
+            assertThat(result.get(0).getCountryCode()).isEqualTo("JP"); // LUT-905
+            assertThat(result.get(1).getCountryCode()).isNull(); // 국기 안 켬
             // 자동 선정이 그 다음
             assertThat(result.get(1).getUserId()).isEqualTo(testUserId);
             assertThat(result.get(1).getRank()).isEqualTo(2);

@@ -182,8 +182,9 @@ public class GuildMemberService {
                             UserProfileInfo profile =
                                     userQueryFacadeService.getUserProfile(request.getRequesterId());
                             if (profile != null) {
-                                response.withRequesterProfile(
-                                        profile.nickname(), profile.picture());
+                                response.withRequesterProfile(profile.nickname(), profile.picture())
+                                        // LUT-905: 공개 국가(국기 표시를 켠 신청자만)
+                                        .withRequesterCountryCode(profile.countryCode());
                             }
                             return response;
                         });

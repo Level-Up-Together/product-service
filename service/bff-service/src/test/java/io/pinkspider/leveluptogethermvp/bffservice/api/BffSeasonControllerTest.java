@@ -517,6 +517,17 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.player_rankings[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 시즌 플레이어"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.player_rankings[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -1039,6 +1050,17 @@ class BffSeasonControllerTest {
                                                                                 "value.player_rankings[].nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.player_rankings[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 시즌 플레이어"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.player_rankings[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)

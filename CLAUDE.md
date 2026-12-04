@@ -916,9 +916,9 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   공개 길드가 수만 개로 늘면 DB 정렬로 바꿀 것. `/api/v1/guilds/my`·`/guilds/public`(지도·프로필 초대 등 다른 화면)은 그대로다.
 - JPQL 3개는 Mockito 로 검증되지 않아 app `GuildHomeListQueryIntegrationTest`(H2)가 실제 실행한다.
 
-## 닉네임 옆 국기 (LUT-904)
+## 닉네임 옆 국기 (LUT-904 · 905)
 
-상세(엔드포인트 표·반영 경로): [`docs/FEATURES.md`](docs/FEATURES.md) "닉네임 옆 국기" 절. 2단계(채팅·DM·알림·친구 목록)는 LUT-905.
+상세(엔드포인트 표·반영 경로): [`docs/FEATURES.md`](docs/FEATURES.md) "닉네임 옆 국기" 절(2단계 표 포함).
 
 - **필드**: `users.country_code`(ISO 3166-1 alpha-2 대문자, NULL = 안 고름) · `users.show_country_flag`(기본 false) — Flyway user `V1_2_0_004`(CHECK 두 개: 대문자 두 글자 · 국가 없이 표시 금지). 로그인 IP 국가(`last_login_country_code`)와 다르다. 탈퇴 익명화 때 지운다.
 - **설정** `PUT /api/v1/mypage/country {country_code, show_country_flag}` → 저장한 내 값. 국가는 공백 제거·대문자로 받고 `Locale.getISOCountries()` 밖이면 400 `030201`, null·빈 값이면 국가를 지우고 표시도 끈다, 국가 없이 표시를 켜면 400 `030202`, 표시 값이 빠지면 false (`CountrySettingExceptionHandler` — 마이페이지 패키지 한정 400). 마이페이지 `user_info.country_code`·`show_country_flag` = 내 값(표시를 꺼도 국가는 내려간다).
@@ -926,6 +926,8 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 - **반영 경로**: 저장 → `userProfile` evict(지금 + 커밋 뒤) → `UserProfileChangedEvent.countryCode`(platform kernel, **공개 값**) → 피드 글·댓글 스냅샷 일괄 UPDATE(`FeedProfileSnapshotEventListener`, 닉네임과 같은 경로) + 탑에 있으면 presence 다시 채우고 `ENTER`(`TowerAvatarChangeListener.onProfileChanged`, `fallbackExecution`). 받는 쪽은 이벤트 값으로 **덮어쓰므로 `UserProfileChangedEvent` 를 내는 모든 곳은 지금 공개 국가를 실어야 한다**(닉네임·사진 변경·레벨업 재발행 모두 싣는다 — 4값 생성자는 `@Deprecated`, 국가 null).
   새 피드는 만들 때 찍는다 — 직접 작성·댓글은 프로필, 시스템 피드·미션 공유 피드는 `UserQueryFacade.getPublicCountryCode`(users 한 행).
 - **캐시**: `UserProfileInfo.countryCode`(공개 값)가 `userProfile`(5분)에 들어간다. 배포 시점엔 모두 null 이라 옛 캐시 JSON 의 빈 값이 맞는 값 — 키 버전 불필요. 참고로 이 캐시는 record 를 되살리지 못해(`NON_FINAL` 타입 정보) 실제로는 매번 원본 조회로 떨어진다(기존 동작).
+- **2단계 (LUT-905)**: 채팅·DM·친구·차단·받은 요청·통합 검색·길드 게시판/댓글·미션 댓글·가입 신청·길드 초대·받은 선물·홈/시즌 MVP·탑 채팅·NPC 쪽지. **필드 이름 = 그 객체의 닉네임 필드에서 `nickname` → `country_code`**(`sender_country_code`·`user_country_code`·`other_user_country_code`·`friend_country_code`·`requester_country_code`·`author_country_code`·`inviter/invitee_country_code`, `author_name` 옆은 `author_country_code`) — 웹과 약속한 규칙이라 새 곳도 따를 것.
+  작성자가 여럿인 목록은 **스냅샷 컬럼 없이 조회 때 묶음**으로 읽는다 — `global/country/PublicCountryCodes.load(userQueryFacade, ids)` → `UserQueryFacade.getPublicCountryCodes`(platform kernel, product 는 `users` PK IN 한 번·500개씩, 켠 유저만 맵에). 실패하면 국기 없이 응답. 탑 채팅 이력(Redis)은 조회 때 다시 채운다. 홈·시즌 MVP 캐시는 `UserProfileChangedEvent` 에 비운다(`HomeCacheEvictListener.handleProfileChanged`). 알림 목록은 보낸 사람 필드가 없어 대상 아님.
 
 ## 유저 차단 (LUT-367)
 

@@ -86,6 +86,12 @@ class TowerNpcEntryControllerTest {
             fieldWithPath(prefix + "created_at")
                     .type(JsonFieldType.STRING)
                     .description("작성 시각 (UTC)")
+                    .optional(),
+            fieldWithPath(prefix + "author_country_code")
+                    .type(JsonFieldType.STRING)
+                    .description(
+                            "LUT-905: 로그인 작성자 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2,"
+                                    + " 방문객·시드·숨김은 null")
                     .optional()
         };
     }
@@ -106,7 +112,8 @@ class TowerNpcEntryControllerTest {
         when(entryService.submit(
                         eq(3L), eq("user-1"), any(TowerNpcEntryRequest.class), eq("9.9.9.9")))
                 .thenReturn(
-                        new TowerNpcEntryView(77L, "트리야 안녕", "닉", null, null, "user-1", false, AT));
+                        new TowerNpcEntryView(
+                                77L, "트리야 안녕", "닉", null, null, "user-1", false, AT, "KR"));
         mockMvc.perform(
                         RestDocumentationRequestBuilders.post(
                                         "/api/v1/tower/npcs/{npcId}/entries", 3L)
@@ -118,6 +125,7 @@ class TowerNpcEntryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.value.entry_id").value(77))
                 .andExpect(jsonPath("$.value.author_name").value("닉"))
+                .andExpect(jsonPath("$.value.author_country_code").value("KR"))
                 .andDo(
                         MockMvcRestDocumentationWrapper.document(
                                 "tower-npc-entry-submit",
@@ -198,9 +206,11 @@ class TowerNpcEntryControllerTest {
                                                 "abcd1234abcd1234",
                                                 null,
                                                 false,
-                                                AT),
+                                                AT,
+                                                null),
                                         new TowerNpcEntryView(
-                                                1L, "첫 쪽지", null, null, null, null, true, AT)),
+                                                1L, "첫 쪽지", null, null, null, null, true, AT,
+                                                null)),
                                 128L));
         mockMvc.perform(
                         RestDocumentationRequestBuilders.get(

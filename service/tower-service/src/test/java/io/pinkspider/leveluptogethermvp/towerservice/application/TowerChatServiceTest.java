@@ -106,9 +106,11 @@ class TowerChatServiceTest {
                         Optional.of(
                                 new TowerPresence(
                                         7L, 5L, 1, "u1", "DIRECT", null, "루미", null, 12, List.of(),
-                                        10, 10, "REST", true, false, NOW, null, null)));
+                                        10, 10, "REST", true, false, NOW, null, null, "KR")));
 
         TowerChatMessage message = service.send(5L, "u1", null, "  안녕 바보야 ");
+        // LUT-905: 보낸 사람 국기 — presence 의 공개 국가
+        assertThat(message.countryCode()).isEqualTo("KR");
 
         assertThat(message.content()).isEqualTo("안녕 **야");
         assertThat(message.masked()).isTrue();
@@ -122,6 +124,7 @@ class TowerChatServiceTest {
         TowerInstanceEvent event = (TowerInstanceEvent) captor.getValue();
         assertThat(event.type()).isEqualTo("CHAT");
         assertThat(event.chat().content()).isEqualTo("안녕 **야");
+        assertThat(event.chat().countryCode()).isEqualTo("KR");
         ArgumentCaptor<TowerChatLog> log = ArgumentCaptor.forClass(TowerChatLog.class);
         verify(logWriter).write(log.capture());
         assertThat(log.getValue().getOriginalContent()).isEqualTo("안녕 바보야");
@@ -327,6 +330,54 @@ class TowerChatServiceTest {
         assertThat(service.presets().emojis()).contains("👍", "❤️").hasSize(6);
         assertThatThrownBy(() -> service.history(5L, null, null))
                 .hasFieldOrPropertyWithValue("code", TowerChatException.NOT_IN_INSTANCE);
+    }
+
+    @Test
+    @DisplayName("LUT-905: 이력의 국기는 Redis 에 남은 값이 아니라 지금 공개 국가로 다시 채운다(끄면 지난 메시지에서도 빠진다)")
+    void historyRefreshesCountries() {
+        loginOk();
+        when(historyStore.recent(5L))
+                .thenReturn(
+                        List.of(
+                                new TowerChatMessage(
+                                        "a",
+                                        5L,
+                                        1L,
+                                        "turned-off",
+                                        null,
+                                        "끔",
+                                        "x",
+                                        false,
+                                        NOW,
+                                        null,
+                                        "JP"),
+                                new TowerChatMessage(
+                                        "b", 5L, 2L, null, 1234, null, "y", false, NOW, "tag",
+                                        null),
+                                new TowerChatMessage(
+                                        "c", 5L, 3L, "shown", null, "켬", "z", false, NOW, null,
+                                        null)));
+        when(userQueryFacade.getPublicCountryCodes(java.util.Set.of("turned-off", "shown")))
+                .thenReturn(java.util.Map.of("shown", "SA"));
+
+        TowerChatHistoryResponse res = service.history(5L, "u1", null);
+
+        assertThat(res.messages())
+                .extracting(TowerChatMessage::countryCode)
+                .containsExactly(null, null, "SA");
+        assertThat(res.messages())
+                .extracting(TowerChatMessage::nickname)
+                .containsExactly("끔", null, "켬");
+    }
+
+    @Test
+    @DisplayName("LUT-905: 이력이 비면 국가를 조회하지 않는다")
+    void historyEmptySkipsCountryLookup() {
+        loginOk();
+        when(historyStore.recent(5L)).thenReturn(List.of());
+
+        assertThat(service.history(5L, "u1", null).messages()).isEmpty();
+        verify(userQueryFacade, never()).getPublicCountryCodes(any());
     }
 
     @Test

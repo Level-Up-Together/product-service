@@ -439,4 +439,53 @@ class MissionCommentServiceTest {
             assertThat(count).isEqualTo(5);
         }
     }
+
+    @Nested
+    @DisplayName("LUT-905: 댓글 작성자 국기")
+    class CountryCodeTest {
+
+        @Test
+        @DisplayName("작성 응답은 프로필의 공개 국가를 싣는다")
+        void addComment_setsCountry() {
+            Mission mission = createTestMission();
+            when(missionRepository.findByIdAndIsDeletedFalse(MISSION_ID))
+                    .thenReturn(Optional.of(mission));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(
+                            new UserProfileInfo(
+                                    TEST_USER_ID, "테스트유저", null, 3, null, null, null, "KR"));
+            when(missionCommentRepository.save(any(MissionComment.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            MissionCommentResponse response =
+                    missionCommentService.addComment(
+                            MISSION_ID,
+                            TEST_USER_ID,
+                            MissionCommentRequest.builder().content("댓글").build());
+
+            assertThat(response.getUserCountryCode()).isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("목록은 작성자 ID 를 모아 한 번에 읽고, 숨긴 작성자는 null")
+        void getComments_setsCountries() {
+            Mission mission = createTestMission();
+            MissionComment mine = createTestComment(mission, TEST_USER_ID);
+            MissionComment other = createTestComment(mission, OTHER_USER_ID);
+            setId(other, 101L);
+            when(missionRepository.existsById(MISSION_ID)).thenReturn(true);
+            when(missionCommentRepository.findByMissionId(anyLong(), any(PageRequest.class)))
+                    .thenReturn(new PageImpl<>(List.of(mine, other), PageRequest.of(0, 20), 2));
+            when(userQueryFacadeService.getPublicCountryCodes(
+                            java.util.Set.of(TEST_USER_ID, OTHER_USER_ID)))
+                    .thenReturn(java.util.Map.of(OTHER_USER_ID, "JP"));
+
+            Page<MissionCommentResponse> result =
+                    missionCommentService.getComments(MISSION_ID, TEST_USER_ID, 0, 20);
+
+            assertThat(result.getContent())
+                    .extracting(MissionCommentResponse::getUserCountryCode)
+                    .containsExactly(null, "JP");
+        }
+    }
 }

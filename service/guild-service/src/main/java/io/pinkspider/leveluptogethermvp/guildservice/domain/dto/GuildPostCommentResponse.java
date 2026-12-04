@@ -10,6 +10,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Getter
 @Builder
@@ -22,6 +23,10 @@ public class GuildPostCommentResponse {
     private Long postId;
     private String authorId;
     private String authorNickname;
+
+    /** LUT-905: 댓글 작성자 닉네임 옆 국기 — 국기 표시를 켠 작성자만 ISO alpha-2, 아니면 null(응답을 만들 때 작성자 ID 로 읽는다) */
+    @Setter private String authorCountryCode;
+
     private String content;
     private Long parentId;
     private List<GuildPostCommentResponse> replies;

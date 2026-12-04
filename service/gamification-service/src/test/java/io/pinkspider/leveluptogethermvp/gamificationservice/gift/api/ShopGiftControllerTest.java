@@ -264,6 +264,12 @@ class ShopGiftControllerTest {
                                         fieldWithPath("value[].sender_nickname")
                                                 .description("보낸 사람 닉네임")
                                                 .optional(),
+                                        fieldWithPath("value[].sender_country_code")
+                                                .type(JsonFieldType.STRING)
+                                                .description(
+                                                        "LUT-905: 보낸 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO"
+                                                                + " alpha-2, 아니면 null")
+                                                .optional(),
                                         fieldWithPath("value[].item_id").description("상점 아이템 ID"),
                                         fieldWithPath("value[].item_name")
                                                 .description("아이템명 (기본·한국어, 아이템이 지워졌으면 null)")

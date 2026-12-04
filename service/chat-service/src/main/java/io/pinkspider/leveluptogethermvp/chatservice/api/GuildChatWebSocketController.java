@@ -63,6 +63,7 @@ public class GuildChatWebSocketController {
                             .guildId(response.getGuildId())
                             .senderId(response.getSenderId())
                             .senderNickname(response.getSenderNickname())
+                            .senderCountryCode(response.getSenderCountryCode())
                             .messageType(response.getMessageType())
                             .content(response.getContent())
                             .imageUrl(response.getImageUrl())

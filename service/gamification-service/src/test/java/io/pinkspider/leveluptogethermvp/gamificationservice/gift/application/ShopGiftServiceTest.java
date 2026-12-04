@@ -192,7 +192,8 @@ class ShopGiftServiceTest {
                     .thenReturn(
                             Map.of(
                                     SENDER,
-                                    new UserProfileInfo(SENDER, "보낸이", null, 3, null, null, null)));
+                                    new UserProfileInfo(
+                                            SENDER, "보낸이", null, 3, null, null, null, "KR")));
 
             List<ShopGiftReceivedResponse> result = service.getUnopened(RECIPIENT);
 
@@ -201,6 +202,8 @@ class ShopGiftServiceTest {
             assertThat(first.giftId()).isEqualTo(2L);
             assertThat(first.senderUserId()).isEqualTo(SENDER);
             assertThat(first.senderNickname()).isEqualTo("보낸이");
+            assertThat(first.senderCountryCode()).isEqualTo("KR"); // LUT-905
+            assertThat(result.get(1).senderCountryCode()).isNull(); // 없는 보낸 사람
             assertThat(first.itemId()).isEqualTo(7L);
             assertThat(first.itemName()).isEqualTo("별빛 날개");
             assertThat(first.itemNameEn()).isEqualTo("Starlight Wings");

@@ -157,7 +157,9 @@ public class HomeService {
                             titleInfo.rightColorCode(),
                             earnedExp,
                             rank++,
-                            itemRarityMap.getOrDefault(odayUserId, List.of())));
+                            itemRarityMap.getOrDefault(odayUserId, List.of()),
+                            // LUT-905: 공개 국가(국기 표시를 켠 유저만)
+                            user.getPublicCountryCode()));
         }
 
         return result;
@@ -309,7 +311,9 @@ public class HomeService {
                             titleInfo.rightColorCode(),
                             expByUserId.getOrDefault(userId, 0L),
                             result.size() + 1,
-                            itemRarityMap.getOrDefault(userId, List.of())));
+                            itemRarityMap.getOrDefault(userId, List.of()),
+                            // LUT-905: 공개 국가(국기 표시를 켠 유저만)
+                            user.getPublicCountryCode()));
             addedUserIds.add(userId);
         }
     }

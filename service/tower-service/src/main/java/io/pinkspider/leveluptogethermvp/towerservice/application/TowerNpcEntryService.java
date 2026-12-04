@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.towerservice.application;
 
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.leveluptogethermvp.towerservice.application.chat.TowerChatModerationService;
@@ -210,7 +211,8 @@ public class TowerNpcEntryService {
                 saved.getVisitorNo(),
                 email != null,
                 moderation.masked());
-        return TowerNpcEntryView.from(saved);
+        // LUT-905: 로그인 작성자 국기(방문객은 null)
+        return TowerNpcEntryView.from(saved, PublicCountryCodes.loadOne(userQueryFacade, userId));
     }
 
     /** 공개 글 덜 보여 준 순으로 — 쓰기 트랜잭션인 이유는 노출 수 일괄 +1 */
@@ -229,8 +231,15 @@ public class TowerNpcEntryService {
         if (!picked.isEmpty()) {
             entryRepository.incrementViewCount(picked.stream().map(TowerNpcEntry::getId).toList());
         }
+        // LUT-905: 로그인 작성자 국기 — 한 번에(방문객·시드 글은 user_id 가 없어 null)
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacade, picked.stream().map(TowerNpcEntry::getUserId).toList());
         return new TowerNpcEntryRandomResponse(
-                picked.stream().map(TowerNpcEntryView::from).toList(), total);
+                picked.stream()
+                        .map(e -> TowerNpcEntryView.from(e, codes.of(e.getUserId())))
+                        .toList(),
+                total);
     }
 
     @Transactional(transactionManager = "towerTransactionManager")

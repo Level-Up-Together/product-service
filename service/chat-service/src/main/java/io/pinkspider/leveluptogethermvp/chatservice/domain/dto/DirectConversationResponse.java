@@ -30,6 +30,10 @@ public class DirectConversationResponse {
     @JsonProperty("other_user_nickname")
     private String otherUserNickname;
 
+    /** LUT-905: 대화 상대 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null */
+    @JsonProperty("other_user_country_code")
+    private String otherUserCountryCode;
+
     @JsonProperty("other_user_profile_image")
     private String otherUserProfileImage;
 

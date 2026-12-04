@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.guildservice.application;
 
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.event.GuildInvitationEvent;
 import io.pinkspider.global.event.GuildJoinedEvent;
 import io.pinkspider.global.event.GuildMemberJoinedChatNotifyEvent;
@@ -114,7 +115,8 @@ public class GuildInvitationService {
                 saved.getId());
 
         String inviteeNickname = userQueryFacadeService.getUserNickname(inviteeId);
-        return GuildInvitationResponse.from(saved, inviterNickname, inviteeNickname);
+        return withCountryCodes(
+                GuildInvitationResponse.from(saved, inviterNickname, inviteeNickname));
     }
 
     /**
@@ -203,7 +205,8 @@ public class GuildInvitationService {
         String inviterNickname = userQueryFacadeService.getUserNickname(invitation.getInviterId());
         String inviteeNickname = userQueryFacadeService.getUserNickname(invitation.getInviteeId());
 
-        return GuildInvitationResponse.from(invitation, inviterNickname, inviteeNickname);
+        return withCountryCodes(
+                GuildInvitationResponse.from(invitation, inviterNickname, inviteeNickname));
     }
 
     /**
@@ -283,6 +286,8 @@ public class GuildInvitationService {
 
         // 초대 받는 사람 닉네임 조회
         String inviteeNickname = userQueryFacadeService.getUserNickname(userId);
+        // LUT-905: 초대한 사람(프로필)·받은 사람(나) 공개 국가
+        String inviteeCountryCode = PublicCountryCodes.loadOne(userQueryFacadeService, userId);
 
         return validInvitations.stream()
                 .map(
@@ -299,11 +304,16 @@ public class GuildInvitationService {
                             int currentLevel =
                                     guild.getCurrentLevel() != null ? guild.getCurrentLevel() : 1;
                             return GuildInvitationResponse.fromReceived(
-                                    inv,
-                                    inviterNickname,
-                                    inviteeNickname,
-                                    memberCount,
-                                    currentLevel);
+                                            inv,
+                                            inviterNickname,
+                                            inviteeNickname,
+                                            memberCount,
+                                            currentLevel)
+                                    .withCountryCodes(
+                                            inviterProfile != null
+                                                    ? inviterProfile.countryCode()
+                                                    : null,
+                                            inviteeCountryCode);
                         })
                 .toList();
     }
@@ -349,9 +359,27 @@ public class GuildInvitationService {
                                             ? inviteeProfile.nickname()
                                             : "알 수 없는 사용자";
                             return GuildInvitationResponse.from(
-                                    inv, inviterNickname, inviteeNickname);
+                                            inv, inviterNickname, inviteeNickname)
+                                    // LUT-905: 공개 국가 — 프로필 값
+                                    .withCountryCodes(
+                                            inviterProfile != null
+                                                    ? inviterProfile.countryCode()
+                                                    : null,
+                                            inviteeProfile != null
+                                                    ? inviteeProfile.countryCode()
+                                                    : null);
                         })
                 .toList();
+    }
+
+    /** LUT-905: 단건 응답 — 초대한 사람·받은 사람 공개 국가를 한 번에 읽어 붙인다 */
+    private GuildInvitationResponse withCountryCodes(GuildInvitationResponse response) {
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacadeService,
+                        java.util.Arrays.asList(response.inviterId(), response.inviteeId()));
+        return response.withCountryCodes(
+                codes.of(response.inviterId()), codes.of(response.inviteeId()));
     }
 
     /** 마스터 또는 부마스터 권한 검증 */

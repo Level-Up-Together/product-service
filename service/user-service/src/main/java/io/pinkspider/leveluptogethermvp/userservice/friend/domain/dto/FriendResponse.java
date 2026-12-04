@@ -21,6 +21,10 @@ public class FriendResponse {
     private Long friendshipId;
     private String friendId;
     private String friendNickname;
+
+    /** LUT-905: 친구(차단 목록이면 차단한 상대) 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null */
+    private String friendCountryCode;
+
     private String friendProfileImageUrl;
     private Integer friendLevel;
 
@@ -55,6 +59,7 @@ public class FriendResponse {
             Friendship friendship,
             String currentUserId,
             String friendNickname,
+            String friendCountryCode,
             String profileImageUrl,
             Integer level,
             String leftTitle,
@@ -71,6 +76,7 @@ public class FriendResponse {
                 .friendshipId(friendship.getId())
                 .friendId(friendId)
                 .friendNickname(friendNickname)
+                .friendCountryCode(friendCountryCode)
                 .friendProfileImageUrl(profileImageUrl)
                 .friendLevel(level)
                 .friendTitle(leftTitle)

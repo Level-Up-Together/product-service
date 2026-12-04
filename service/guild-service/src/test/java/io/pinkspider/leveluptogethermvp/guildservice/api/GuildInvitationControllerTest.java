@@ -81,10 +81,18 @@ class GuildInvitationControllerTest {
                 .optional(),
         fieldWithPath("value.inviter_id").type(JsonFieldType.STRING).description("초대자 ID"),
         fieldWithPath("value.inviter_nickname").type(JsonFieldType.STRING).description("초대자 닉네임"),
+        fieldWithPath("value.inviter_country_code")
+                .type(JsonFieldType.STRING)
+                .description("LUT-905: 초대한 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null")
+                .optional(),
         fieldWithPath("value.invitee_id").type(JsonFieldType.STRING).description("초대 대상자 ID"),
         fieldWithPath("value.invitee_nickname")
                 .type(JsonFieldType.STRING)
                 .description("초대 대상자 닉네임"),
+        fieldWithPath("value.invitee_country_code")
+                .type(JsonFieldType.STRING)
+                .description("LUT-905: 초대받은 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null")
+                .optional(),
         fieldWithPath("value.message").type(JsonFieldType.STRING).description("초대 메시지").optional(),
         fieldWithPath("value.status")
                 .type(JsonFieldType.STRING)
@@ -109,10 +117,18 @@ class GuildInvitationControllerTest {
                 .optional(),
         fieldWithPath("value[].inviter_id").type(JsonFieldType.STRING).description("초대자 ID"),
         fieldWithPath("value[].inviter_nickname").type(JsonFieldType.STRING).description("초대자 닉네임"),
+        fieldWithPath("value[].inviter_country_code")
+                .type(JsonFieldType.STRING)
+                .description("LUT-905: 초대한 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null")
+                .optional(),
         fieldWithPath("value[].invitee_id").type(JsonFieldType.STRING).description("초대 대상자 ID"),
         fieldWithPath("value[].invitee_nickname")
                 .type(JsonFieldType.STRING)
                 .description("초대 대상자 닉네임"),
+        fieldWithPath("value[].invitee_country_code")
+                .type(JsonFieldType.STRING)
+                .description("LUT-905: 초대받은 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null")
+                .optional(),
         fieldWithPath("value[].message")
                 .type(JsonFieldType.STRING)
                 .description("초대 메시지")
@@ -205,7 +221,9 @@ class GuildInvitationControllerTest {
                                                                 INVITATION_VALUE_FIELDS[8],
                                                                 INVITATION_VALUE_FIELDS[9],
                                                                 INVITATION_VALUE_FIELDS[10],
-                                                                INVITATION_VALUE_FIELDS[11])
+                                                                INVITATION_VALUE_FIELDS[11],
+                                                                INVITATION_VALUE_FIELDS[12],
+                                                                INVITATION_VALUE_FIELDS[13])
                                                         .build())));
 
         // then
@@ -270,7 +288,9 @@ class GuildInvitationControllerTest {
                                                                 INVITATION_LIST_VALUE_FIELDS[9],
                                                                 INVITATION_LIST_VALUE_FIELDS[10],
                                                                 INVITATION_LIST_VALUE_FIELDS[11],
-                                                                INVITATION_LIST_VALUE_FIELDS[12])
+                                                                INVITATION_LIST_VALUE_FIELDS[12],
+                                                                INVITATION_LIST_VALUE_FIELDS[13],
+                                                                INVITATION_LIST_VALUE_FIELDS[14])
                                                         .build())));
 
         // then
@@ -331,6 +351,8 @@ class GuildInvitationControllerTest {
                                                                 INVITATION_LIST_VALUE_FIELDS[10],
                                                                 INVITATION_LIST_VALUE_FIELDS[11],
                                                                 INVITATION_LIST_VALUE_FIELDS[12],
+                                                                INVITATION_LIST_VALUE_FIELDS[13],
+                                                                INVITATION_LIST_VALUE_FIELDS[14],
                                                                 fieldWithPath(
                                                                                 "value[].guild_current_member_count")
                                                                         .type(JsonFieldType.NUMBER)
@@ -409,7 +431,9 @@ class GuildInvitationControllerTest {
                                                                 INVITATION_VALUE_FIELDS[8],
                                                                 INVITATION_VALUE_FIELDS[9],
                                                                 INVITATION_VALUE_FIELDS[10],
-                                                                INVITATION_VALUE_FIELDS[11])
+                                                                INVITATION_VALUE_FIELDS[11],
+                                                                INVITATION_VALUE_FIELDS[12],
+                                                                INVITATION_VALUE_FIELDS[13])
                                                         .build())));
 
         // then
