@@ -283,15 +283,17 @@ public interface ActivityFeedRepository extends JpaRepository<ActivityFeed, Long
 
     // 사용자의 모든 피드의 프로필 스냅샷 업데이트
     // LUT-276: 레벨은 작성 당시 스냅샷을 유지한다 — 닉네임/프로필 사진만 동기화
+    // LUT-904: 공개 국가(국기 표시를 켠 경우에만 코드, 아니면 null)도 같이 — 설정을 바꾸면 지난 글·댓글에도 반영된다
     @Modifying
     @Transactional(transactionManager = "feedTransactionManager")
     @Query(
             "UPDATE ActivityFeed f SET f.userNickname = :nickname, f.userProfileImageUrl ="
-                    + " :profileImageUrl WHERE f.userId = :userId")
+                + " :profileImageUrl, f.userCountryCode = :countryCode WHERE f.userId = :userId")
     int updateUserProfileByUserId(
             @Param("userId") String userId,
             @Param("nickname") String nickname,
-            @Param("profileImageUrl") String profileImageUrl);
+            @Param("profileImageUrl") String profileImageUrl,
+            @Param("countryCode") String countryCode);
 
     // ===== Admin 내부 API용 쿼리 =====
 

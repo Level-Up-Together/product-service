@@ -50,6 +50,12 @@ public class UserQueryFacadeService implements UserQueryFacade {
         return userProfileCacheService.getUserEmail(userId);
     }
 
+    /** LUT-904: 공개 국가 코드 — 프로필 전체(레벨·칭호) 대신 users 한 행만 읽는다 */
+    @Override
+    public String getPublicCountryCode(String userId) {
+        return userProfileCacheService.getPublicCountryCode(userId);
+    }
+
     // ========== 캐시 무효화 ==========
 
     public void evictUserProfileCache(String userId) {

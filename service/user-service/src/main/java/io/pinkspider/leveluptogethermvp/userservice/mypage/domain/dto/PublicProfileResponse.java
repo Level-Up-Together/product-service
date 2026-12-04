@@ -26,6 +26,9 @@ public class PublicProfileResponse {
     private EquippedTitleInfo leftTitle;
     private EquippedTitleInfo rightTitle;
 
+    // LUT-904: 닉네임 옆 국기 — 국가를 고르고 표시를 켠 경우에만 ISO alpha-2 코드, 아니면 null (본인 프로필도 같은 규칙)
+    private String countryCode;
+
     // 레벨 정보
     private Integer level;
 

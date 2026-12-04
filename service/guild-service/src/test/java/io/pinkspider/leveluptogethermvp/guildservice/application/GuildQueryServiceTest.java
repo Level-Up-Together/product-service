@@ -740,6 +740,26 @@ class GuildQueryServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-904: 길드원 응답에 프로필의 공개 국가(켠 멤버만)가 담긴다")
+        void getGuildMembers_setsPublicCountry() {
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            lenient().when(guildMemberRepository.isActiveMember(1L, testMasterId)).thenReturn(true);
+            when(guildMemberRepository.findActiveMembers(1L)).thenReturn(List.of(testMasterMember));
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of(testMasterId));
+            when(userQueryFacadeService.getUserProfiles(anyList()))
+                    .thenReturn(
+                            java.util.Map.of(
+                                    testMasterId,
+                                    new UserProfileInfo(
+                                            testMasterId, "마스터", null, 7, null, null, null, "KR")));
+
+            List<GuildMemberResponse> result = guildQueryService.getGuildMembers(1L, testMasterId);
+
+            assertThat(result.get(0).getCountryCode()).isEqualTo("KR");
+        }
+
+        @Test
         @DisplayName("QA-193: profile.level이 null이면 1로 fallback 한다")
         void getGuildMembers_levelNull_fallbackToOne() {
             // given

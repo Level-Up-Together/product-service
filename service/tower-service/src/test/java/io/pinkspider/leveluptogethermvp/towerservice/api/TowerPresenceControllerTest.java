@@ -89,8 +89,8 @@ class TowerPresenceControllerTest {
                                                 1000,
                                                 "MISSION",
                                                 null,
-                                                new TowerInstanceEvent.MissionInfo(
-                                                        "영어 단어 30개", 2L)),
+                                                new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L),
+                                                "KR"),
                                         new TowerPresenceView(
                                                 8L, null, "VISITOR", 4821, null, null, null,
                                                 List.of(), 1380, 1010, "REST", null, null)),
@@ -176,6 +176,12 @@ class TowerPresenceControllerTest {
                                                         .optional(),
                                                 fieldWithPath("value.occupants[].picture")
                                                         .description("프로필 썸네일 URL")
+                                                        .optional(),
+                                                fieldWithPath("value.occupants[].country_code")
+                                                        .description(
+                                                                "닉네임 옆 국기 — 국기 표시를 켠 로그인 유저만 ISO"
+                                                                    + " 3166-1 alpha-2 국가 코드, 아니면"
+                                                                    + " 내리지 않는다 (LUT-904, 방문객은 없음)")
                                                         .optional(),
                                                 fieldWithPath("value.occupants[].level")
                                                         .description("레벨 (방문객은 없음, LEVEL 이벤트로 갱신)")

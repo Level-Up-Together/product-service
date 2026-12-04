@@ -4,6 +4,8 @@ import io.pinkspider.global.annotation.CurrentUser;
 import io.pinkspider.global.api.ApiResult;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.application.MyPageService;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.BioUpdateRequest;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingRequest;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse.ProfileInfo;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.NicknameCheckResponse;
@@ -130,6 +132,20 @@ public class MyPageController {
 
         myPageService.updatePreferredTimezone(userId, request.get("preferred_timezone"));
         return ResponseEntity.ok(ApiResult.getBase());
+    }
+
+    /**
+     * LUT-904: 닉네임 옆 국기 설정 — 국가(ISO 3166-1 alpha-2)와 표시 여부. 잘못된 국가·국가 없이 표시 켜기는 400.
+     *
+     * @return 저장한 값(내 값 — 표시를 꺼도 국가는 그대로)
+     */
+    @PutMapping("/country")
+    public ResponseEntity<ApiResult<CountrySettingResponse>> updateCountry(
+            @CurrentUser String userId, @RequestBody CountrySettingRequest request) {
+
+        CountrySettingResponse response = myPageService.updateCountry(userId, request);
+        return ResponseEntity.ok(
+                ApiResult.<CountrySettingResponse>builder().value(response).build());
     }
 
     @PutMapping("/bio")

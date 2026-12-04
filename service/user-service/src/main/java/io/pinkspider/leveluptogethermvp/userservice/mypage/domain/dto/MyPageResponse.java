@@ -103,5 +103,9 @@ public class MyPageResponse {
         // LUT-723: 구독자 연속 실천 방어권 — 이번 달 남은 개수(비구독자 0)·마지막으로 방어된 날(유저 로컬, 없으면 null)
         private Integer practiceShieldsRemaining;
         private java.time.LocalDate lastPracticeShieldDate;
+
+        // LUT-904: 닉네임 옆 국기 설정(내 값) — 고른 국가(ISO alpha-2, 안 고르면 null)·표시 여부. 표시를 꺼도 국가는 그대로 내려간다
+        private String countryCode;
+        private Boolean showCountryFlag;
     }
 }

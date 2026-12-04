@@ -192,9 +192,11 @@ public class TowerPresenceService implements TowerPresenceGateway {
                                                         ? avatar.picture()
                                                         : old.picture(),
                                                 avatar.levelLoaded() ? avatar.level() : old.level(),
-                                                avatar.itemsLoaded()
-                                                        ? avatar.items()
-                                                        : old.items()))
+                                                avatar.itemsLoaded() ? avatar.items() : old.items(),
+                                                // LUT-904: 공개 국가는 프로필과 같은 묶음 — 실패하면 지금 값 유지
+                                                avatar.profileLoaded()
+                                                        ? avatar.countryCode()
+                                                        : old.countryCode()))
                         .orElseGet(() -> build(occupant, false, now, null, avatar));
         store.save(presence);
         publisher.publishToInstance(
@@ -276,14 +278,16 @@ public class TowerPresenceService implements TowerPresenceGateway {
             List<TowerAvatarItem> items,
             boolean profileLoaded,
             boolean levelLoaded,
-            boolean itemsLoaded) {}
+            boolean itemsLoaded,
+            String countryCode) {}
 
     private Avatar loadAvatar(@Nullable String userId) {
         if (userId == null) {
-            return new Avatar(null, null, null, List.of(), true, true, true);
+            return new Avatar(null, null, null, List.of(), true, true, true, null);
         }
         String nickname = null;
         String picture = null;
+        String countryCode = null;
         Integer level = null;
         List<TowerAvatarItem> items = List.of();
         boolean profileLoaded = false;
@@ -294,6 +298,8 @@ public class TowerPresenceService implements TowerPresenceGateway {
             if (profile != null) {
                 nickname = profile.nickname();
                 picture = profile.picture();
+                // LUT-904: 공개 국가(국기 표시를 켠 유저만, 아니면 null)
+                countryCode = profile.countryCode();
                 level = profile.level();
                 profileLoaded = true;
                 levelLoaded = level != null;
@@ -322,7 +328,15 @@ public class TowerPresenceService implements TowerPresenceGateway {
         if (level == null) {
             level = 1;
         }
-        return new Avatar(nickname, picture, level, items, profileLoaded, levelLoaded, itemsLoaded);
+        return new Avatar(
+                nickname,
+                picture,
+                level,
+                items,
+                profileLoaded,
+                levelLoaded,
+                itemsLoaded,
+                countryCode);
     }
 
     private TowerPresence build(
@@ -361,7 +375,8 @@ public class TowerPresenceService implements TowerPresenceGateway {
                 occupant.isAutoSeated(),
                 now,
                 TowerVisitorTag.of(occupant.getVisitorKey()),
-                occupant.isMissionActive() ? mission : null);
+                occupant.isMissionActive() ? mission : null,
+                avatar.countryCode());
     }
 
     private WalkableMask.Point restorePosition(int floorNumber, Integer x, Integer y) {

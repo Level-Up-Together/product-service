@@ -571,6 +571,8 @@ public class GuildMemberService {
         if (profile != null) {
             response.setNickname(profile.nickname());
             response.setProfileImageUrl(profile.picture());
+            // LUT-904: 공개 국가(국기 표시를 켠 멤버만)
+            response.setCountryCode(profile.countryCode());
             response.setUserLevel(profile.level() != null ? profile.level() : 1);
             try {
                 // LUT-255: 한국어 고정 캐시(getDetailedEquippedTitleInfo) 대신

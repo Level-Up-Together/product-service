@@ -64,6 +64,10 @@ public class ActivityFeed extends LocalDateTimeBaseEntity {
     @Comment("사용자 프로필 이미지")
     private String userProfileImageUrl;
 
+    @Column(name = "user_country_code", length = 2)
+    @Comment("작성자 공개 국가 스냅샷 (LUT-904, 국기 표시를 켠 경우에만 ISO alpha-2, 아니면 NULL)")
+    private String userCountryCode;
+
     @Column(name = "user_level")
     @Comment("사용자 레벨 (피드 생성 시점)")
     @Builder.Default

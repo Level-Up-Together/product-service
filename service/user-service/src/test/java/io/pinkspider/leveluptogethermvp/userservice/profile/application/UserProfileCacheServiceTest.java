@@ -143,4 +143,46 @@ class UserProfileCacheServiceTest {
             userProfileCacheService.evictUserProfileCache(userId);
         }
     }
+
+    @Nested
+    @DisplayName("LUT-904: 공개 국가")
+    class PublicCountryTest {
+
+        private Users userWithCountry(String userId, String code, boolean show) {
+            Users user = Users.builder().nickname("닉").build();
+            setId(user, userId);
+            user.updateCountry(code, show);
+            return user;
+        }
+
+        @Test
+        @DisplayName("프로필에는 표시를 켠 경우에만 국가가 담긴다")
+        void profileCarriesOnlyShownCountry() {
+            when(userRepository.findById("shown"))
+                    .thenReturn(Optional.of(userWithCountry("shown", "KR", true)));
+            when(userRepository.findById("hidden"))
+                    .thenReturn(Optional.of(userWithCountry("hidden", "KR", false)));
+            when(gamificationQueryFacadeService.getCombinedEquippedTitleInfo(
+                            org.mockito.ArgumentMatchers.anyString()))
+                    .thenReturn(new TitleInfoDto(null, null, null));
+
+            assertThat(userProfileCacheService.getUserProfile("shown").countryCode())
+                    .isEqualTo("KR");
+            assertThat(userProfileCacheService.getUserProfile("hidden").countryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("getPublicCountryCode: 켠 유저는 코드, 끈 유저·없는 유저는 null")
+        void publicCountryCode() {
+            when(userRepository.findById("shown"))
+                    .thenReturn(Optional.of(userWithCountry("shown", "JP", true)));
+            when(userRepository.findById("hidden"))
+                    .thenReturn(Optional.of(userWithCountry("hidden", "JP", false)));
+            when(userRepository.findById("none")).thenReturn(Optional.empty());
+
+            assertThat(userProfileCacheService.getPublicCountryCode("shown")).isEqualTo("JP");
+            assertThat(userProfileCacheService.getPublicCountryCode("hidden")).isNull();
+            assertThat(userProfileCacheService.getPublicCountryCode("none")).isNull();
+        }
+    }
 }

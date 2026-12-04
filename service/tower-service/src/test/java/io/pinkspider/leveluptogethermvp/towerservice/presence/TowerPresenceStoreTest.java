@@ -122,6 +122,26 @@ class TowerPresenceStoreTest {
     }
 
     @Test
+    @DisplayName(
+            "LUT-904: 공개 국가도 Redis 를 오간다 · 옛 형식(country_code 없음)은 null 로 읽는다(롤링 배포 중 옛 서버와 공존)")
+    void countryRoundTripAndCompatibility() throws Exception {
+        TowerPresence withCountry = presence.withAvatar("닉", null, 3, List.of(), "KR");
+        store.save(withCountry);
+        ArgumentCaptor<Object> json = ArgumentCaptor.forClass(Object.class);
+        verify(hash).put(eq("tower:presence:9"), eq("7"), json.capture());
+        assertThat(json.getValue().toString()).contains("\"country_code\":\"KR\"");
+        when(hash.get("tower:presence:9", "7")).thenReturn(json.getValue());
+        assertThat(store.find(9L, 7L)).contains(withCountry);
+        assertThat(store.find(9L, 7L).orElseThrow().toView().countryCode()).isEqualTo("KR");
+
+        // 옛 서버가 쓴 JSON — country_code 가 없다
+        String old = om.writeValueAsString(presence).replace(",\"country_code\":null", "");
+        assertThat(old).doesNotContain("country_code");
+        when(hash.get("tower:presence:9", "7")).thenReturn(old);
+        assertThat(store.find(9L, 7L).orElseThrow().countryCode()).isNull();
+    }
+
+    @Test
     @DisplayName("세션 묶기·풀기: 점유자의 현재 세션일 때만 점유자 키를 지우고 묶음을 돌려준다 (재접속 뒤 옛 세션 끊김 무시)")
     void sessionBinding() {
         store.bindSession("s1", new TowerSessionBinding(9L, 7L));

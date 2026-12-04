@@ -121,6 +121,18 @@ public class Users extends LocalDateTimeBaseEntity {
     @Column(name = "preferred_feed_visibility", length = 20, nullable = false)
     private String preferredFeedVisibility = "PUBLIC";
 
+    /**
+     * LUT-904: 유저가 직접 고른 국가(ISO 3166-1 alpha-2 대문자, null = 안 고름). 로그인 IP 국가({@code
+     * last_login_country_code})와 다르다 — 접속 위치는 국적으로 쓰지 않는다.
+     */
+    @Column(name = "country_code", length = 2)
+    private String countryCode;
+
+    /** LUT-904: 닉네임 옆에 국기를 보여 줄지(기본 꺼짐). 국가가 없으면 늘 false. */
+    @lombok.Builder.Default
+    @Column(name = "show_country_flag", nullable = false)
+    private boolean showCountryFlag = false;
+
     /** 신고 처리로 정지된 누적 횟수. 영구강퇴 자동 전환 임계값 판정에 사용. */
     @lombok.Builder.Default
     @Column(name = "suspension_count", nullable = false)
@@ -189,6 +201,23 @@ public class Users extends LocalDateTimeBaseEntity {
         this.preferredFeedVisibility = preferredFeedVisibility;
     }
 
+    /**
+     * LUT-904: 국가·국기 표시 설정. 값 검증({@code CountryCodePolicy})은 호출부가 먼저 한다. 국가가 없으면 표시도 끈다(국가 없이 켜진
+     * 상태를 만들지 않는다).
+     */
+    public void updateCountry(String countryCode, boolean showCountryFlag) {
+        this.countryCode = countryCode;
+        this.showCountryFlag = countryCode != null && showCountryFlag;
+    }
+
+    /**
+     * LUT-904: 다른 사람에게 보여 줄 국가 — 국가를 고르고 표시를 켠 경우에만 코드, 아니면 null. 공개 응답·스냅샷에는 반드시 이 값을 쓴다(숨긴 사람의
+     * 국가가 새지 않게).
+     */
+    public String getPublicCountryCode() {
+        return showCountryFlag && countryCode != null ? countryCode : null;
+    }
+
     public void updateLastLoginInfo(String ip, String country, String countryCode) {
         this.lastLoginIp = ip;
         this.lastLoginCountry = country;
@@ -234,6 +263,9 @@ public class Users extends LocalDateTimeBaseEntity {
         this.nickname = "탈퇴한 사용자";
         this.picture = null;
         this.bio = null;
+        // LUT-904: 국적도 개인정보 — 익명화 때 지운다
+        this.countryCode = null;
+        this.showCountryFlag = false;
         // LUT-477: revoke 는 withdraw 전에 수행됨 — 사용 끝난 토큰은 보관하지 않는다
         this.appleRefreshToken = null;
         this.appleClientId = null;
