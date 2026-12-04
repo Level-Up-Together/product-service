@@ -90,6 +90,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userNickname)
                         .userProfileImageUrl(userProfileImageUrl)
+                        .userCountryCode(getPublicCountryCodeSafe(userId))
                         .userLevel(userLevel != null ? userLevel : 1)
                         .userTitle(userTitle)
                         .userTitleRarity(userTitleRarity)
@@ -143,6 +144,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userProfile.nickname())
                         .userProfileImageUrl(userProfile.picture())
+                        .userCountryCode(userProfile.countryCode())
                         .userTitle(titleInfo.name())
                         .userTitleRarity(titleInfo.rarity())
                         .userTitleColorCode(titleInfo.colorCode())
@@ -311,6 +313,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userProfile.nickname())
                         .userProfileImageUrl(userProfile.picture())
+                        .userCountryCode(userProfile.countryCode())
                         .userLevel(userProfile.level())
                         .content(request.getContent())
                         .parent(parent)
@@ -779,6 +782,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userNickname)
                         .userProfileImageUrl(userProfileImageUrl)
+                        .userCountryCode(getPublicCountryCodeSafe(userId))
                         .userLevel(userLevel != null ? userLevel : 1)
                         .userTitle(userTitle)
                         .userTitleRarity(userTitleRarity)
@@ -1015,6 +1019,19 @@ public class FeedCommandService {
                 detailedTitle.leftRarity(),
                 detailedTitle.rightTitle(),
                 detailedTitle.rightRarity());
+    }
+
+    /**
+     * LUT-904: 작성자의 공개 국가(국기 표시를 켠 경우에만 코드) — 시스템이 만드는 피드는 호출부가 닉네임·사진만 넘기므로 여기서 읽는다. 국기는 부가 정보라
+     * 조회에 실패해도 피드는 만든다(국기 없음).
+     */
+    private String getPublicCountryCodeSafe(String userId) {
+        try {
+            return userQueryFacadeService.getPublicCountryCode(userId);
+        } catch (Exception e) {
+            log.warn("공개 국가 조회 실패 - 국기 없이 생성: userId={}, error={}", userId, e.getMessage());
+            return null;
+        }
     }
 
     /** 좌/우 칭호 상세 정보를 안전하게 조회 (실패 시 빈 정보 반환) */

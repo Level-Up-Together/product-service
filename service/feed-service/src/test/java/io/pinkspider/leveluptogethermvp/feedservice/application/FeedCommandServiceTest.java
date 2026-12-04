@@ -2314,4 +2314,147 @@ class FeedCommandServiceTest {
             verify(activityFeedImageRepository).deleteByFeedId(1L);
         }
     }
+
+    @Nested
+    @DisplayName("LUT-904: 작성자 공개 국가 스냅샷")
+    class AuthorCountrySnapshotTest {
+
+        private UserProfileInfo profileWithCountry(String countryCode) {
+            return new UserProfileInfo(
+                    TEST_USER_ID, "테스트유저", "pic", 5, null, null, null, countryCode);
+        }
+
+        @Test
+        @DisplayName("직접 만든 피드는 프로필의 공개 국가를 스냅샷으로 남기고 응답 country_code 로 내린다")
+        void createFeed_snapshotsCountry() {
+            when(userQueryFacadeService.userExistsById(TEST_USER_ID)).thenReturn(true);
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profileWithCountry("KR"));
+            when(gamificationQueryFacadeService.getCombinedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(new TitleInfoDto(null, null, null));
+            when(gamificationQueryFacadeService.getDetailedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(EMPTY_DETAILED_TITLE);
+            when(activityFeedRepository.save(any(ActivityFeed.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            ActivityFeedResponse result =
+                    feedCommandService.createFeed(TEST_USER_ID, createTestFeedRequest());
+
+            ArgumentCaptor<ActivityFeed> captor = ArgumentCaptor.forClass(ActivityFeed.class);
+            verify(activityFeedRepository).save(captor.capture());
+            assertThat(captor.getValue().getUserCountryCode()).isEqualTo("KR");
+            assertThat(result.getCountryCode()).isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("댓글은 프로필의 공개 국가를 스냅샷으로 남긴다 — 숨긴 작성자는 null")
+        void addComment_snapshotsCountry() {
+            ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
+            when(activityFeedRepository.findById(1L)).thenReturn(Optional.of(feed));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profileWithCountry("JP"), profileWithCountry(null));
+            when(feedCommentRepository.save(any(FeedComment.class)))
+                    .thenAnswer(
+                            inv -> {
+                                FeedComment c = inv.getArgument(0);
+                                setId(c, 10L);
+                                return c;
+                            });
+
+            FeedCommentResponse shown =
+                    feedCommandService.addComment(
+                            1L, TEST_USER_ID, createTestCommentRequest("보이는 국기"));
+            FeedCommentResponse hidden =
+                    feedCommandService.addComment(
+                            1L, TEST_USER_ID, createTestCommentRequest("숨긴 국기"));
+
+            assertThat(shown.getCountryCode()).isEqualTo("JP");
+            assertThat(hidden.getCountryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("시스템 활동 피드·미션 공유 피드는 공개 국가만 따로 읽어 남긴다")
+        void systemFeeds_readPublicCountry() {
+            when(userQueryFacadeService.getPublicCountryCode(TEST_USER_ID)).thenReturn("SA");
+            when(gamificationQueryFacadeService.getDetailedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(EMPTY_DETAILED_TITLE);
+            when(activityFeedRepository.save(any(ActivityFeed.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            ActivityFeed activity =
+                    feedCommandService.createActivityFeed(
+                            TEST_USER_ID,
+                            "테스트유저",
+                            null,
+                            5,
+                            null,
+                            null,
+                            null,
+                            ActivityType.MISSION_COMPLETED,
+                            "미션 완료",
+                            null,
+                            null,
+                            null,
+                            null,
+                            FeedVisibility.PUBLIC,
+                            null,
+                            null,
+                            null);
+            ActivityFeed shared =
+                    feedCommandService.createMissionSharedFeed(
+                            TEST_USER_ID,
+                            "테스트유저",
+                            null,
+                            5,
+                            null,
+                            null,
+                            null,
+                            1L,
+                            2L,
+                            "미션",
+                            null,
+                            null,
+                            null,
+                            null,
+                            10,
+                            10);
+
+            assertThat(activity.getUserCountryCode()).isEqualTo("SA");
+            assertThat(shared.getUserCountryCode()).isEqualTo("SA");
+            assertThat(ActivityFeedResponse.from(shared).getCountryCode()).isEqualTo("SA");
+        }
+
+        @Test
+        @DisplayName("공개 국가 조회가 실패해도 피드는 국기 없이 만든다")
+        void systemFeed_countryLookupFails_createsWithoutFlag() {
+            when(userQueryFacadeService.getPublicCountryCode(TEST_USER_ID))
+                    .thenThrow(new RuntimeException("user db down"));
+            when(gamificationQueryFacadeService.getDetailedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(EMPTY_DETAILED_TITLE);
+            when(activityFeedRepository.save(any(ActivityFeed.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            ActivityFeed shared =
+                    feedCommandService.createMissionSharedFeed(
+                            TEST_USER_ID,
+                            "테스트유저",
+                            null,
+                            5,
+                            null,
+                            null,
+                            null,
+                            1L,
+                            2L,
+                            "미션",
+                            null,
+                            null,
+                            null,
+                            null,
+                            10,
+                            10);
+
+            assertThat(shared).isNotNull();
+            assertThat(shared.getUserCountryCode()).isNull();
+        }
+    }
 }

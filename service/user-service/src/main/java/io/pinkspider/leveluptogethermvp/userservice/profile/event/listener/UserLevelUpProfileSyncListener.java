@@ -33,7 +33,9 @@ public class UserLevelUpProfileSyncListener {
                             event.userId(),
                             profile.nickname(),
                             profile.picture(),
-                            event.newLevel()));
+                            event.newLevel(),
+                            // LUT-904: 받는 쪽(피드 스냅샷)이 국가도 이 값으로 덮어쓰므로 지금 공개 값을 함께 싣는다
+                            profile.countryCode()));
         } catch (Exception e) {
             log.warn("프로필 스냅샷 이벤트 발행 실패: userId={}", event.userId(), e);
         }

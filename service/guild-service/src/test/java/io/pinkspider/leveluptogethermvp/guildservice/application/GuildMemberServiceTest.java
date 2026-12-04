@@ -593,7 +593,8 @@ class GuildMemberServiceTest {
                     .thenReturn(Optional.of(targetMember));
             when(userQueryFacadeService.getUserProfile(testUserId))
                     .thenReturn(
-                            new UserProfileInfo(testUserId, "테스트유저", null, 1, null, null, null));
+                            new UserProfileInfo(
+                                    testUserId, "테스트유저", null, 1, null, null, null, "JP"));
 
             // when
             GuildMemberResponse response =
@@ -602,6 +603,8 @@ class GuildMemberServiceTest {
             // then
             assertThat(targetMember.getRole()).isEqualTo(GuildMemberRole.SUB_MASTER);
             assertThat(response.getRole()).isEqualTo(GuildMemberRole.SUB_MASTER);
+            // LUT-904: 공개 국가(켠 멤버만)
+            assertThat(response.getCountryCode()).isEqualTo("JP");
         }
 
         @Test

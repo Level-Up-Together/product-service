@@ -280,6 +280,7 @@ public class RankingService {
                             titleInfo.rightTitle(),
                             titleInfo.rightRarity());
         }
+        response.setCountryCode(profile.countryCode());
         enrichItemRarities(List.of(response));
         return response;
     }
@@ -341,7 +342,7 @@ public class RankingService {
             String profileImageUrl = profile != null ? profile.picture() : null;
             TitleInfo titleInfo = buildTitleInfoFromList(titleMap.get(exp.getUserId()), locale);
 
-            responses.add(
+            LevelRankingResponse response =
                     LevelRankingResponse.from(
                             exp,
                             ranks[from + i],
@@ -354,7 +355,10 @@ public class RankingService {
                             titleInfo.leftTitle(),
                             titleInfo.leftRarity(),
                             titleInfo.rightTitle(),
-                            titleInfo.rightRarity()));
+                            titleInfo.rightRarity());
+            // LUT-904: 공개 국가(국기 표시를 켠 유저만)
+            response.setCountryCode(profile != null ? profile.countryCode() : null);
+            responses.add(response);
         }
 
         enrichItemRarities(responses);
@@ -438,6 +442,7 @@ public class RankingService {
                             .userId(userId)
                             .nickname(profile != null ? profile.nickname() : null)
                             .profileImageUrl(profile != null ? profile.picture() : null)
+                            .countryCode(profile != null ? profile.countryCode() : null)
                             .equippedTitle(titleInfo.name())
                             .equippedTitleRarity(titleInfo.rarity())
                             .equippedTitleColorCode(titleInfo.colorCode())
@@ -508,6 +513,7 @@ public class RankingService {
                             .userId(userId)
                             .nickname(profile != null ? profile.nickname() : null)
                             .profileImageUrl(profile != null ? profile.picture() : null)
+                            .countryCode(profile != null ? profile.countryCode() : null)
                             .equippedTitle(titleInfo.name())
                             .equippedTitleRarity(titleInfo.rarity())
                             .equippedTitleColorCode(titleInfo.colorCode())
@@ -671,6 +677,7 @@ public class RankingService {
                         .userId(userId)
                         .nickname(profile != null ? profile.nickname() : null)
                         .profileImageUrl(profile != null ? profile.picture() : null)
+                        .countryCode(profile != null ? profile.countryCode() : null)
                         .equippedTitle(titleInfo.name())
                         .equippedTitleRarity(titleInfo.rarity())
                         .equippedTitleColorCode(titleInfo.colorCode())
@@ -757,6 +764,7 @@ public class RankingService {
                             .userId(userId)
                             .nickname(profile != null ? profile.nickname() : null)
                             .profileImageUrl(profile != null ? profile.picture() : null)
+                            .countryCode(profile != null ? profile.countryCode() : null)
                             .equippedTitle(titleInfo.name())
                             .equippedTitleRarity(titleInfo.rarity())
                             .equippedTitleColorCode(titleInfo.colorCode())
@@ -1003,6 +1011,7 @@ public class RankingService {
                         .userId(userId)
                         .nickname(profile != null ? profile.nickname() : null)
                         .profileImageUrl(profile != null ? profile.picture() : null)
+                        .countryCode(profile != null ? profile.countryCode() : null)
                         .equippedTitle(titleInfo.name())
                         .equippedTitleRarity(titleInfo.rarity())
                         .equippedTitleColorCode(titleInfo.colorCode())

@@ -135,4 +135,20 @@ class UserLevelUpProfileSyncListenerTest {
             verify(eventPublisher).publishEvent(any(UserProfileChangedEvent.class));
         }
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("LUT-904: 재발행 이벤트에 지금 공개 국가를 싣는다 — 피드 스냅샷 국기가 레벨업으로 지워지지 않게")
+    void handleUserLevelUp_carriesPublicCountry() {
+        when(userProfileCacheService.getUserProfile(TEST_USER_ID))
+                .thenReturn(
+                        new UserProfileInfo(TEST_USER_ID, "닉네임", null, 4, null, null, null, "KR"));
+
+        listener.handleUserLevelUp(new UserLevelUpEvent(TEST_USER_ID, 5, 5000L));
+
+        org.mockito.ArgumentCaptor<UserProfileChangedEvent> captor =
+                org.mockito.ArgumentCaptor.forClass(UserProfileChangedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().countryCode()).isEqualTo("KR");
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().level()).isEqualTo(5);
+    }
 }

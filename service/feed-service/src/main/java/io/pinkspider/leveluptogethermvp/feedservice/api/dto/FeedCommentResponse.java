@@ -30,6 +30,10 @@ public class FeedCommentResponse {
     private String userId;
     private String userNickname;
     private String userProfileImageUrl;
+
+    // LUT-904: 댓글 작성자 닉네임 옆 국기 — 국기 표시를 켠 작성자만 ISO alpha-2 코드, 아니면 null (작성자 스냅샷)
+    private String countryCode;
+
     private Integer userLevel;
 
     // LUT-422: 댓글 유저 좌/우 칭호 — 조회 시점 장착 칭호를 locale 반영해 내려준다
@@ -119,6 +123,7 @@ public class FeedCommentResponse {
                 .userId(comment.getUserId())
                 .userNickname(comment.getUserNickname())
                 .userProfileImageUrl(comment.getUserProfileImageUrl())
+                .countryCode(comment.getUserCountryCode())
                 .userLevel(userLevel != null ? userLevel : comment.getUserLevel())
                 .content(comment.getContent())
                 .isDeleted(comment.getIsDeleted())

@@ -622,6 +622,44 @@ class TowerPresenceServiceTest {
     }
 
     @Test
+    @DisplayName(
+            "LUT-904 공개 국가: 등록·ENTER·스냅샷에 프로필의 공개 국가 · 다시 채우면 바뀌고(끄면 null) 프로필 조회가 실패하면 유지 ·"
+                    + " 방문객은 없음")
+    void publicCountryCode() {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, true);
+        when(userFacade.getUserProfile("u1"))
+                .thenReturn(new UserProfileInfo("u1", "닉", "pic.png", 3, null, null, null, "KR"));
+
+        TowerPresence registered = service.register(o, true);
+
+        assertThat(registered.countryCode()).isEqualTo("KR");
+        assertThat(registered.toView().countryCode()).isEqualTo("KR");
+        assertThat(published(9L, 0).occupant().countryCode()).isEqualTo("KR");
+        when(store.listByInstance(9L)).thenReturn(List.of(registered));
+        assertThat(service.snapshot(9L, null)).extracting("countryCode").containsExactly("KR");
+
+        // 국기를 끄면(공개 국가 null) 다시 채울 때 지운다
+        when(store.find(9L, 7L)).thenReturn(Optional.of(registered));
+        when(userFacade.getUserProfile("u1"))
+                .thenReturn(new UserProfileInfo("u1", "닉", "pic.png", 3, null, null, null, null));
+        TowerPresence hidden = service.refreshAvatar(o);
+        assertThat(hidden.countryCode()).isNull();
+        assertThat(hidden.toView().countryCode()).isNull();
+
+        // 프로필 조회 실패 — 지금 값 유지
+        when(store.find(9L, 7L))
+                .thenReturn(Optional.of(registered.withAvatar("닉", "pic.png", 3, List.of(), "JP")));
+        when(userFacade.getUserProfile("u1")).thenThrow(new IllegalStateException("user down"));
+        assertThat(service.refreshAvatar(o).countryCode()).isEqualTo("JP");
+
+        // 방문객 — 국가 없음
+        TowerOccupant visitor =
+                TowerOccupant.visitor(9L, 1, "k", 4821, 100, 200, LocalDateTime.now());
+        ReflectionTestUtils.setField(visitor, "id", 8L);
+        assertThat(service.register(visitor, true).countryCode()).isNull();
+    }
+
+    @Test
     @DisplayName("LUT-737 방문객은 아바타 데이터가 없어 그대로 · 장착 변경: 탑에 있으면 다시 채우고 true, 없으면 false")
     void visitorAndAvatarChanged() {
         TowerOccupant visitor = occupant(8L, 9L, 1, null, TowerOccupantKind.VISITOR, false);

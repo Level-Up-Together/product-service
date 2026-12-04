@@ -16,6 +16,9 @@ import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.application.MyPageService;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.application.exception.CountrySettingException;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingRequest;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse.EquippedTitleInfo;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse.ExperienceInfo;
@@ -430,6 +433,26 @@ class MyPageControllerTest {
                                                                                     + " (구독자만, 매달"
                                                                                     + " 2개, 비구독자 0"
                                                                                     + " — LUT-723)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.user_info.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "고른 국가(ISO 3166-1"
+                                                                                    + " alpha-2, 내"
+                                                                                    + " 값 — 표시를 꺼도"
+                                                                                    + " 내려간다), 안"
+                                                                                    + " 골랐으면 null"
+                                                                                    + " (LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.user_info.show_country_flag")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 표시 여부"
+                                                                                    + " (LUT-904,"
+                                                                                    + " 국가가 없으면"
+                                                                                    + " false)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.user_info.last_practice_shield_date")
@@ -1109,6 +1132,17 @@ class MyPageControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
                                                                         .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
+                                                                        .optional(),
                                                                 fieldWithPath("value.bio")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("자기소개")
@@ -1282,6 +1316,7 @@ class MyPageControllerTest {
                         .userId(targetUserId)
                         .nickname("다른유저")
                         .profileImageUrl("https://example.com/other-profile.jpg")
+                        .countryCode("KR")
                         .bio("다른 사람의 자기소개")
                         .level(10)
                         .rarity("RARE")
@@ -1341,6 +1376,17 @@ class MyPageControllerTest {
                                                                                 "value.profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath("value.bio")
                                                                         .type(JsonFieldType.STRING)
@@ -1572,6 +1618,17 @@ class MyPageControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
                                                                         .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
+                                                                        .optional(),
                                                                 fieldWithPath("value.bio")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("자기소개")
@@ -1770,6 +1827,17 @@ class MyPageControllerTest {
                                                                                 "value.profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath("value.bio")
                                                                         .type(JsonFieldType.STRING)
@@ -2445,5 +2513,111 @@ class MyPageControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    @Test
+    @DisplayName("PUT /api/v1/mypage/country : 닉네임 옆 국기 설정 (LUT-904)")
+    void updateCountryTest() throws Exception {
+        // given
+        when(myPageService.updateCountry(anyString(), any(CountrySettingRequest.class)))
+                .thenReturn(new CountrySettingResponse("KR", true));
+
+        // when
+        ResultActions resultActions =
+                mockMvc.perform(
+                                RestDocumentationRequestBuilders.put("/api/v1/mypage/country")
+                                        .with(user(MOCK_USER_ID))
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                "{\"country_code\":\"KR\",\"show_country_flag\":true}"))
+                        .andDo(
+                                MockMvcRestDocumentationWrapper.document(
+                                        "마이페이지-16. 닉네임 옆 국기 설정",
+                                        preprocessRequest(prettyPrint()),
+                                        preprocessResponse(prettyPrint()),
+                                        resource(
+                                                ResourceSnippetParameters.builder()
+                                                        .tag("MyPage")
+                                                        .description(
+                                                                "국가(ISO 3166-1 alpha-2)와 닉네임 옆 국기"
+                                                                    + " 표시 여부를 저장한다 (LUT-904). 국가는"
+                                                                    + " 소문자도 받아 대문자로 저장, null·빈 값이면"
+                                                                    + " 국가를 지우고 표시도 끈다. 목록에 없는 국가"
+                                                                    + " 400 030201, 국가 없이 표시 켜기 400"
+                                                                    + " 030202. 표시를 켠 경우에만"
+                                                                    + " 프로필·피드·랭킹·길드원·탑에 국가가 나간다")
+                                                        .requestFields(
+                                                                fieldWithPath("country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "국가 코드 (ISO 3166-1"
+                                                                                    + " alpha-2,"
+                                                                                    + " null = 국가"
+                                                                                    + " 지움)")
+                                                                        .optional(),
+                                                                fieldWithPath("show_country_flag")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 표시 (빠지면"
+                                                                                    + " false, 국가"
+                                                                                    + " 없이 true 면"
+                                                                                    + " 400)")
+                                                                        .optional())
+                                                        .responseFields(
+                                                                fieldWithPath("code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("응답 코드"),
+                                                                fieldWithPath("message")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("응답 메시지"),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "저장한 국가 (내 값, 안"
+                                                                                    + " 골랐으면 null)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.show_country_flag")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "저장한 국기 표시 여부 (국가가"
+                                                                                    + " 없으면 false)"))
+                                                        .build())));
+
+        // then
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.country_code").value("KR"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.show_country_flag").value(true));
+    }
+
+    @Test
+    @DisplayName("PUT /api/v1/mypage/country : 목록에 없는 국가는 400 030201 (LUT-904)")
+    void updateCountry_invalidCode_returns400() throws Exception {
+        when(myPageService.updateCountry(anyString(), any(CountrySettingRequest.class)))
+                .thenThrow(CountrySettingException.invalidCountry());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.put("/api/v1/mypage/country")
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"country_code\":\"XX\",\"show_country_flag\":true}"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("030201"));
+    }
+
+    @Test
+    @DisplayName("PUT /api/v1/mypage/country : 국가 없이 표시를 켜면 400 030202 (LUT-904)")
+    void updateCountry_flagWithoutCountry_returns400() throws Exception {
+        when(myPageService.updateCountry(anyString(), any(CountrySettingRequest.class)))
+                .thenThrow(CountrySettingException.flagRequiresCountry());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.put("/api/v1/mypage/country")
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"country_code\":null,\"show_country_flag\":true}"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("030202"));
     }
 }

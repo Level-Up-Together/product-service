@@ -32,6 +32,10 @@ public class GuildMemberResponse {
     // User info fields
     @Setter private String nickname;
     @Setter private String profileImageUrl;
+
+    // LUT-904: 닉네임 옆 국기 — 국기 표시를 켠 멤버만 ISO alpha-2 코드, 아니면 null
+    @Setter private String countryCode;
+
     @Setter private Integer userLevel;
     @Setter private String equippedTitleName;
     @Setter private TitleRarity equippedTitleRarity;

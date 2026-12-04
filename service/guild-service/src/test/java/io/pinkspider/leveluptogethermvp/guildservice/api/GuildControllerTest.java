@@ -875,6 +875,18 @@ class GuildControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("사용자 레벨")
@@ -1613,6 +1625,17 @@ class GuildControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
                                                                         .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
+                                                                        .optional(),
                                                                 fieldWithPath("value.user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("사용자 레벨")
@@ -1755,6 +1778,17 @@ class GuildControllerTest {
                                                                                 "value.profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath("value.user_level")
                                                                         .type(JsonFieldType.NUMBER)
@@ -2196,6 +2230,17 @@ class GuildControllerTest {
                                                                                 "value.profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath("value.user_level")
                                                                         .type(JsonFieldType.NUMBER)

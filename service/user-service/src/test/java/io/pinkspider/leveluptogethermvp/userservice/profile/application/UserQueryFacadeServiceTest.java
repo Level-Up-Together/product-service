@@ -225,4 +225,14 @@ class UserQueryFacadeServiceTest {
         org.assertj.core.api.Assertions.assertThat(facadeService.isTowerAutoSeatEnabled("off"))
                 .isFalse();
     }
+
+    @Test
+    @DisplayName("LUT-904: getPublicCountryCode 는 프로필 캐시 서비스의 users 한 행 조회에 맡긴다")
+    void getPublicCountryCode_delegates() {
+        org.mockito.Mockito.when(userProfileCacheService.getPublicCountryCode("u1"))
+                .thenReturn("KR");
+
+        org.assertj.core.api.Assertions.assertThat(facadeService.getPublicCountryCode("u1"))
+                .isEqualTo("KR");
+    }
 }

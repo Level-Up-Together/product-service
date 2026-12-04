@@ -207,6 +207,19 @@ class ActivityFeedControllerTest {
                                                                         .description("사용자 프로필 이미지")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("사용자 레벨")
@@ -633,6 +646,19 @@ class ActivityFeedControllerTest {
                                                                         .description("사용자 프로필 이미지")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("사용자 레벨")
@@ -961,6 +987,18 @@ class ActivityFeedControllerTest {
                                                                                 "value.user_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("사용자 프로필 이미지")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath("value.user_level")
                                                                         .type(JsonFieldType.NUMBER)
@@ -1385,6 +1423,19 @@ class ActivityFeedControllerTest {
                                                                         .description("작성자 프로필 이미지")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("작성자 레벨")
@@ -1656,6 +1707,18 @@ class ActivityFeedControllerTest {
                                                                                 "value.user_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 프로필 이미지")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath("value.user_level")
                                                                         .type(JsonFieldType.NUMBER)
@@ -2162,6 +2225,19 @@ class ActivityFeedControllerTest {
                                                                         .description("사용자 프로필 이미지")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("사용자 레벨")
@@ -2522,6 +2598,19 @@ class ActivityFeedControllerTest {
                                                                         .description("사용자 프로필 이미지")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_level")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("사용자 레벨")
@@ -2868,6 +2957,19 @@ class ActivityFeedControllerTest {
                                                                                 "value.content[].user_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("사용자 프로필 이미지")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].user_level")

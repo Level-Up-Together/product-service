@@ -30,12 +30,19 @@ public class FeedProfileSnapshotEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void handleUserProfileChanged(UserProfileChangedEvent event) {
         try {
+            // LUT-904: 공개 국가(국기 표시를 켠 경우에만 코드)도 이 이벤트 값으로 덮는다 — 발행하는 쪽이 늘 지금 공개 값을 싣는다
             int feedCount =
                     activityFeedRepository.updateUserProfileByUserId(
-                            event.userId(), event.nickname(), event.profileImageUrl());
+                            event.userId(),
+                            event.nickname(),
+                            event.profileImageUrl(),
+                            event.countryCode());
             int commentCount =
                     feedCommentRepository.updateUserProfileByUserId(
-                            event.userId(), event.nickname(), event.profileImageUrl());
+                            event.userId(),
+                            event.nickname(),
+                            event.profileImageUrl(),
+                            event.countryCode());
             log.info(
                     "Feed 스냅샷 동기화: userId={}, feeds={}, comments={}",
                     event.userId(),

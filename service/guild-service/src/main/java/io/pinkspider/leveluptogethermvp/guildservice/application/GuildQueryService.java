@@ -466,6 +466,8 @@ public class GuildQueryService {
                             if (profile != null) {
                                 response.setNickname(profile.nickname());
                                 response.setProfileImageUrl(profile.picture());
+                                // LUT-904: 공개 국가(국기 표시를 켠 멤버만)
+                                response.setCountryCode(profile.countryCode());
                                 // QA-193: UserProfileInfo.level은
                                 // GamificationQueryFacade.getUserLevel()로 채워진 값
                                 response.setUserLevel(

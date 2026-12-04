@@ -412,6 +412,36 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
   `SecurityConfigPublicEndpointTest`(LUT-350) 목록에도 등록할 것 — 컨트롤러 슬라이스 테스트는 시큐리티가 꺼져 있어 누락을 못 잡는다.
 - 친구/좋아요/내 활동 등은 비로그인에서 빈 결과 또는 404 반환.
 
+## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
+
+국적 칸이 없던 자리에 **사용자가 직접 고른 국가**를 둔다(로그인 IP 국가 `users.last_login_country_code` 는 접속 위치라 쓰지 않는다).
+**국가를 고르고 "국기 표시"를 켠 사람만** 1단계 화면(프로필·피드 글·댓글·랭킹·길드원·탑 이름표)의 닉네임 옆에 국기가 보인다. 2단계(채팅·DM·알림·친구 목록 등)는 LUT-905.
+
+- **저장**: `users.country_code`(ISO 3166-1 alpha-2 대문자, NULL = 안 고름) · `users.show_country_flag`(기본 false). DB CHECK 두 개(대문자 두 글자 · 국가 없이 표시 금지). 탈퇴 익명화 때 지운다.
+- **설정 API** `PUT /api/v1/mypage/country {country_code, show_country_flag}` → `{country_code, show_country_flag}`(내 값).
+  국가는 공백을 지우고 대문자로 받는다(`kr` = `KR`), `Locale.getISOCountries()` 에 없으면 **400 `030201`**. null·빈 값이면 국가를 지우고 표시도 끈다.
+  국가 없이 `show_country_flag: true` 면 **400 `030202`**. `show_country_flag` 가 빠지면 false. 400 은 `CountrySettingExceptionHandler`(마이페이지 패키지 한정 `HIGHEST_PRECEDENCE`) — 플랫폼은 `CustomException` 을 500 으로 바꾼다.
+- **내 값** `GET /api/v1/mypage` 의 `user_info.country_code`·`show_country_flag` — 표시를 꺼도 고른 국가는 그대로 내려간다(설정 화면용).
+- **공개 값 `country_code`** = 표시를 켠 경우에만 코드, 아니면 null(`Users.getPublicCountryCode()` — 공개 응답·스냅샷은 반드시 이 값). 붙은 곳:
+
+| 화면 | 엔드포인트 | 출처 |
+|---|---|---|
+| 프로필 | `GET /api/v1/mypage/profile/{userId}` (본인 조회도 같은 규칙) | `users` 직접 |
+| 피드 글 작성자 | `GET /api/v1/feeds/{public,timeline,search,user/{id},guild/{id},category/{c}}`, `GET /api/v1/feeds/{feedId}`, `PUT /api/v1/feeds/{feedId}/visibility`, BFF `/api/v1/bff/home`(`feeds`)·`/bff/guild/list`(`guild_activity_feeds`) 의 피드 항목 (`ActivityFeedResponse`) | `activity_feed.user_country_code` 스냅샷 |
+| 피드 댓글·대댓글 작성자 | `GET /api/v1/feeds/{feedId}/comments`(`replies[]` 포함), `POST`·`PUT .../comments` | `feed_comment.user_country_code` 스냅샷 |
+| 랭킹 | `/api/v1/rankings/level`·`/level/category/{c}`·`/level/weekly`·`/level/monthly`·`/realtime`·`/friends`·`/my/level`·`/my/level/category/{c}`·`/my/level/weekly`·`/my/level/monthly` (`LevelRankingResponse`) | 프로필(`UserProfileInfo.countryCode`) |
+| 길드원 | `GET /api/v1/guilds/{id}/members`, BFF `/api/v1/bff/guild/{id}`(`members`), 부마스터 승격·해제·직접 초대 응답 (`GuildMemberResponse`) | 프로필 |
+| 탑 이름표 | `GET /api/v1/tower/instances/{id}/presence`(`occupants[]`), `/topic/tower/instances/{id}` 의 `ENTER` (`TowerPresenceView`, NON_NULL 이라 없으면 빠진다) | Redis presence(`TowerPresence.countryCode`) |
+
+- **반영 경로**: 설정 저장 → 프로필 캐시 evict(지금 + 커밋 뒤 한 번 더) → `UserProfileChangedEvent(countryCode = 공개 값)` →
+  ① `FeedProfileSnapshotEventListener`(AFTER_COMMIT + `@Async`, `fallbackExecution`)가 그 유저의 모든 글·댓글 스냅샷을 닉네임·사진과 함께 덮는다(수 초 안) —
+  닉네임 변경·사진 변경·레벨업 재발행도 지금 공개 국가를 실으므로 어느 경로든 스냅샷이 맞춰진다. 새 글·댓글은 만들 때 프로필(직접 작성)이나 `UserQueryFacade.getPublicCountryCode`(시스템 피드·미션 공유 피드)로 찍는다.
+  ② `TowerAvatarChangeListener.onProfileChanged` 가 탑에 있으면 presence 를 다시 채워 `ENTER` — 방에 있는 동안에도 끄면 바로 사라진다.
+  ③ 프로필·랭킹·길드원은 조회 때 읽는다(`userProfile` 캐시 5분, 저장 때 evict).
+- **캐시**: `userProfile`(Redis, 5분)의 `UserProfileInfo` 에 `countryCode` 가 더해졌다. 배포 시점엔 모두 국가가 없어(null) 옛 캐시 JSON 의 빈 값이 곧 맞는 값이라 키 버전은 올리지 않는다(LUT-534 문제 없음). 바꿀 때는 evict(+커밋 뒤 evict).
+  참고: 이 캐시는 record 를 `NON_FINAL` 기본 타입 정보로 되살리지 못해 실제로는 매번 원본 조회로 떨어진다(LUT-904 조사 때 확인, 기존 동작).
+- **구앱·구웹 호환**: 응답 필드는 추가만. `country_code` 를 모르는 클라이언트는 무시한다.
+
 ## Signup Token Flow (QA-108) — 회원가입 흐름
 
 OAuth 콜백 시점에 `Users` row를 곧바로 INSERT하지 않고 **임시 signup token**으로 Redis 세션을 만든다. 닉네임/약관 동의가 모두 완료된 시점에 비로소 INSERT → 중도 이탈 시 잔여 row가 남지 않는다.
