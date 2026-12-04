@@ -442,7 +442,36 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
   참고: 이 캐시는 record 를 `NON_FINAL` 기본 타입 정보로 되살리지 못해 실제로는 매번 원본 조회로 떨어진다(LUT-904 조사 때 확인, 기존 동작).
 - **구앱·구웹 호환**: 응답 필드는 추가만. `country_code` 를 모르는 클라이언트는 무시한다.
 
-## Signup Token Flow (QA-108) — 회원가입 흐름
+### 2단계 (LUT-905) — 채팅·DM·친구·검색·게시판·댓글·초대·시즌·탑 채팅
+
+**필드 이름 규칙**: 그 객체의 닉네임 필드 이름에서 `nickname` 을 `country_code` 로 바꾼다(`sender_nickname` → `sender_country_code`), 닉네임 필드가
+`author_name` 처럼 `nickname` 이 아니면 같은 접두사 + `country_code`(`author_country_code`). 값은 1단계와 같은 공개 값(켠 사람만, 아니면 null).
+
+| 화면 | 엔드포인트 / 토픽 | 객체 → 필드 | 출처 |
+|---|---|---|---|
+| 길드 채팅 | `GET /api/v1/guilds/{id}/chat`·`/new`·`/after/{id}`·`/before/{id}`·`/search`·`/with-unread`, `POST .../chat`, WS `/topic/guild/{id}/chat` | `ChatMessageResponse.sender_country_code` (시스템 메시지 null) | 조회 때 묶음 |
+| 길드 채팅 참여자 | `GET .../chat/participants`, `POST .../chat/join` | `ChatParticipantResponse.user_country_code` | 조회 때 묶음 |
+| DM 메시지 | `GET /api/v1/guilds/{id}/dm/messages/{otherUserId}`·`/conversations/{cid}/messages`·`.../before/{beforeId}`, `POST .../dm/send/{rid}`, WS `/user/queue/dm` | `DirectMessageResponse.sender_country_code` | 조회 때 묶음 |
+| DM 대화방(상대) | `GET .../dm/conversations`, `POST .../dm/conversations/{otherUserId}` | `DirectConversationResponse.other_user_country_code` | 프로필 |
+| 친구·차단 목록 | `GET /api/v1/friends`·`/all`·`/blocked` | `FriendResponse.friend_country_code` | `users` 행 |
+| 받은 친구 요청 | `GET /api/v1/friends/requests/received` | `FriendRequestResponse.requester_country_code` (보낸 요청·요청 응답은 닉네임처럼 null) | `users` 행 |
+| 통합 검색 | `GET /api/v1/bff/search` | `users[].country_code`, `feeds[].user_country_code` | `users` 행 / 피드 스냅샷 |
+| 길드 게시판 | `GET /api/v1/guilds/{id}/posts`·`/type/{t}`·`/notices`·`/search`·`/{postId}`, 작성·수정·고정, BFF `/bff/guild/{id}`(`posts.content[]`)·`/bff/guild/list`(`guild_notices[]`) | `GuildPostListResponse`·`GuildPostResponse.author_country_code` | 조회 때 묶음 |
+| 길드 게시판 댓글 | `GET .../posts/{postId}/comments`(`replies[]` 포함), 작성·수정 | `GuildPostCommentResponse.author_country_code` | 조회 때 묶음 |
+| 미션 댓글 | `GET /api/v1/missions/{id}/comments`, `POST` | `MissionCommentResponse.user_country_code` | 조회 때 묶음 / 작성은 프로필 |
+| 길드 가입 신청 | `GET /api/v1/guilds/{id}/join-requests` | `GuildJoinRequestResponse.requester_country_code` | 프로필 |
+| 길드 초대 | `GET /api/v1/users/me/guild-invitations`·`/guilds/{id}/invitations`, `POST .../invitations`·`/guild-invitations/{id}/accept` | `GuildInvitationResponse.inviter_country_code`·`invitee_country_code` | 프로필 / 조회 때 묶음 |
+| 받은 선물 | `GET /api/v1/shop/gifts/received/unopened` | `ShopGiftReceivedResponse.sender_country_code` | 프로필 |
+| 홈 MVP | `GET /api/v1/home/today-players`, BFF `/bff/home/mvp`(`rankings[]`) | `TodayPlayerResponse.country_code` | `users` 행 (캐시 `todayPlayers*`) |
+| 시즌 MVP·시즌 랭킹 | `GET /api/v1/home/season`(`season_mvp_players[]`), BFF `/bff/home/mvp`(`season_mvp_players[]`)·`/bff/season/current`·`/{seasonId}`(`player_rankings[]`) | `SeasonMvpPlayerResponse`·`SeasonMvpPlayerDto.country_code` | 프로필 (캐시 `seasonMvpData`) |
+| 탑 채팅 | `POST`·`GET /api/v1/tower/instances/{id}/chat`, `/topic/tower/instances/{id}` 의 `CHAT`(`chat`) | `TowerChatMessage.country_code` (방문객 null) | 보낼 때 presence, 이력은 조회 때 묶음 |
+| 탑 NPC 쪽지 | `GET /api/v1/tower/npcs/{npcId}/entries/random`, `POST .../entries` | `TowerNpcEntryView.author_country_code` (방문객·시드 null) | 조회 때 묶음 |
+
+- **조회 때 묶음** = 응답을 만든 뒤 작성자 ID 를 모아 `UserQueryFacade.getPublicCountryCodes`(platform kernel, product 구현은 `users` PK IN 한 번 — 500개씩)로 읽는다(`global/country/PublicCountryCodes`).
+  큰 표(채팅·DM·게시판·댓글)에 스냅샷 컬럼·백필을 두지 않고, 설정을 바꾸면 **다음 조회부터 바로** 반영된다(스냅샷 동기화 지연·실패로 숨긴 국가가 남지 않는다). 국기는 꾸밈 데이터라 조회가 실패하면 warn 로그만 남기고 국기 없이 내려간다.
+- **탑 채팅 이력**은 Redis 에 보낼 때 값이 남지만 `history` 가 지금 공개 국가로 다시 채운다(끄면 지난 메시지에서도 빠진다). `CHAT` 브로드캐스트는 presence 의 공개 국가(LUT-904 가 설정 변경 때 다시 채운다).
+- **캐시**: `todayPlayers`·`todayPlayersByCategory`(2분)·`seasonMvpData`(10분)는 `UserProfileChangedEvent`(국기 설정도 낸다) 때 `HomeCacheEvictListener.handleProfileChanged` 가 비운다(`fallbackExecution` — 레벨업 재발행 경로).
+- **넣지 않은 곳**: 알림 목록(보낸 사람 필드가 없고 닉네임은 문장 안), 레벨 외 랭킹 `RankingResponse`(닉네임이 늘 null), 보낸 친구 요청(닉네임 없음), 관리자·내부 API, 일별 MVP 기록(어드민 전용).
 
 OAuth 콜백 시점에 `Users` row를 곧바로 INSERT하지 않고 **임시 signup token**으로 Redis 세션을 만든다. 닉네임/약관 동의가 모두 완료된 시점에 비로소 INSERT → 중도 이탈 시 잔여 row가 남지 않는다.
 

@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.chatservice.application;
 
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.event.GuildChatMessageEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
@@ -94,7 +95,10 @@ public class GuildChatService {
                             memberIds));
         }
 
-        return ChatMessageResponse.from(saved);
+        ChatMessageResponse response = ChatMessageResponse.from(saved);
+        // LUT-905: 보낸 사람 국기 — WebSocket 브로드캐스트도 이 응답을 그대로 쓴다
+        response.setSenderCountryCode(PublicCountryCodes.loadOne(userQueryFacadeService, userId));
+        return response;
     }
 
     @Transactional(transactionManager = "chatTransactionManager")
@@ -138,48 +142,74 @@ public class GuildChatService {
         }
     }
 
+    /**
+     * LUT-905: 보낸 사람 국기를 한 번에 채운다 — 메시지 표에 스냅샷을 두지 않고 응답을 만들 때 보낸 사람 ID 로 공개 국가를 읽는다(쿼리 1번). 국기를 끄면
+     * 다음 조회부터 바로 빠진다.
+     */
+    private List<ChatMessageResponse> withSenderCountries(List<ChatMessageResponse> responses) {
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacadeService,
+                        responses.stream().map(ChatMessageResponse::getSenderId).toList());
+        responses.forEach(r -> r.setSenderCountryCode(codes.of(r.getSenderId())));
+        return responses;
+    }
+
+    private Page<ChatMessageResponse> withSenderCountries(Page<ChatMessageResponse> page) {
+        withSenderCountries(page.getContent());
+        return page;
+    }
+
     public Page<ChatMessageResponse> getMessages(Long guildId, String userId, Pageable pageable) {
         validateMembership(guildId, userId);
-        return chatMessageRepository
-                .findByGuildIdOrderByCreatedAtDesc(
-                        guildId, resolveExcludedSenderIds(userId), pageable)
-                .map(ChatMessageResponse::from);
+        return withSenderCountries(
+                chatMessageRepository
+                        .findByGuildIdOrderByCreatedAtDesc(
+                                guildId, resolveExcludedSenderIds(userId), pageable)
+                        .map(ChatMessageResponse::from));
     }
 
     public List<ChatMessageResponse> getNewMessages(
             Long guildId, String userId, LocalDateTime since) {
         validateMembership(guildId, userId);
-        return chatMessageRepository
-                .findNewMessages(guildId, since, resolveExcludedSenderIds(userId))
-                .stream()
-                .map(ChatMessageResponse::from)
-                .toList();
+        return withSenderCountries(
+                chatMessageRepository
+                        .findNewMessages(guildId, since, resolveExcludedSenderIds(userId))
+                        .stream()
+                        .map(ChatMessageResponse::from)
+                        .toList());
     }
 
     public List<ChatMessageResponse> getMessagesAfterId(
             Long guildId, String userId, Long lastMessageId) {
         validateMembership(guildId, userId);
-        return chatMessageRepository
-                .findMessagesAfterId(guildId, lastMessageId, resolveExcludedSenderIds(userId))
-                .stream()
-                .map(ChatMessageResponse::from)
-                .toList();
+        return withSenderCountries(
+                chatMessageRepository
+                        .findMessagesAfterId(
+                                guildId, lastMessageId, resolveExcludedSenderIds(userId))
+                        .stream()
+                        .map(ChatMessageResponse::from)
+                        .toList());
     }
 
     public Page<ChatMessageResponse> getMessagesBeforeId(
             Long guildId, String userId, Long beforeId, Pageable pageable) {
         validateMembership(guildId, userId);
-        return chatMessageRepository
-                .findMessagesBeforeId(guildId, beforeId, resolveExcludedSenderIds(userId), pageable)
-                .map(ChatMessageResponse::from);
+        return withSenderCountries(
+                chatMessageRepository
+                        .findMessagesBeforeId(
+                                guildId, beforeId, resolveExcludedSenderIds(userId), pageable)
+                        .map(ChatMessageResponse::from));
     }
 
     public Page<ChatMessageResponse> searchMessages(
             Long guildId, String userId, String keyword, Pageable pageable) {
         validateMembership(guildId, userId);
-        return chatMessageRepository
-                .searchMessages(guildId, keyword, resolveExcludedSenderIds(userId), pageable)
-                .map(ChatMessageResponse::from);
+        return withSenderCountries(
+                chatMessageRepository
+                        .searchMessages(
+                                guildId, keyword, resolveExcludedSenderIds(userId), pageable)
+                        .map(ChatMessageResponse::from));
     }
 
     @Transactional(transactionManager = "chatTransactionManager")
@@ -350,7 +380,8 @@ public class GuildChatService {
                                 })
                         .toList();
 
-        return new PageImpl<>(responses, pageable, messages.getTotalElements());
+        return new PageImpl<>(
+                withSenderCountries(responses), pageable, messages.getTotalElements());
     }
 
     public int getReadCount(Long guildId, Long messageId) {
@@ -405,7 +436,9 @@ public class GuildChatService {
         initializeReadStatus(guildId, userId);
 
         log.info("채팅방 입장: guildId={}, userId={}, nickname={}", guildId, userId, finalNickname);
-        return ChatParticipantResponse.from(participant);
+        ChatParticipantResponse response = ChatParticipantResponse.from(participant);
+        response.setUserCountryCode(PublicCountryCodes.loadOne(userQueryFacadeService, userId));
+        return response;
     }
 
     @Transactional(transactionManager = "chatTransactionManager")
@@ -482,9 +515,17 @@ public class GuildChatService {
 
     public List<ChatParticipantResponse> getActiveParticipants(Long guildId, String userId) {
         validateMembership(guildId, userId);
-        return participantRepository.findActiveParticipants(guildId).stream()
-                .map(ChatParticipantResponse::from)
-                .toList();
+        List<ChatParticipantResponse> responses =
+                participantRepository.findActiveParticipants(guildId).stream()
+                        .map(ChatParticipantResponse::from)
+                        .toList();
+        // LUT-905: 참여자 국기 — 한 번에
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacadeService,
+                        responses.stream().map(ChatParticipantResponse::getUserId).toList());
+        responses.forEach(r -> r.setUserCountryCode(codes.of(r.getUserId())));
+        return responses;
     }
 
     public long getParticipantCount(Long guildId, String userId) {

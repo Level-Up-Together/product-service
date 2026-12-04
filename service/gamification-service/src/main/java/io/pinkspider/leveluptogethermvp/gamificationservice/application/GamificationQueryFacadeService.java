@@ -689,7 +689,8 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                                         p.rank(),
                                         p.equippedItemRarities() != null
                                                 ? p.equippedItemRarities()
-                                                : List.of()))
+                                                : List.of(),
+                                        p.countryCode()))
                 .toList();
     }
 
@@ -892,7 +893,8 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                                                 p.rank(),
                                                 p.equippedItemRarities() != null
                                                         ? p.equippedItemRarities()
-                                                        : List.of()))
+                                                        : List.of(),
+                                                p.countryCode()))
                         .toList();
 
         List<SeasonMvpGuildDto> guilds =

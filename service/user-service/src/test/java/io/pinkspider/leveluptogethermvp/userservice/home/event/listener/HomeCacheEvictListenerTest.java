@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.event.ItemEquippedEvent;
 import io.pinkspider.global.event.TitleEquippedEvent;
+import io.pinkspider.global.event.UserProfileChangedEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +46,19 @@ class HomeCacheEvictListenerTest {
         when(redisCacheManager.getCache(anyString())).thenReturn(cache);
 
         listener.handleTitleEquipped(new TitleEquippedEvent("user-1", "용감한 전사", null, null));
+
+        verify(redisCacheManager).getCache("todayPlayers");
+        verify(redisCacheManager).getCache("todayPlayersByCategory");
+        verify(redisCacheManager).getCache("seasonMvpData");
+        verify(cache, times(3)).clear();
+    }
+
+    @Test
+    @DisplayName("LUT-905: 프로필(닉네임·사진·국기) 변경 시 홈 MVP·시즌 MVP 캐시를 비운다")
+    void handleProfileChanged_evictsMvpAndSeasonCaches() {
+        when(redisCacheManager.getCache(anyString())).thenReturn(cache);
+
+        listener.handleProfileChanged(new UserProfileChangedEvent("user-1", "닉", null, 3, null));
 
         verify(redisCacheManager).getCache("todayPlayers");
         verify(redisCacheManager).getCache("todayPlayersByCategory");

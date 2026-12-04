@@ -169,6 +169,16 @@ class GuildPostControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 작성자 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value.title")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("제목"),
@@ -578,6 +588,16 @@ class GuildPostControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 작성자 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value.content")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("댓글 내용"),
@@ -815,6 +835,16 @@ class GuildPostControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 작성자 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value.title")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("제목"),
@@ -938,6 +968,16 @@ class GuildPostControllerTest {
                                                                                 "value[].author_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 작성자 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath("value[].title")
                                                                         .type(JsonFieldType.STRING)

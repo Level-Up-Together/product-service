@@ -163,6 +163,8 @@ class TowerNpcEntryServiceTest {
         cleanModeration();
         savesEntry();
         when(userQueryFacade.getUserNickname("u1")).thenReturn("닉네임");
+        when(userQueryFacade.getPublicCountryCodes(java.util.Set.of("u1")))
+                .thenReturn(java.util.Map.of("u1", "KR"));
 
         TowerNpcEntryView view =
                 service.submit(3L, "u1", req("  트리야 안녕  ", "ignored@x.com", true, null), "9.9.9.9");
@@ -179,6 +181,7 @@ class TowerNpcEntryServiceTest {
         assertThat(saved.getValue().isSeedEntry()).isFalse();
         assertThat(view.authorName()).isEqualTo("닉네임");
         assertThat(view.userId()).isEqualTo("u1");
+        assertThat(view.authorCountryCode()).isEqualTo("KR"); // LUT-905
         assertThat(view.visitorNo()).isNull();
         assertThat(view.visitorTag()).isNull();
         assertThat(view.isSeed()).isFalse();
@@ -393,6 +396,26 @@ class TowerNpcEntryServiceTest {
         assertThat(more.entries()).isEmpty();
         assertThat(more.total()).isEqualTo(7L);
         verify(entryRepository, times(1)).incrementViewCount(any());
+    }
+
+    @Test
+    @DisplayName("LUT-905: 공개 조회는 로그인 작성자 국기를 한 번에 읽고, 방문객·시드 글은 null")
+    void randomAuthorCountries() {
+        when(npcRepository.findById(3L)).thenReturn(Optional.of(npc));
+        when(formRepository.findByNpcId(3L)).thenReturn(Optional.of(TowerTestFixtures.npcForm(3L)));
+        TowerNpcEntry byUser =
+                TowerNpcEntry.builder().id(1L).npcId(3L).userId("u1").body("a").build();
+        TowerNpcEntry byHidden =
+                TowerNpcEntry.builder().id(2L).npcId(3L).userId("u2").body("b").build();
+        when(entryRepository.pickLeastShown(3L, List.of(-1L), 50))
+                .thenReturn(List.of(byUser, byHidden, entry(3L, "seed")));
+        when(entryRepository.countByNpcIdAndStatus(3L, TowerNpcEntryStatus.VISIBLE)).thenReturn(3L);
+        when(userQueryFacade.getPublicCountryCodes(java.util.Set.of("u1", "u2")))
+                .thenReturn(java.util.Map.of("u1", "JP"));
+
+        assertThat(service.random(3L, 50, null).entries())
+                .extracting(TowerNpcEntryView::authorCountryCode)
+                .containsExactly("JP", null, null);
     }
 
     @Test

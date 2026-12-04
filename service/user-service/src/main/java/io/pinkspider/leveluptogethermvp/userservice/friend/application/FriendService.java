@@ -274,6 +274,7 @@ public class FriendService {
                             friendship,
                             userId,
                             friend != null ? friend.getNickname() : null,
+                            friend != null ? friend.getPublicCountryCode() : null,
                             friend != null ? friend.getPicture() : null,
                             levelMap.getOrDefault(friendId, 1),
                             titlePair.left(),
@@ -320,6 +321,7 @@ public class FriendService {
                                     friendship,
                                     userId,
                                     friend != null ? friend.getNickname() : null,
+                                    friend != null ? friend.getPublicCountryCode() : null,
                                     friend != null ? friend.getPicture() : null,
                                     levelMap.getOrDefault(friendId, 1),
                                     titlePair.left(),
@@ -418,11 +420,14 @@ public class FriendService {
                         friendship -> {
                             Users requester = userMap.get(friendship.getUserId());
                             String nickname = requester != null ? requester.getNickname() : null;
+                            // LUT-905: 공개 국가(국기 표시를 켠 요청자만)
+                            String countryCode =
+                                    requester != null ? requester.getPublicCountryCode() : null;
                             String profileImageUrl =
                                     requester != null ? requester.getPicture() : null;
                             Integer level = levelMap.getOrDefault(friendship.getUserId(), 1);
                             return FriendRequestResponse.from(
-                                    friendship, nickname, profileImageUrl, level);
+                                    friendship, nickname, countryCode, profileImageUrl, level);
                         })
                 .toList();
     }
@@ -462,6 +467,7 @@ public class FriendService {
                                     friendship,
                                     userId,
                                     target != null ? target.getNickname() : null,
+                                    target != null ? target.getPublicCountryCode() : null,
                                     target != null ? target.getPicture() : null,
                                     levelMap.getOrDefault(targetId, 1),
                                     titlePair.left(),

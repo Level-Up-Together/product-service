@@ -115,6 +115,8 @@ public class ShopGiftService {
                             return ShopGiftReceivedResponse.of(
                                     gift,
                                     sender == null ? null : sender.nickname(),
+                                    // LUT-905: 보낸 사람 공개 국가 — 프로필 값
+                                    sender == null ? null : sender.countryCode(),
                                     items.get(gift.getShopItemId()));
                         })
                 .toList();

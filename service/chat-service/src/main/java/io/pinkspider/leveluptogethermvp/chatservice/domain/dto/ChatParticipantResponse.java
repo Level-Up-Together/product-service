@@ -7,6 +7,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Getter
 @Builder
@@ -19,6 +20,11 @@ public class ChatParticipantResponse {
 
     @JsonProperty("user_nickname")
     private String userNickname;
+
+    /** LUT-905: 참여자 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null */
+    @Setter
+    @JsonProperty("user_country_code")
+    private String userCountryCode;
 
     @JsonProperty("joined_at")
     private LocalDateTime joinedAt;

@@ -90,6 +90,43 @@ class UserQueryFacadeServiceTest {
         verifyNoInteractions(userRepository);
     }
 
+    @Test
+    @DisplayName("LUT-905: 공개 국가 묶음 조회 — null·중복을 빼고 한 번에 묻고, 나온 행(국기 켠 유저)만 담는다")
+    void getPublicCountryCodes_mapsRows() {
+        when(userRepository.findPublicCountryCodesByIdIn(List.of("u1", "u2")))
+                .thenReturn(List.<Object[]>of(new Object[] {"u1", "KR"}));
+
+        Map<String, String> result =
+                facadeService.getPublicCountryCodes(
+                        java.util.Arrays.asList("u1", null, "u2", "u1"));
+
+        assertThat(result).containsExactly(Map.entry("u1", "KR"));
+    }
+
+    @Test
+    @DisplayName("LUT-905: 공개 국가 묶음 조회 — 500명씩 나눠 묻는다")
+    void getPublicCountryCodes_chunks() {
+        List<String> ids = java.util.stream.IntStream.range(0, 501).mapToObj(i -> "u" + i).toList();
+        when(userRepository.findPublicCountryCodesByIdIn(ids.subList(0, 500)))
+                .thenReturn(List.<Object[]>of(new Object[] {"u0", "JP"}));
+        when(userRepository.findPublicCountryCodesByIdIn(ids.subList(500, 501)))
+                .thenReturn(List.<Object[]>of(new Object[] {"u500", "SA"}));
+
+        Map<String, String> result = facadeService.getPublicCountryCodes(ids);
+
+        assertThat(result).containsEntry("u0", "JP").containsEntry("u500", "SA").hasSize(2);
+    }
+
+    @Test
+    @DisplayName("LUT-905: 공개 국가 묶음 조회 — 입력이 비거나 null·null 만이면 빈 맵, 저장소 호출 없음")
+    void getPublicCountryCodes_emptyOrNull() {
+        assertThat(facadeService.getPublicCountryCodes(List.of())).isEmpty();
+        assertThat(facadeService.getPublicCountryCodes(null)).isEmpty();
+        assertThat(facadeService.getPublicCountryCodes(java.util.Arrays.asList(null, null)))
+                .isEmpty();
+        verifyNoInteractions(userRepository);
+    }
+
     @Nested
     @DisplayName("getActiveUserIds 테스트")
     class GetActiveUserIdsTest {

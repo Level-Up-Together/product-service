@@ -22,6 +22,15 @@ public interface UserRepository extends JpaRepository<Users, String> {
     List<Object[]> findCreatedAtsByIdIn(@Param("ids") java.util.Collection<String> ids);
 
     /**
+     * LUT-905: 공개 국가 묶음 조회 — (userId, countryCode) 쌍. 국기 표시를 켜고 국가가 있는 유저만 나온다({@code
+     * Users.getPublicCountryCode()} 와 같은 조건). 숨긴 유저의 국가는 결과에 없다.
+     */
+    @Query(
+            "SELECT u.id, u.countryCode FROM Users u WHERE u.id IN :ids"
+                    + " AND u.showCountryFlag = true AND u.countryCode IS NOT NULL")
+    List<Object[]> findPublicCountryCodesByIdIn(@Param("ids") java.util.Collection<String> ids);
+
+    /**
      * @deprecated JPA @Convert가 쿼리 파라미터에 적용되지 않아 암호화된 이메일 조회 실패. {@link
      *     #findByEncryptedEmailAndProvider(String, String)} 사용 권장.
      */

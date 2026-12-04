@@ -205,7 +205,8 @@ class SeasonRankingServiceTest {
                                             5,
                                             null,
                                             null,
-                                            null)));
+                                            null,
+                                            "KR")));
             when(userExperienceRepository.findByUserIdIn(List.of(testUserId)))
                     .thenReturn(List.of(testUserExperience));
             when(userTitleRepository.findEquippedTitlesByUserIdIn(List.of(testUserId)))
@@ -224,6 +225,8 @@ class SeasonRankingServiceTest {
             assertThat(resultOpt).isPresent();
             SeasonMvpPlayerResponse player = resultOpt.get().seasonMvpPlayers().get(0);
             assertThat(player.equippedItemRarities()).hasSize(2);
+            // LUT-905: 공개 국가(프로필 값)
+            assertThat(player.countryCode()).isEqualTo("KR");
             assertThat(player.equippedItemRarities())
                     .extracting(EquippedItemRarityDto::itemType)
                     .containsExactlyInAnyOrder("HEAD", "EFFECT");
@@ -496,7 +499,8 @@ class SeasonRankingServiceTest {
                                             5,
                                             null,
                                             null,
-                                            null)));
+                                            null,
+                                            "JP")));
             when(userExperienceRepository.findByUserIdIn(List.of(testUserId)))
                     .thenReturn(List.of(testUserExperience));
             when(userTitleRepository.findEquippedTitlesByUserIdIn(List.of(testUserId)))
@@ -509,6 +513,7 @@ class SeasonRankingServiceTest {
             assertThat(result).hasSize(1);
             assertThat(result.get(0).userId()).isEqualTo(testUserId);
             assertThat(result.get(0).seasonExp()).isEqualTo(1000L);
+            assertThat(result.get(0).countryCode()).isEqualTo("JP"); // LUT-905
         }
 
         @Test

@@ -60,6 +60,7 @@
 | Oauth2Service                | `UserSignedUpEvent`                | `UserSignedUpEventListener`          | 기본 칭호 부여·장착 + 기본 아이템 지급 (LUT-296)         |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `*ProfileSnapshotEventListener` (x4) | 비정규화 프로필 동기화 — chat·guild 닉네임 / feed 닉네임·이미지·**공개 국가**(LUT-904) / mission 댓글 닉네임·이미지·레벨. 국기 설정(`PUT /api/v1/mypage/country`)도 이 이벤트를 낸다 — 발행하는 쪽은 늘 지금 공개 국가(`countryCode`, 표시를 켠 경우에만 코드)를 싣는다 |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `TowerAvatarChangeListener.onProfileChanged` | LUT-904: 탑에 있으면 아바타(닉네임·사진·레벨·공개 국가)를 다시 채워 같은 방에 `ENTER`(업서트). `fallbackExecution = true` |
+| MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `HomeCacheEvictListener.handleProfileChanged` | LUT-905: 닉네임·사진·공개 국가가 실리는 홈 MVP(`todayPlayers*`)·시즌 MVP(`seasonMvpData`) 캐시를 비운다. `fallbackExecution = true` |
 | MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
 | MyPageService                | `UserWithdrawnEvent`               | `ChatEventListener`                  | 전 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471) |
 | GuildMemberService·GuildService | `GuildMemberRemovedEvent`       | `ChatEventListener`                  | 해당 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471). 발행 = 탈퇴·추방·회원 탈퇴 정리·길드 해체(마스터, QA-213) |

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import lombok.Builder;
 
 /** 길드 초대 응답 DTO */
-@Builder
+@Builder(toBuilder = true)
 public record GuildInvitationResponse(
         @JsonProperty("id") Long id,
         @JsonProperty("guild_id") Long guildId,
@@ -27,7 +27,11 @@ public record GuildInvitationResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("guild_current_member_count")
                 Integer guildCurrentMemberCount,
         @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("guild_current_level")
-                Integer guildCurrentLevel) {
+                Integer guildCurrentLevel,
+
+        // LUT-905: 초대한 사람·받은 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null
+        @JsonProperty("inviter_country_code") String inviterCountryCode,
+        @JsonProperty("invitee_country_code") String inviteeCountryCode) {
     public static GuildInvitationResponse from(
             GuildInvitation invitation, String inviterNickname, String inviteeNickname) {
         return GuildInvitationResponse.builder()
@@ -43,6 +47,15 @@ public record GuildInvitationResponse(
                 .status(invitation.getStatus())
                 .expiresAt(invitation.getExpiresAt())
                 .createdAt(invitation.getCreatedAt())
+                .build();
+    }
+
+    /** LUT-905: 초대한 사람·받은 사람의 공개 국가를 붙인다 */
+    public GuildInvitationResponse withCountryCodes(
+            String inviterCountryCode, String inviteeCountryCode) {
+        return toBuilder()
+                .inviterCountryCode(inviterCountryCode)
+                .inviteeCountryCode(inviteeCountryCode)
                 .build();
     }
 

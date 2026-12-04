@@ -133,6 +133,16 @@ class FriendControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("친구 닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.content[].friend_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 친구 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].friend_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -371,6 +381,17 @@ class FriendControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("요청자 닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.requester_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 요청한 사람"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.requester_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -442,6 +463,17 @@ class FriendControllerTest {
                                                                                 "value[].requester_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("요청자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value[].requester_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 요청한 사람"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].requester_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -518,6 +550,16 @@ class FriendControllerTest {
                                                                                 "value.friend_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("친구 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.friend_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 친구 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.friend_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -820,6 +862,16 @@ class FriendControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
                                                                 fieldWithPath(
+                                                                                "value[].friend_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 친구 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value[].friend_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -953,6 +1005,16 @@ class FriendControllerTest {
                                                                                 "value[].friend_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("친구 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value[].friend_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 친구 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].friend_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -1126,6 +1188,17 @@ class FriendControllerTest {
                                                                                 "value[].requester_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("요청자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value[].requester_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 요청한 사람"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].requester_profile_image_url")
                                                                         .type(JsonFieldType.STRING)

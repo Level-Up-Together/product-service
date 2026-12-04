@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.chatservice.application;
 
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.event.GuildDirectMessageEvent;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.GuildQueryFacade;
@@ -95,6 +96,8 @@ public class GuildDirectMessageService {
         log.debug("DM 전송: guildId={}, senderId={}, recipientId={}", guildId, senderId, recipientId);
 
         DirectMessageResponse response = DirectMessageResponse.from(savedMessage);
+        // LUT-905: 보낸 사람 국기 — 실시간 전달(/user/queue/dm)도 이 응답을 그대로 쓴다
+        response.setSenderCountryCode(PublicCountryCodes.loadOne(userQueryFacadeService, senderId));
 
         // LUT-383: 수신자가 발신자를 차단했으면 저장까지만 하고(발신자 화면은 정상 전송 유지)
         // 수신자 방향의 실시간·알림·푸시를 전부 생략한다 (shadow block).
@@ -201,6 +204,9 @@ public class GuildDirectMessageService {
                                             otherNickname,
                                             otherProfileImage,
                                             unreadCount);
+                            // LUT-905: 상대 국기 — 프로필의 공개 국가
+                            response.setOtherUserCountryCode(
+                                    otherProfile != null ? otherProfile.countryCode() : null);
                             enrichOtherUserRarities(
                                     response, otherUserId, titlesMap, itemRarityMap);
                             return response;
@@ -253,9 +259,10 @@ public class GuildDirectMessageService {
                         .findConversation(guildId, userId, otherUserId)
                         .orElseThrow(() -> new IllegalArgumentException("대화를 찾을 수 없습니다."));
 
-        return messageRepository
-                .findByConversationId(conversation.getId(), pageable)
-                .map(DirectMessageResponse::from);
+        return withSenderCountries(
+                messageRepository
+                        .findByConversationId(conversation.getId(), pageable)
+                        .map(DirectMessageResponse::from));
     }
 
     public Page<DirectMessageResponse> getMessagesByConversationId(
@@ -276,9 +283,10 @@ public class GuildDirectMessageService {
             throw new IllegalArgumentException("해당 길드의 대화가 아닙니다.");
         }
 
-        return messageRepository
-                .findByConversationId(conversationId, pageable)
-                .map(DirectMessageResponse::from);
+        return withSenderCountries(
+                messageRepository
+                        .findByConversationId(conversationId, pageable)
+                        .map(DirectMessageResponse::from));
     }
 
     public Page<DirectMessageResponse> getMessagesBeforeId(
@@ -287,9 +295,10 @@ public class GuildDirectMessageService {
         validateMembership(guildId, userId);
         validateConversationAccess(conversationId, userId, guildId);
 
-        return messageRepository
-                .findMessagesBeforeId(conversationId, beforeId, pageable)
-                .map(DirectMessageResponse::from);
+        return withSenderCountries(
+                messageRepository
+                        .findMessagesBeforeId(conversationId, beforeId, pageable)
+                        .map(DirectMessageResponse::from));
     }
 
     @Transactional(transactionManager = "chatTransactionManager")
@@ -355,6 +364,8 @@ public class GuildDirectMessageService {
         DirectConversationResponse response =
                 DirectConversationResponse.from(
                         conversation, userId, otherNickname, otherProfileImage, unreadCount);
+        // LUT-905: 상대 국기 — 프로필의 공개 국가
+        response.setOtherUserCountryCode(otherProfile != null ? otherProfile.countryCode() : null);
         // LUT-443: 방 생성/조회 응답에도 동일하게 등급 정보 포함 (단건이므로 단일 원소 배치)
         enrichOtherUserRarities(
                 response,
@@ -415,6 +426,21 @@ public class GuildDirectMessageService {
     }
 
     // ============ 헬퍼 메서드 ============
+
+    /**
+     * LUT-905: DM 보낸 사람 국기를 한 번에 채운다 — 메시지 표에 스냅샷을 두지 않고 보낸 사람 ID 로 공개 국가를 읽는다(쿼리 1번, 대화는 두 명이라 ID
+     * 도 둘).
+     */
+    private Page<DirectMessageResponse> withSenderCountries(Page<DirectMessageResponse> page) {
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacadeService,
+                        page.getContent().stream()
+                                .map(DirectMessageResponse::getSenderId)
+                                .toList());
+        page.getContent().forEach(r -> r.setSenderCountryCode(codes.of(r.getSenderId())));
+        return page;
+    }
 
     private void validateGuildExists(Long guildId) {
         if (!guildQueryFacadeService.guildExists(guildId)) {

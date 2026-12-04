@@ -146,6 +146,16 @@ class GuildDirectMessageControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("상대방 닉네임"),
                                                                 fieldWithPath(
+                                                                                "value[].other_user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 대화 상대 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value[].other_user_profile_image")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("상대방 프로필 이미지")
@@ -291,6 +301,16 @@ class GuildDirectMessageControllerTest {
                                                                                 "value.sender_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("발신자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value.content")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("메시지 내용"),

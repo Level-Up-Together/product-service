@@ -47,6 +47,7 @@ class GuildChatWebSocketControllerTest {
                 .guildId(1L)
                 .senderId("user-a")
                 .senderNickname("A")
+                .senderCountryCode("KR")
                 .messageType(ChatMessageType.TEXT)
                 .content("hello")
                 .isSystemMessage(false)
@@ -71,6 +72,8 @@ class GuildChatWebSocketControllerTest {
         assertThat(sent.getId()).isEqualTo(10L);
         assertThat(sent.getContent()).isEqualTo("hello");
         assertThat(sent.getUnreadCount()).isEqualTo(3);
+        // LUT-905: 보낸 사람 국기도 브로드캐스트에 실린다
+        assertThat(sent.getSenderCountryCode()).isEqualTo("KR");
     }
 
     @Test

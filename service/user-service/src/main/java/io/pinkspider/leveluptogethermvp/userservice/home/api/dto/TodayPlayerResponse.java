@@ -19,6 +19,10 @@ public class TodayPlayerResponse {
 
     private String userId;
     private String nickname;
+
+    /** LUT-905: 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null */
+    private String countryCode;
+
     private String profileImageUrl;
     private Integer level;
     private String title;
@@ -58,9 +62,49 @@ public class TodayPlayerResponse {
             Long earnedExp,
             Integer rank,
             List<EquippedItemRarityDto> equippedItemRarities) {
+        return of(
+                userId,
+                nickname,
+                profileImageUrl,
+                level,
+                title,
+                titleRarity,
+                titleColorCode,
+                leftTitle,
+                leftTitleRarity,
+                leftTitleColorCode,
+                rightTitle,
+                rightTitleRarity,
+                rightTitleColorCode,
+                earnedExp,
+                rank,
+                equippedItemRarities,
+                null);
+    }
+
+    /** LUT-905: 공개 국가(국기 표시를 켠 유저만, 아니면 null)까지 */
+    public static TodayPlayerResponse of(
+            String userId,
+            String nickname,
+            String profileImageUrl,
+            Integer level,
+            String title,
+            TitleRarity titleRarity,
+            String titleColorCode,
+            String leftTitle,
+            TitleRarity leftTitleRarity,
+            String leftTitleColorCode,
+            String rightTitle,
+            TitleRarity rightTitleRarity,
+            String rightTitleColorCode,
+            Long earnedExp,
+            Integer rank,
+            List<EquippedItemRarityDto> equippedItemRarities,
+            String countryCode) {
         return TodayPlayerResponse.builder()
                 .userId(userId)
                 .nickname(nickname)
+                .countryCode(countryCode)
                 .profileImageUrl(profileImageUrl)
                 .level(level)
                 .title(title)

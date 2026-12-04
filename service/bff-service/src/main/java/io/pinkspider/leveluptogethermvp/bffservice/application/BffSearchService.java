@@ -172,6 +172,7 @@ public class BffSearchService {
                 .title(feed.getTitle())
                 .description(feed.getDescription())
                 .userNickname(feed.getUserNickname())
+                .userCountryCode(feed.getUserCountryCode())
                 .imageUrl(feed.getImageUrl())
                 .createdAt(feed.getCreatedAt())
                 .build();
@@ -193,6 +194,7 @@ public class BffSearchService {
         return UserSearchItem.builder()
                 .id(user.getId())
                 .nickname(user.getNickname())
+                .countryCode(user.getPublicCountryCode())
                 .profileImageUrl(user.getPicture())
                 .build();
     }

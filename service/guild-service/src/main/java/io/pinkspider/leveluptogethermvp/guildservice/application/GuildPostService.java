@@ -1,7 +1,9 @@
 package io.pinkspider.leveluptogethermvp.guildservice.application;
 
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.enums.ReportTargetType;
 import io.pinkspider.global.event.GuildBulletinCreatedEvent;
+import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
@@ -23,6 +25,8 @@ import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildPostCom
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildPostRepository;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildRepository;
 import io.pinkspider.leveluptogethermvp.supportservice.report.application.ReportService;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -47,6 +51,7 @@ public class GuildPostService {
     private final ApplicationEventPublisher eventPublisher;
     private final ReportService reportService;
     private final TranslationService translationService;
+    private final UserQueryFacade userQueryFacade;
 
     /** 게시글 작성 - 공지글(NOTICE)은 길드 마스터 또는 부길드마스터만 작성 가능 - 일반글(NORMAL)은 모든 길드원 작성 가능 */
     @Transactional(transactionManager = "guildTransactionManager")
@@ -88,7 +93,7 @@ public class GuildPostService {
             publishBulletinCreatedEvent(guild, savedPost, userId);
         }
 
-        return GuildPostResponse.from(savedPost);
+        return withAuthorCountry(GuildPostResponse.from(savedPost));
     }
 
     /** 게시글 목록 조회 (상단 고정 우선, 최신순). QA-172: 비로그인은 공개 길드만 허용. */
@@ -107,14 +112,19 @@ public class GuildPostService {
         Map<String, Boolean> underReviewMap =
                 reportService.isUnderReviewBatch(ReportTargetType.GUILD_NOTICE, postIds);
 
-        return posts.map(
-                post -> {
-                    TranslationInfo translation = translatePost(post, targetLocale);
-                    GuildPostListResponse response = GuildPostListResponse.from(post, translation);
-                    response.setIsUnderReview(
-                            underReviewMap.getOrDefault(String.valueOf(post.getId()), false));
-                    return response;
-                });
+        Page<GuildPostListResponse> responses =
+                posts.map(
+                        post -> {
+                            TranslationInfo translation = translatePost(post, targetLocale);
+                            GuildPostListResponse response =
+                                    GuildPostListResponse.from(post, translation);
+                            response.setIsUnderReview(
+                                    underReviewMap.getOrDefault(
+                                            String.valueOf(post.getId()), false));
+                            return response;
+                        });
+        withAuthorCountries(responses.getContent());
+        return responses;
     }
 
     /** 게시글 유형별 조회. QA-179: 공개 길드는 누구나 조회 가능. */
@@ -137,14 +147,19 @@ public class GuildPostService {
         Map<String, Boolean> underReviewMap =
                 reportService.isUnderReviewBatch(ReportTargetType.GUILD_NOTICE, postIds);
 
-        return posts.map(
-                post -> {
-                    TranslationInfo translation = translatePost(post, targetLocale);
-                    GuildPostListResponse response = GuildPostListResponse.from(post, translation);
-                    response.setIsUnderReview(
-                            underReviewMap.getOrDefault(String.valueOf(post.getId()), false));
-                    return response;
-                });
+        Page<GuildPostListResponse> responses =
+                posts.map(
+                        post -> {
+                            TranslationInfo translation = translatePost(post, targetLocale);
+                            GuildPostListResponse response =
+                                    GuildPostListResponse.from(post, translation);
+                            response.setIsUnderReview(
+                                    underReviewMap.getOrDefault(
+                                            String.valueOf(post.getId()), false));
+                            return response;
+                        });
+        withAuthorCountries(responses.getContent());
+        return responses;
     }
 
     /** 공지글 목록 조회. QA-179: 공개 길드는 누구나 조회 가능. */
@@ -174,6 +189,7 @@ public class GuildPostService {
                                     underReviewMap.getOrDefault(String.valueOf(r.getId()), false)));
         }
 
+        withAuthorCountries(result);
         return result;
     }
 
@@ -192,14 +208,19 @@ public class GuildPostService {
         Map<String, Boolean> underReviewMap =
                 reportService.isUnderReviewBatch(ReportTargetType.GUILD_NOTICE, postIds);
 
-        return posts.map(
-                post -> {
-                    TranslationInfo translation = translatePost(post, targetLocale);
-                    GuildPostListResponse response = GuildPostListResponse.from(post, translation);
-                    response.setIsUnderReview(
-                            underReviewMap.getOrDefault(String.valueOf(post.getId()), false));
-                    return response;
-                });
+        Page<GuildPostListResponse> responses =
+                posts.map(
+                        post -> {
+                            TranslationInfo translation = translatePost(post, targetLocale);
+                            GuildPostListResponse response =
+                                    GuildPostListResponse.from(post, translation);
+                            response.setIsUnderReview(
+                                    underReviewMap.getOrDefault(
+                                            String.valueOf(post.getId()), false));
+                            return response;
+                        });
+        withAuthorCountries(responses.getContent());
+        return responses;
     }
 
     /** 게시글 상세 조회 (조회수 증가). QA-179: 공개 길드는 누구나 조회 가능. */
@@ -220,7 +241,7 @@ public class GuildPostService {
         response.setIsUnderReview(
                 reportService.isUnderReview(ReportTargetType.GUILD_NOTICE, String.valueOf(postId)));
 
-        return response;
+        return withAuthorCountry(response);
     }
 
     /** 게시글 수정 (작성자만 가능) */
@@ -240,7 +261,7 @@ public class GuildPostService {
         post.update(request.getTitle(), request.getContent());
         log.info("길드 게시글 수정: postId={}, author={}", postId, userId);
 
-        return GuildPostResponse.from(post);
+        return withAuthorCountry(GuildPostResponse.from(post));
     }
 
     /** 게시글 삭제 (작성자 또는 마스터/부길드마스터 가능) */
@@ -282,7 +303,7 @@ public class GuildPostService {
 
         log.info("길드 게시글 고정 토글: postId={}, isPinned={}", postId, post.getIsPinned());
 
-        return GuildPostResponse.from(post);
+        return withAuthorCountry(GuildPostResponse.from(post));
     }
 
     // =====================================================
@@ -333,7 +354,8 @@ public class GuildPostService {
                 savedComment.getId(),
                 userId);
 
-        return GuildPostCommentResponse.from(savedComment);
+        return withCommentAuthorCountries(List.of(GuildPostCommentResponse.from(savedComment)))
+                .get(0);
     }
 
     /** 댓글 목록 조회 (대댓글 포함). QA-179: 공개 길드는 누구나 조회 가능. */
@@ -351,25 +373,29 @@ public class GuildPostService {
                         .filter(c -> c.getParent() == null)
                         .toList();
 
-        return rootComments.stream()
-                .map(
-                        comment -> {
-                            List<GuildPostCommentResponse> replies =
-                                    guildPostCommentRepository
-                                            .findRepliesByParentId(comment.getId())
-                                            .stream()
-                                            .map(
-                                                    reply ->
-                                                            GuildPostCommentResponse.from(
-                                                                    reply,
-                                                                    translateComment(
-                                                                            reply, targetLocale)))
-                                            .collect(Collectors.toList());
-                            TranslationInfo translation = translateComment(comment, targetLocale);
-                            return GuildPostCommentResponse.fromWithReplies(
-                                    comment, replies, translation);
-                        })
-                .collect(Collectors.toList());
+        List<GuildPostCommentResponse> responses =
+                rootComments.stream()
+                        .map(
+                                comment -> {
+                                    List<GuildPostCommentResponse> replies =
+                                            guildPostCommentRepository
+                                                    .findRepliesByParentId(comment.getId())
+                                                    .stream()
+                                                    .map(
+                                                            reply ->
+                                                                    GuildPostCommentResponse.from(
+                                                                            reply,
+                                                                            translateComment(
+                                                                                    reply,
+                                                                                    targetLocale)))
+                                                    .collect(Collectors.toList());
+                                    TranslationInfo translation =
+                                            translateComment(comment, targetLocale);
+                                    return GuildPostCommentResponse.fromWithReplies(
+                                            comment, replies, translation);
+                                })
+                        .collect(Collectors.toList());
+        return withCommentAuthorCountries(responses);
     }
 
     /** 댓글 수정 (작성자만 가능) */
@@ -402,7 +428,7 @@ public class GuildPostService {
         comment.update(request.getContent());
         log.info("길드 게시글 댓글 수정: commentId={}, author={}", commentId, userId);
 
-        return GuildPostCommentResponse.from(comment);
+        return withCommentAuthorCountries(List.of(GuildPostCommentResponse.from(comment))).get(0);
     }
 
     /** 댓글 삭제 (작성자 또는 마스터/부길드마스터 가능) */
@@ -437,6 +463,39 @@ public class GuildPostService {
     // =====================================================
     // Helper 메서드
     // =====================================================
+
+    /**
+     * LUT-905: 작성자 닉네임 옆 국기 — 글 표에 스냅샷을 두지 않고 응답을 만들 때 작성자 ID 로 공개 국가를 읽는다(목록당 쿼리 1번). 국기를 끄면 다음
+     * 조회부터 바로 빠진다.
+     */
+    private void withAuthorCountries(Collection<GuildPostListResponse> responses) {
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacade,
+                        responses.stream().map(GuildPostListResponse::getAuthorId).toList());
+        responses.forEach(r -> r.setAuthorCountryCode(codes.of(r.getAuthorId())));
+    }
+
+    private GuildPostResponse withAuthorCountry(GuildPostResponse response) {
+        response.setAuthorCountryCode(
+                PublicCountryCodes.loadOne(userQueryFacade, response.getAuthorId()));
+        return response;
+    }
+
+    /** LUT-905: 댓글·대댓글 작성자 국기를 한 번에 채운다 */
+    private List<GuildPostCommentResponse> withCommentAuthorCountries(
+            List<GuildPostCommentResponse> roots) {
+        List<GuildPostCommentResponse> all = new ArrayList<>(roots);
+        roots.stream()
+                .filter(root -> root.getReplies() != null)
+                .forEach(root -> all.addAll(root.getReplies()));
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacade,
+                        all.stream().map(GuildPostCommentResponse::getAuthorId).toList());
+        all.forEach(c -> c.setAuthorCountryCode(codes.of(c.getAuthorId())));
+        return roots;
+    }
 
     /**
      * LUT-892: 피드와 같은 규칙 — 원문 언어가 읽는 사람 언어와 같으면 Google 을 부르지 않는다. LUT-895: {@code targetLocale} 은

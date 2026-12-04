@@ -42,6 +42,10 @@ public class UnifiedSearchResponse {
         private String title;
         private String description;
         private String userNickname;
+
+        /** LUT-905: 작성자 닉네임 옆 국기 — 국기 표시를 켠 작성자만 ISO alpha-2, 아니면 null (피드 작성자 스냅샷) */
+        private String userCountryCode;
+
         private String imageUrl;
         private LocalDateTime createdAt;
     }
@@ -67,6 +71,10 @@ public class UnifiedSearchResponse {
     public static class UserSearchItem {
         private String id;
         private String nickname;
+
+        /** LUT-905: 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null */
+        private String countryCode;
+
         private String profileImageUrl;
     }
 

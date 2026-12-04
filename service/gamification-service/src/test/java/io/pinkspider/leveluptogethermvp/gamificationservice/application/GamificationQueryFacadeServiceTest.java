@@ -1159,19 +1159,20 @@ class GamificationQueryFacadeServiceTest {
 
             SeasonMvpPlayerResponse player =
                     SeasonMvpPlayerResponse.of(
-                            "player-1",
-                            "플레이어1",
-                            null,
-                            10,
-                            "신입 수련생",
-                            TitleRarity.COMMON,
-                            "신입",
-                            TitleRarity.COMMON,
-                            "수련생",
-                            TitleRarity.COMMON,
-                            1000L,
-                            1,
-                            List.of(new EquippedItemRarityDto("HEAD", TitleRarity.EPIC)));
+                                    "player-1",
+                                    "플레이어1",
+                                    null,
+                                    10,
+                                    "신입 수련생",
+                                    TitleRarity.COMMON,
+                                    "신입",
+                                    TitleRarity.COMMON,
+                                    "수련생",
+                                    TitleRarity.COMMON,
+                                    1000L,
+                                    1,
+                                    List.of(new EquippedItemRarityDto("HEAD", TitleRarity.EPIC)))
+                            .withCountryCode("KR");
             SeasonMvpGuildResponse guild =
                     SeasonMvpGuildResponse.of(100L, "챔피언 길드", null, 5, 30, 5000L, 1);
             SeasonMvpData mvpData =
@@ -1188,6 +1189,7 @@ class GamificationQueryFacadeServiceTest {
             assertThat(dto.currentSeason().title()).isEqualTo("2024 시즌 1");
             assertThat(dto.seasonMvpPlayers()).hasSize(1);
             assertThat(dto.seasonMvpPlayers().get(0).userId()).isEqualTo("player-1");
+            assertThat(dto.seasonMvpPlayers().get(0).countryCode()).isEqualTo("KR"); // LUT-905
             assertThat(dto.seasonMvpGuilds()).hasSize(1);
             assertThat(dto.seasonMvpGuilds().get(0).guildId()).isEqualTo(100L);
             verify(seasonRankingService).getSeasonMvpData("ko");
@@ -1590,19 +1592,20 @@ class GamificationQueryFacadeServiceTest {
             Season season = createSeason(1L, "시즌 1");
             SeasonMvpPlayerResponse player =
                     SeasonMvpPlayerResponse.of(
-                            "player-1",
-                            "플레이어1",
-                            null,
-                            10,
-                            "신입 수련생",
-                            TitleRarity.COMMON,
-                            "신입",
-                            TitleRarity.COMMON,
-                            "수련생",
-                            TitleRarity.COMMON,
-                            1000L,
-                            1,
-                            List.of(new EquippedItemRarityDto("BASIC", TitleRarity.RARE)));
+                                    "player-1",
+                                    "플레이어1",
+                                    null,
+                                    10,
+                                    "신입 수련생",
+                                    TitleRarity.COMMON,
+                                    "신입",
+                                    TitleRarity.COMMON,
+                                    "수련생",
+                                    TitleRarity.COMMON,
+                                    1000L,
+                                    1,
+                                    List.of(new EquippedItemRarityDto("BASIC", TitleRarity.RARE)))
+                            .withCountryCode("JP");
 
             when(seasonRankingService.getSeasonById(1L)).thenReturn(Optional.of(season));
             when(seasonRankingService.getSeasonPlayerRankings(
@@ -1620,6 +1623,7 @@ class GamificationQueryFacadeServiceTest {
             assertThat(result.get(0).equippedItemRarities()).hasSize(1);
             assertThat(result.get(0).equippedItemRarities().get(0).itemType()).isEqualTo("BASIC");
             assertThat(result.get(0).rank()).isEqualTo(1);
+            assertThat(result.get(0).countryCode()).isEqualTo("JP"); // LUT-905
             verify(seasonRankingService)
                     .getSeasonPlayerRankings(eq(season), eq(null), eq(10), eq("ko"));
         }

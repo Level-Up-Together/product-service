@@ -142,6 +142,10 @@ class GuildInvitationServiceTest {
                             });
             when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("마스터");
             when(userQueryFacadeService.getUserNickname(testInviteeId)).thenReturn("초대받는사람");
+            // LUT-905: 초대한 사람만 국기를 켰다
+            when(userQueryFacadeService.getPublicCountryCodes(
+                            java.util.Set.of(testMasterId, testInviteeId)))
+                    .thenReturn(java.util.Map.of(testMasterId, "KR"));
 
             // when
             GuildInvitationResponse response =
@@ -149,6 +153,8 @@ class GuildInvitationServiceTest {
 
             // then
             assertThat(response).isNotNull();
+            assertThat(response.inviterCountryCode()).isEqualTo("KR");
+            assertThat(response.inviteeCountryCode()).isNull();
             assertThat(response.guildId()).isEqualTo(1L);
             assertThat(response.inviterId()).isEqualTo(testMasterId);
             assertThat(response.inviteeId()).isEqualTo(testInviteeId);
@@ -774,11 +780,13 @@ class GuildInvitationServiceTest {
                             java.util.Map.of(
                                     testMasterId,
                                     new UserProfileInfo(
-                                            testMasterId, "마스터", null, 1, null, null, null),
+                                            testMasterId, "마스터", null, 1, null, null, null, "JP"),
                                     "another-master",
                                     new UserProfileInfo(
                                             "another-master", "다른마스터", null, 1, null, null, null)));
             when(userQueryFacadeService.getUserNickname(testInviteeId)).thenReturn("초대받는사람");
+            when(userQueryFacadeService.getPublicCountryCodes(java.util.Set.of(testInviteeId)))
+                    .thenReturn(java.util.Map.of(testInviteeId, "SA"));
 
             // when
             List<GuildInvitationResponse> result =
@@ -788,6 +796,10 @@ class GuildInvitationServiceTest {
             assertThat(result).hasSize(2);
             assertThat(result.get(0).inviteeNickname()).isEqualTo("초대받는사람");
             assertThat(result.get(0).status()).isEqualTo(GuildInvitationStatus.PENDING);
+            // LUT-905: 초대한 사람(프로필)·받은 사람(나) 공개 국가
+            assertThat(result.get(0).inviterCountryCode()).isEqualTo("JP");
+            assertThat(result.get(1).inviterCountryCode()).isNull();
+            assertThat(result.get(0).inviteeCountryCode()).isEqualTo("SA");
         }
 
         @Test
@@ -876,7 +888,8 @@ class GuildInvitationServiceTest {
                                                     1,
                                                     null,
                                                     null,
-                                                    null)));
+                                                    null,
+                                                    "KR")));
 
             // when
             List<GuildInvitationResponse> result =
@@ -886,6 +899,8 @@ class GuildInvitationServiceTest {
             assertThat(result).hasSize(1);
             assertThat(result.get(0).inviterNickname()).isEqualTo("마스터");
             assertThat(result.get(0).inviteeNickname()).isEqualTo("초대받는사람");
+            assertThat(result.get(0).inviterCountryCode()).isNull(); // LUT-905
+            assertThat(result.get(0).inviteeCountryCode()).isEqualTo("KR");
         }
 
         @Test
