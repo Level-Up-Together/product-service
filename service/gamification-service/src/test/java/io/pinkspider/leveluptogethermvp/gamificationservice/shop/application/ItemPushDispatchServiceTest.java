@@ -667,6 +667,8 @@ class ItemPushDispatchServiceTest {
             verify(eventPublisher).publishEvent(captor.capture());
             assertThat(captor.getValue().userId()).isEqualTo(USER_ID);
             assertThat(captor.getValue().shopItemId()).isEqualTo(ITEM_ID);
+            // LUT-908: 누르면 인벤토리가 아니라 알림 목록이 열린다
+            assertThat(captor.getValue().actionUrl()).isEqualTo("/mypage/alarm");
         }
 
         @Test
