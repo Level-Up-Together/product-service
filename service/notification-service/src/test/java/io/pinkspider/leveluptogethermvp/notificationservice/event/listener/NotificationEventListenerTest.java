@@ -172,7 +172,7 @@ class NotificationEventListenerTest {
                     "en",
                     "ar",
                     "ja",
-                    "/mypage/inventory");
+                    "/mypage/alarm");
         }
 
         @Test

@@ -427,6 +427,9 @@ public void handleEvent(YourEvent event) { ...}
   메모(아이템·**슬롯**·유저·로컬날짜)로 막고, 예외로 끝난 유저만 다음 틱에 재시도된다. `spring.task.scheduling.pool.size=4`(base yml).
 - 어드민 내부 API `GET/PUT/DELETE /api/internal/shop-items/{itemId}/push-setting` — `{before_activity_time, after_complete_time}`(둘 다 선택, 서버 `@Pattern` 범위 검증). admin-service 패스스루 DTO 는 LUT-574.
 - 알림 토글은 `notification_preference.item_push_notifications`, 카테고리는 `ITEM_PUSH`.
+- **누르면 알림 목록이 열린다** (LUT-908): 이동 링크는 `/mypage/alarm`(`ItemPushDispatchService.ACTION_URL`) — 예전엔 인벤토리(`/mypage/inventory`)였다. 발송기가 넘긴 값이 그대로 저장돼
+  kernel `NotificationType.EQUIPPED_ITEM_PUSH` 의 링크 패턴(인벤토리)은 쓰이지 않는다. 이미 쌓인 예전 알림은 웹 `notification-route.ts` 가 타입으로 알림 목록에 보낸다.
+  **알림 종류 이름은 `EQUIPPED_ITEM_PUSH`** 이고 `ITEM_PUSH` 는 카테고리다(웹·앱에서 타입으로 비교할 때 헷갈리지 말 것). 구매·지급·선물 알림은 그대로 인벤토리.
 
 ## WebSocket 실시간 전파 — Redis 릴레이 필수 (LUT-263/QA-224/LUT-549)
 

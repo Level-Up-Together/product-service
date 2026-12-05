@@ -1778,7 +1778,7 @@ class NotificationServiceTest {
                     messageEn,
                     messageAr,
                     messageJa,
-                    "/mypage/inventory");
+                    "/mypage/alarm");
         }
 
         @Test
@@ -1822,7 +1822,8 @@ class NotificationServiceTest {
             verify(notificationRepository).save(captor.capture());
             assertThat(captor.getValue().getTitle()).isEqualTo("시련의 장미");
             assertThat(captor.getValue().getMessage()).isEqualTo("루미님, 시련의 장미가 부르고 있어요.");
-            assertThat(captor.getValue().getActionUrl()).isEqualTo("/mypage/inventory");
+            // LUT-908: 발송기가 넘긴 링크(알림 목록)가 그대로 저장된다 — kernel 타입의 링크 패턴(인벤토리)을 쓰지 않는다
+            assertThat(captor.getValue().getActionUrl()).isEqualTo("/mypage/alarm");
         }
     }
 }
