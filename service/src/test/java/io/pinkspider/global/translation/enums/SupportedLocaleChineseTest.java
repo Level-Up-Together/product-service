@@ -43,7 +43,12 @@ class SupportedLocaleChineseTest {
         "'zh-TW,zh;q=0.9', en",
         "ko-KR, ko",
         "ja, ja",
-        "es, en"
+        "es, en",
+        // 구분자만 있는 잘못된 헤더 — 예외 없이 기본 언어
+        "'-', en",
+        "'--', en",
+        "',', en",
+        "',,', en"
     })
     @DisplayName("Accept-Language: 간체는 zh, 번체는 지금처럼 기본 언어(영어)")
     void extractLanguageCode(String acceptLanguage, String expected) {

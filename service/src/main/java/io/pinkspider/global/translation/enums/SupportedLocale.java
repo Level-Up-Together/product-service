@@ -61,11 +61,19 @@ public enum SupportedLocale {
         }
 
         // 첫 번째 언어 코드 추출 (ko-KR -> ko)
-        String firstTag = acceptLanguage.split(",")[0];
+        // "," ·"-" 처럼 구분자만 있는 헤더는 split 결과가 비어 있다 — 기본 언어로 둔다(예외 대신)
+        String[] tags = acceptLanguage.split(",");
+        if (tags.length == 0) {
+            return DEFAULT.getCode();
+        }
+        String firstTag = tags[0];
         if (isTraditionalChinese(firstTag)) {
             return DEFAULT.getCode();
         }
         String[] parts = firstTag.split("-");
+        if (parts.length == 0) {
+            return DEFAULT.getCode();
+        }
         String primaryLang = parts[0].trim().toLowerCase();
 
         // 지원하는 언어인지 확인
