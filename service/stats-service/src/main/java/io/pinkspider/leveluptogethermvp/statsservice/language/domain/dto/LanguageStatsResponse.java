@@ -8,9 +8,9 @@ import java.util.List;
 /**
  * LUT-900: 기간 언어별 사용자 수 — 어드민 KPI 화면이 그대로 읽는다(4개 밖 언어 수요 측정).
  *
- * <p>언어 = 유효한 {@code X-Content-Language} 의 정규화 값, 없으면 화면 언어(ko·en·ja·ar). 한 유저가 기간 안에 두 언어로 기록되면 양쪽
- * 언어에 모두 세므로 {@code languages[].share} 합이 1 을 넘을 수 있다. 제외 유저({@code
- * app.stats.activity.excluded-user-ids})는 빠진다.
+ * <p>언어 = 유효한 {@code X-Content-Language} 의 정규화 값, 없으면 화면 언어(ko·en·ja·ar, 중국어 간체는 {@code zh-CN} —
+ * LUT-918). 한 유저가 기간 안에 두 언어로 기록되면 양쪽 언어에 모두 세므로 {@code languages[].share} 합이 1 을 넘을 수 있다. 제외
+ * 유저({@code app.stats.activity.excluded-user-ids})는 빠진다.
  *
  * @param from 시작일 (KST, 바꿔 받은 뒤)
  * @param to 종료일 (KST, 양끝 포함)
@@ -33,7 +33,7 @@ public record LanguageStatsResponse(
      * @param users 기간 안 그 언어로 기록된 서로 다른 유저 수
      * @param share users ÷ total_users (0~1, 소수 넷째 자리 반올림)
      * @param avgDau 기간 일평균 그 언어 유저 수 (일별 유저 수 합 ÷ 기간 일수, 소수 둘째 자리 반올림)
-     * @param uiLanguage 화면 언어 4개(ko·en·ja·ar) 중 하나인가
+     * @param uiLanguage 화면 언어 5개(ko·en·ja·ar·zh-CN) 중 하나인가
      */
     @JsonNaming(SnakeCaseStrategy.class)
     public record LanguageUsers(

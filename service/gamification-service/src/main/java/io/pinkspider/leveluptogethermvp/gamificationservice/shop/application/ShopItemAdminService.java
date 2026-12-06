@@ -59,10 +59,12 @@ public class ShopItemAdminService {
                         .nameEn(request.getNameEn())
                         .nameAr(request.getNameAr())
                         .nameJa(request.getNameJa())
+                        .nameZh(request.getNameZh())
                         .description(request.getDescription())
                         .descriptionEn(request.getDescriptionEn())
                         .descriptionAr(request.getDescriptionAr())
                         .descriptionJa(request.getDescriptionJa())
+                        .descriptionZh(request.getDescriptionZh())
                         .itemType(request.getItemType())
                         .rarity(request.getRarity())
                         .effectCode(resolveEffectCode(request))
@@ -102,10 +104,12 @@ public class ShopItemAdminService {
         item.setNameEn(request.getNameEn());
         item.setNameAr(request.getNameAr());
         item.setNameJa(request.getNameJa());
+        item.setNameZh(request.getNameZh());
         item.setDescription(request.getDescription());
         item.setDescriptionEn(request.getDescriptionEn());
         item.setDescriptionAr(request.getDescriptionAr());
         item.setDescriptionJa(request.getDescriptionJa());
+        item.setDescriptionZh(request.getDescriptionZh());
         item.setItemType(request.getItemType());
         item.setRarity(request.getRarity());
         item.setEffectCode(resolveEffectCode(request));

@@ -39,7 +39,7 @@ public class MissionTranslator {
      * @param viewerId 읽는 사람 (비로그인 null)
      * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어 영어 — 피드와 같다). LUT-895: 기기·브라우저 언어({@code
      *     X-Content-Language})가 있으면 그 언어로 번역한다({@link ContentLocaleContextHolder#targetLocale}) —
-     *     어드민 다국어 문구(title_en 등)는 4개 언어뿐이라 4개 밖 언어 독자에게는 대표 컬럼을 번역한다
+     *     어드민 다국어 문구(title_en 등)는 기본 언어(en·ar·ja·zh 간체)뿐이라 그 밖 언어 독자에게는 대표 컬럼을 번역한다
      */
     public void apply(
             Collection<Mission> missions,

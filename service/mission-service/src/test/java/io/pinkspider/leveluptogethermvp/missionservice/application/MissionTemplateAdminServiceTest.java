@@ -71,8 +71,10 @@ class MissionTemplateAdminServiceTest {
                 "New Template",
                 null,
                 null,
+                null,
                 "설명",
                 "Description",
+                null,
                 null,
                 null,
                 "PUBLIC",
@@ -187,8 +189,8 @@ class MissionTemplateAdminServiceTest {
         void createWithCategoryId() {
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
-                            "운동 미션", null, null, null, "설명", null, null, null, "PUBLIC", "SYSTEM",
-                            "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
+                            "운동 미션", null, null, null, null, "설명", null, null, null, null, "PUBLIC",
+                            "SYSTEM", "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
             MissionCategoryResponse categoryResponse = createTestCategoryResponse();
             when(missionCategoryService.getCategory(1L)).thenReturn(categoryResponse);
 
@@ -209,8 +211,8 @@ class MissionTemplateAdminServiceTest {
         void throwsWhenInactiveCategory() {
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
-                            "운동 미션", null, null, null, "설명", null, null, null, "PUBLIC", "SYSTEM",
-                            "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
+                            "운동 미션", null, null, null, null, "설명", null, null, null, null, "PUBLIC",
+                            "SYSTEM", "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
             MissionCategoryResponse inactiveCategory =
                     MissionCategoryResponse.builder().id(1L).name("운동").isActive(false).build();
             when(missionCategoryService.getCategory(1L)).thenReturn(inactiveCategory);
@@ -239,7 +241,7 @@ class MissionTemplateAdminServiceTest {
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
                             "템플릿", null, null, null, null, null, null, null, null, null, null, null,
-                            null, null, null, null, null, null, null);
+                            null, null, null, null, null, null, null, null, null);
             MissionTemplate saved = createTestTemplate(1L);
             when(templateRepository.save(any(MissionTemplate.class))).thenReturn(saved);
 
@@ -257,7 +259,9 @@ class MissionTemplateAdminServiceTest {
                             null,
                             null,
                             null,
+                            null,
                             "설명",
+                            null,
                             null,
                             null,
                             null,
@@ -306,8 +310,8 @@ class MissionTemplateAdminServiceTest {
             MissionTemplate existing = createTestTemplate(1L);
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
-                            "수정 미션", null, null, null, "설명", null, null, null, "PUBLIC", "SYSTEM",
-                            "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
+                            "수정 미션", null, null, null, null, "설명", null, null, null, null, "PUBLIC",
+                            "SYSTEM", "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
             MissionCategoryResponse categoryResponse = createTestCategoryResponse();
             when(missionCategoryService.getCategory(1L)).thenReturn(categoryResponse);
             when(templateRepository.findById(1L)).thenReturn(Optional.of(existing));
@@ -326,8 +330,8 @@ class MissionTemplateAdminServiceTest {
             MissionTemplate existing = createTestTemplate(1L);
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
-                            "수정 미션", null, null, null, "설명", null, null, null, "PUBLIC", "SYSTEM",
-                            "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
+                            "수정 미션", null, null, null, null, "설명", null, null, null, null, "PUBLIC",
+                            "SYSTEM", "DIRECT", "DAILY", 30, 50, false, null, null, 1L, null);
             MissionCategoryResponse inactiveCategory =
                     MissionCategoryResponse.builder().id(1L).name("운동").isActive(false).build();
             when(missionCategoryService.getCategory(1L)).thenReturn(inactiveCategory);
@@ -354,7 +358,7 @@ class MissionTemplateAdminServiceTest {
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
                             "수정", null, null, null, null, null, null, null, null, null, null, null,
-                            null, null, null, null, null, null, null);
+                            null, null, null, null, null, null, null, null, null);
             when(templateRepository.findById(1L)).thenReturn(Optional.of(existing));
             when(templateRepository.save(any(MissionTemplate.class))).thenReturn(existing);
 
@@ -369,8 +373,8 @@ class MissionTemplateAdminServiceTest {
             MissionTemplate existing = createTestTemplate(1L);
             MissionTemplateAdminRequest request =
                     new MissionTemplateAdminRequest(
-                            "수정 미션", null, null, null, "설명", null, null, null, "PUBLIC", "SYSTEM",
-                            "DIRECT", "DAILY", 20, 100, false, 10, null, null, null);
+                            "수정 미션", null, null, null, null, "설명", null, null, null, null, "PUBLIC",
+                            "SYSTEM", "DIRECT", "DAILY", 20, 100, false, 10, null, null, null);
             when(templateRepository.findById(1L)).thenReturn(Optional.of(existing));
             when(templateRepository.save(any(MissionTemplate.class))).thenReturn(existing);
             when(missionRepository.updateRewardFieldsByBaseMissionId(1L, 20, 10, 100))

@@ -156,6 +156,7 @@ public class WidgetMessageService {
                                 .textKo(request.textKo().trim())
                                 .textEn(optionalText(request.textEn()))
                                 .textJa(optionalText(request.textJa()))
+                                .textZh(optionalText(request.textZh()))
                                 .textAr(optionalText(request.textAr()))
                                 .active(request.active() == null || request.active())
                                 .sortOrder(request.sortOrder() == null ? 0 : request.sortOrder())
@@ -187,6 +188,7 @@ public class WidgetMessageService {
                 request.textKo().trim(),
                 optionalText(request.textEn()),
                 optionalText(request.textJa()),
+                optionalText(request.textZh()),
                 optionalText(request.textAr()),
                 request.active() == null ? message.isActive() : request.active(),
                 request.sortOrder() == null ? message.getSortOrder() : request.sortOrder(),

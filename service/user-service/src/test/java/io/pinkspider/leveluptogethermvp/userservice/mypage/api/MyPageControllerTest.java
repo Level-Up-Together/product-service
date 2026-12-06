@@ -236,6 +236,12 @@ class MyPageControllerTest {
                                                                         .description("칭호 이름 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.profile.left_title.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.profile.left_title.display_name")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("표시 이름")
@@ -289,6 +295,12 @@ class MyPageControllerTest {
                                                                                 "value.profile.right_title.name_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("칭호 이름 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.profile.right_title.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.profile.right_title.display_name")
@@ -800,6 +812,12 @@ class MyPageControllerTest {
                                                                         .description("칭호 이름 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.titles[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.titles[].display_name")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("표시 이름"),
@@ -822,6 +840,12 @@ class MyPageControllerTest {
                                                                                 "value.titles[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("칭호 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.titles[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.titles[].rarity")
@@ -981,6 +1005,12 @@ class MyPageControllerTest {
                                                                         .description("칭호 이름 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.left_title.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.left_title.display_name")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("표시 이름"),
@@ -1027,6 +1057,12 @@ class MyPageControllerTest {
                                                                                 "value.right_title.name_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("칭호 이름 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.right_title.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.right_title.display_name")

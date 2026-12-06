@@ -58,6 +58,10 @@ public class WidgetMessage extends LocalDateTimeBaseEntity {
     @Comment("문장(ja)")
     private String textJa;
 
+    @Column(name = "text_zh", length = 200)
+    @Comment("문장(ja)")
+    private String textZh;
+
     @Column(name = "text_ar", length = 200)
     @Comment("문장(ar)")
     private String textAr;
@@ -83,6 +87,7 @@ public class WidgetMessage extends LocalDateTimeBaseEntity {
             String textKo,
             String textEn,
             String textJa,
+            String textZh,
             String textAr,
             boolean active,
             int sortOrder,
@@ -93,6 +98,7 @@ public class WidgetMessage extends LocalDateTimeBaseEntity {
         this.textKo = textKo;
         this.textEn = textEn;
         this.textJa = textJa;
+        this.textZh = textZh;
         this.textAr = textAr;
         this.active = active;
         this.sortOrder = sortOrder;
@@ -106,6 +112,7 @@ public class WidgetMessage extends LocalDateTimeBaseEntity {
             String textKo,
             String textEn,
             String textJa,
+            String textZh,
             String textAr,
             boolean active,
             int sortOrder,
@@ -116,6 +123,7 @@ public class WidgetMessage extends LocalDateTimeBaseEntity {
         this.textKo = textKo;
         this.textEn = textEn;
         this.textJa = textJa;
+        this.textZh = textZh;
         this.textAr = textAr;
         this.active = active;
         this.sortOrder = sortOrder;
@@ -132,6 +140,7 @@ public class WidgetMessage extends LocalDateTimeBaseEntity {
                 switch (language == null ? "en" : language) {
                     case "ko" -> textKo;
                     case "ja" -> textJa;
+                    case "zh" -> textZh;
                     case "ar" -> textAr;
                     default -> textEn;
                 };

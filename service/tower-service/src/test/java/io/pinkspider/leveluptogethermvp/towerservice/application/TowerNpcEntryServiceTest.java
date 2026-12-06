@@ -90,6 +90,7 @@ class TowerNpcEntryServiceTest {
                 .submitLabel("소원 빌기")
                 .submitLabelEn("Make a wish")
                 .submitLabelJa("願う")
+                .submitLabelZh("願う")
                 .submitLabelAr("تمنى")
                 .loginRequired(true)
                 .emailEnabled(true)

@@ -6,6 +6,7 @@
     "code_title_en": "Agreement Management (11 ~ 18)",
     "code_title_ar": "إدارة الاتفاقيات (11 ~ 18)",
     "code_title_ja": "同意書管理 (11 ~ 18)",
+    "code_title_zh": "同意書管理 (11 ~ 18)",
     "description": "동의서 관리 (11 ~ 18)",
     "parent_id": "M000"
   },
@@ -16,6 +17,7 @@
     "code_title_en": "Personal Credit Information Inquiry Agreement",
     "code_title_ar": "اتفاقية الاستعلام عن المعلومات الائتمانية الشخصية",
     "code_title_ja": "個人(信用)情報照会同意書",
+    "code_title_zh": "個人(信用)情報照会同意書",
     "description": "개인(신용)정보 조회 동의서",
     "parent_id": "AG10"
   },

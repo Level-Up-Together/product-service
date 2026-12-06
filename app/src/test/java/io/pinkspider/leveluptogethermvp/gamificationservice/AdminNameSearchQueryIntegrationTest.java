@@ -42,6 +42,9 @@ class AdminNameSearchQueryIntegrationTest {
 
     private static final String AR = "لوتتسعة";
 
+    /** LUT-918: 중국어(간체) 이름 조각 — 일본어 조각과 겹치지 않는다 */
+    private static final String ZH = "路特九一八";
+
     private static final Pageable PAGE = PageRequest.of(0, 20);
 
     @Autowired private TitleRepository titleRepository;
@@ -60,6 +63,7 @@ class AdminNameSearchQueryIntegrationTest {
                                         .name("lut899 칭호")
                                         .nameEn("lut899 title")
                                         .nameJa(JA + "の称号")
+                                        .nameZh(ZH + "称号")
                                         .nameAr(AR + " لقب")
                                         .rarity(TitleRarity.COMMON)
                                         .positionType(TitlePosition.LEFT)
@@ -68,6 +72,7 @@ class AdminNameSearchQueryIntegrationTest {
 
         assertThat(titleRepository.searchByKeyword(JA, PAGE).map(Title::getId)).contains(id);
         assertThat(titleRepository.searchByKeyword(AR, PAGE).map(Title::getId)).contains(id);
+        assertThat(titleRepository.searchByKeyword(ZH, PAGE).map(Title::getId)).contains(id);
         assertThat(
                         titleRepository
                                 .searchByKeywordAndPosition(JA, TitlePosition.LEFT, PAGE)
@@ -78,6 +83,11 @@ class AdminNameSearchQueryIntegrationTest {
                                 .searchByKeywordAndPosition(AR, TitlePosition.RIGHT, PAGE)
                                 .map(Title::getId))
                 .doesNotContain(id);
+        assertThat(
+                        titleRepository
+                                .searchByKeywordAndPosition(ZH, TitlePosition.LEFT, PAGE)
+                                .map(Title::getId))
+                .contains(id);
         // 기존 한국어·영어 검색은 그대로
         assertThat(titleRepository.searchByKeyword("LUT899 TITLE", PAGE).map(Title::getId))
                 .contains(id);
@@ -92,6 +102,7 @@ class AdminNameSearchQueryIntegrationTest {
                                 Event.builder()
                                         .name("lut899 이벤트")
                                         .nameJa(JA + "イベント")
+                                        .nameZh(ZH + "活动")
                                         .nameAr(AR + " حدث")
                                         .startAt(LocalDateTime.of(2031, 1, 1, 0, 0))
                                         .endAt(LocalDateTime.of(2031, 1, 31, 0, 0))
@@ -100,6 +111,7 @@ class AdminNameSearchQueryIntegrationTest {
 
         assertThat(eventRepository.searchByKeyword(JA, PAGE).map(Event::getId)).contains(id);
         assertThat(eventRepository.searchByKeyword(AR, PAGE).map(Event::getId)).contains(id);
+        assertThat(eventRepository.searchByKeyword(ZH, PAGE).map(Event::getId)).contains(id);
     }
 
     @Test
@@ -111,6 +123,7 @@ class AdminNameSearchQueryIntegrationTest {
                                 ShopItem.builder()
                                         .name("lut899 아이템")
                                         .nameJa(JA + "の翼")
+                                        .nameZh(ZH + "之翼")
                                         .nameAr(AR + " جناح")
                                         .itemType(ShopItemType.BASIC)
                                         .rarity(TitleRarity.COMMON)
@@ -132,6 +145,19 @@ class AdminNameSearchQueryIntegrationTest {
         assertThat(shopItemRepository.search(JA, null, null, null, PAGE).map(ShopItem::getId))
                 .contains(itemId);
         assertThat(shopItemRepository.search(AR, null, null, null, PAGE).map(ShopItem::getId))
+                .contains(itemId);
+        assertThat(shopItemRepository.search(ZH, null, null, null, PAGE).map(ShopItem::getId))
+                .contains(itemId);
+        assertThat(
+                        diamondHistoryRepository
+                                .searchShopPurchases(DiamondType.SHOP, ZH, PAGE)
+                                .map(ShopPurchaseHistoryRow::shopItemId))
+                .contains(itemId);
+        assertThat(
+                        diamondHistoryRepository
+                                .searchShopPurchasesWithUsers(
+                                        DiamondType.SHOP, ZH, List.of("__none__"), PAGE)
+                                .map(ShopPurchaseHistoryRow::shopItemId))
                 .contains(itemId);
         assertThat(
                         diamondHistoryRepository
@@ -155,6 +181,7 @@ class AdminNameSearchQueryIntegrationTest {
                                 DiamondBundle.builder()
                                         .name("lut899 묶음")
                                         .nameJa(JA + "ダイヤ")
+                                        .nameZh(ZH + "钻石")
                                         .nameAr(AR + " ماس")
                                         .diamondCount(10)
                                         .isActive(true)
@@ -164,6 +191,8 @@ class AdminNameSearchQueryIntegrationTest {
         assertThat(diamondBundleRepository.search(JA, null, PAGE).map(DiamondBundle::getId))
                 .contains(id);
         assertThat(diamondBundleRepository.search(AR, null, PAGE).map(DiamondBundle::getId))
+                .contains(id);
+        assertThat(diamondBundleRepository.search(ZH, null, PAGE).map(DiamondBundle::getId))
                 .contains(id);
     }
 }

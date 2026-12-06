@@ -355,7 +355,12 @@ public class SeasonRankingService {
             return null;
         }
         return LocaleUtils.getLocalizedText(
-                title.getName(), title.getNameEn(), title.getNameAr(), title.getNameJa(), locale);
+                title.getName(),
+                title.getNameEn(),
+                title.getNameAr(),
+                title.getNameJa(),
+                title.getNameZh(),
+                locale);
     }
 
     private TitleRarity getHighestRarity(TitleRarity r1, TitleRarity r2) {

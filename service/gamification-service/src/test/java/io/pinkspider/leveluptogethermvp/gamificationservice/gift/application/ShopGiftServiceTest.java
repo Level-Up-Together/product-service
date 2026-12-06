@@ -175,6 +175,7 @@ class ShopGiftServiceTest {
                             .name("별빛 날개")
                             .nameEn("Starlight Wings")
                             .nameJa("星の翼")
+                            .nameZh("星の翼")
                             .nameAr("أجنحة")
                             .imageUrl("https://cdn/items/7.png")
                             .itemType(ShopItemType.BASIC)

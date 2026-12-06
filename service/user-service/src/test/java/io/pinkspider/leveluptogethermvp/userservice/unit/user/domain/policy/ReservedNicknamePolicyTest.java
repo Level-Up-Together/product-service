@@ -16,6 +16,10 @@ class ReservedNicknamePolicyTest {
         assertThat(ReservedNicknamePolicy.isReserved("visitor")).isTrue();
         assertThat(ReservedNicknamePolicy.isReserved("ビジター7")).isTrue();
         assertThat(ReservedNicknamePolicy.isReserved("زائر٣")).isTrue();
+        // LUT-918: 중국어 방문객 표기(간체 访客, 번체 訪客)
+        assertThat(ReservedNicknamePolicy.isReserved("访客4821")).isTrue();
+        assertThat(ReservedNicknamePolicy.isReserved("訪客 1")).isTrue();
+        assertThat(ReservedNicknamePolicy.isReserved("我是访客")).isFalse();
         assertThat(ReservedNicknamePolicy.isReserved("나는방문객")).isFalse();
         assertThat(ReservedNicknamePolicy.isReserved("visit")).isFalse();
         assertThat(ReservedNicknamePolicy.isReserved(null)).isFalse();

@@ -26,6 +26,7 @@ public class TitleNameUtils {
                 title.titleNameEn(),
                 title.titleNameAr(),
                 title.titleNameJa(),
+                title.titleNameZh(),
                 locale);
     }
 

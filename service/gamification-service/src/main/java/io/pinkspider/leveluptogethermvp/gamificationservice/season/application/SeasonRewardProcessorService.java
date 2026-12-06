@@ -301,6 +301,7 @@ public class SeasonRewardProcessorService {
                         granted.getName(),
                         granted.getNameEn(),
                         granted.getNameAr(),
-                        granted.getNameJa()));
+                        granted.getNameJa(),
+                        granted.getNameZh()));
     }
 }

@@ -175,6 +175,7 @@ public class ShopGiftTxService {
                         item.getNameEn(),
                         item.getNameAr(),
                         item.getNameJa(),
+                        item.getNameZh(),
                         message));
 
         log.info(

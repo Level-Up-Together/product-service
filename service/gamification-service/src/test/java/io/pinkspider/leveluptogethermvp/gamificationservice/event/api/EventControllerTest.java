@@ -137,6 +137,11 @@ class EventControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("이벤트명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "이벤트명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명")
@@ -155,6 +160,11 @@ class EventControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -253,6 +263,11 @@ class EventControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("이벤트명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "이벤트명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명")
@@ -271,6 +286,11 @@ class EventControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -371,6 +391,11 @@ class EventControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("이벤트명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "이벤트명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명")
@@ -389,6 +414,11 @@ class EventControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.image_url")
                                                                         .type(JsonFieldType.STRING)

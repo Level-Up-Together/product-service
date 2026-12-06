@@ -96,6 +96,7 @@ class WidgetMessageInternalControllerTest {
                 "아침의 한 걸음이 하루를 바꿔요. 오늘 미션을 시작해 볼까요?",
                 "One small step this morning can change your day.",
                 "朝の一歩が一日を変えます。",
+                null,
                 "خطوة صغيرة في الصباح تغيّر يومك.",
                 active,
                 1,
@@ -112,6 +113,7 @@ class WidgetMessageInternalControllerTest {
                 "아침의 한 걸음이 하루를 바꿔요. 오늘 미션을 시작해 볼까요?",
                 "One small step this morning can change your day.",
                 "朝の一歩が一日を変えます。",
+                null,
                 "خطوة صغيرة في الصباح تغيّر يومك.",
                 true,
                 1,
@@ -138,6 +140,10 @@ class WidgetMessageInternalControllerTest {
             fieldWithPath(prefix + "text_ja")
                     .type(JsonFieldType.STRING)
                     .description("문장(ja), 없으면 null")
+                    .optional(),
+            fieldWithPath(prefix + "text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("문장(zh), 없으면 null")
                     .optional(),
             fieldWithPath(prefix + "text_ar")
                     .type(JsonFieldType.STRING)
@@ -185,6 +191,10 @@ class WidgetMessageInternalControllerTest {
                     .description("문장(en, 120자). 비우면 ko")
                     .optional(),
             fieldWithPath("text_ja")
+                    .type(JsonFieldType.STRING)
+                    .description("문장(ja, 120자). 비우면 en → ko")
+                    .optional(),
+            fieldWithPath("text_zh")
                     .type(JsonFieldType.STRING)
                     .description("문장(ja, 120자). 비우면 en → ko")
                     .optional(),
@@ -434,7 +444,17 @@ class WidgetMessageInternalControllerTest {
     void sameHours() throws Exception {
         WidgetMessageRequest same =
                 new WidgetMessageRequest(
-                        6, 6, WidgetMessageCondition.ALL, "문장", null, null, null, null, null, null);
+                        6,
+                        6,
+                        WidgetMessageCondition.ALL,
+                        "문장",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
 
         mockMvc.perform(
                         RestDocumentationRequestBuilders.post("/api/internal/widget-messages")

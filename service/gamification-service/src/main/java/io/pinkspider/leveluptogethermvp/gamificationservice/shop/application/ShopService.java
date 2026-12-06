@@ -178,7 +178,8 @@ public class ShopService {
                         shopItem.getName(),
                         shopItem.getNameEn(),
                         shopItem.getNameAr(),
-                        shopItem.getNameJa()));
+                        shopItem.getNameJa(),
+                        shopItem.getNameZh()));
 
         log.info(
                 "아이템 구매: userId={}, shopItemId={}, price={}, balance={}",

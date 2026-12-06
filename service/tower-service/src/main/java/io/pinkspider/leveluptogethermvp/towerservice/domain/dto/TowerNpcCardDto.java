@@ -22,6 +22,7 @@ public record TowerNpcCardDto(
         @Size(max = 30) String linkLabel,
         @Size(max = 30) String linkLabelEn,
         @Size(max = 30) String linkLabelJa,
+        @Size(max = 30) String linkLabelZh,
         @Size(max = 30) String linkLabelAr,
         LocalDate startsOn,
         LocalDate endsOn) {
@@ -43,6 +44,7 @@ public record TowerNpcCardDto(
                 .linkLabel(type != null ? blankToNull(linkLabel) : null)
                 .linkLabelEn(type != null ? blankToNull(linkLabelEn) : null)
                 .linkLabelJa(type != null ? blankToNull(linkLabelJa) : null)
+                .linkLabelZh(type != null ? blankToNull(linkLabelZh) : null)
                 .linkLabelAr(type != null ? blankToNull(linkLabelAr) : null)
                 .startsOn(startsOn)
                 .endsOn(endsOn)
@@ -64,6 +66,7 @@ public record TowerNpcCardDto(
                 card.getLinkLabel(),
                 card.getLinkLabelEn(),
                 card.getLinkLabelJa(),
+                card.getLinkLabelZh(),
                 card.getLinkLabelAr(),
                 card.getStartsOn(),
                 card.getEndsOn());

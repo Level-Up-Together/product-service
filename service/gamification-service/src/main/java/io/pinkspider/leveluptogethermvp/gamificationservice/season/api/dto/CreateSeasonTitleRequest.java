@@ -13,6 +13,7 @@ public record CreateSeasonTitleRequest(
         String nameEn,
         String nameAr,
         String nameJa,
+        String nameZh,
         String description,
         @NotNull TitleRarity rarity,
         @NotNull TitlePosition positionType,

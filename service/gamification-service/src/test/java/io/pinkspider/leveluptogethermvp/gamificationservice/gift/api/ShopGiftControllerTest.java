@@ -231,6 +231,7 @@ class ShopGiftControllerTest {
                                         "별빛 날개",
                                         "Starlight Wings",
                                         "星の翼",
+                                        null,
                                         "أجنحة",
                                         "https://images.level-up-together.com/shop-items/7.png",
                                         ShopItemType.BASIC,
@@ -279,6 +280,10 @@ class ShopGiftControllerTest {
                                                 .optional(),
                                         fieldWithPath("value[].item_name_ja")
                                                 .description("아이템명 (일본어)")
+                                                .optional(),
+                                        fieldWithPath("value[].item_name_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("아이템명 (중국어(간체))")
                                                 .optional(),
                                         fieldWithPath("value[].item_name_ar")
                                                 .description("아이템명 (아랍어)")

@@ -666,6 +666,7 @@ public class NotificationService {
                         event.itemNameEn(),
                         event.itemNameAr(),
                         event.itemNameJa(),
+                        event.itemNameZh(),
                         tag);
         String body =
                 LocaleUtils.getLocalizedText(
@@ -673,6 +674,7 @@ public class NotificationService {
                         event.messageEn(),
                         event.messageAr(),
                         event.messageJa(),
+                        event.messageZh(),
                         tag);
         if (body != null && body.contains("{nickname}")) {
             body = body.replace("{nickname}", resolveUserNickname(event.userId()));

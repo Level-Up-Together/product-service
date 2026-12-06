@@ -200,6 +200,7 @@ public class TowerNpcAdminService {
             if (!TowerNpcTextRule.fitsNpcLine(line.text())
                     || !TowerNpcTextRule.fitsNpcLine(line.textEn())
                     || !TowerNpcTextRule.fitsNpcLine(line.textJa())
+                    || !TowerNpcTextRule.fitsNpcLine(line.textZh())
                     || !TowerNpcTextRule.fitsNpcLine(line.textAr())) {
                 throw TowerNpcException.lineTooLong();
             }

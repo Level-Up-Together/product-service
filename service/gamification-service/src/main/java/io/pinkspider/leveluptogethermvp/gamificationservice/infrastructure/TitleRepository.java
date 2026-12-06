@@ -39,21 +39,23 @@ public interface TitleRepository extends JpaRepository<Title, Long> {
                     + " true")
     Long countByPositionTypeAndActive(@Param("positionType") TitlePosition positionType);
 
-    /** 어드민 검색 — 이름은 4개 언어 모두 본다(LUT-899, 예전엔 ko·en 만), 설명은 한국어 */
+    /** 어드민 검색 — 이름은 5개 언어 모두 본다(LUT-899·918, 예전엔 ko·en 만), 설명은 한국어 */
     @Query(
             "SELECT t FROM Title t WHERE (:keyword IS NULL OR :keyword = '' OR LOWER(t.name) LIKE"
-                    + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.nameEn) LIKE LOWER(CONCAT('%',"
-                    + " :keyword, '%')) OR LOWER(t.nameJa) LIKE LOWER(CONCAT('%', :keyword, '%'))"
-                    + " OR LOWER(t.nameAr) LIKE LOWER(CONCAT('%', :keyword, '%')) OR"
-                    + " LOWER(t.description) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+                + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.nameEn) LIKE LOWER(CONCAT('%',"
+                + " :keyword, '%')) OR LOWER(t.nameJa) LIKE LOWER(CONCAT('%', :keyword, '%')) OR"
+                + " LOWER(t.nameZh) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.nameAr) LIKE"
+                + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.description) LIKE"
+                + " LOWER(CONCAT('%', :keyword, '%')))")
     Page<Title> searchByKeyword(@Param("keyword") String keyword, Pageable pageable);
 
     @Query(
             "SELECT t FROM Title t WHERE (:keyword IS NULL OR :keyword = '' OR LOWER(t.name) LIKE"
                 + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.nameEn) LIKE LOWER(CONCAT('%',"
                 + " :keyword, '%')) OR LOWER(t.nameJa) LIKE LOWER(CONCAT('%', :keyword, '%')) OR"
-                + " LOWER(t.nameAr) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.description)"
-                + " LIKE LOWER(CONCAT('%', :keyword, '%'))) AND t.positionType = :positionType")
+                + " LOWER(t.nameZh) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.nameAr) LIKE"
+                + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(t.description) LIKE"
+                + " LOWER(CONCAT('%', :keyword, '%'))) AND t.positionType = :positionType")
     Page<Title> searchByKeywordAndPosition(
             @Param("keyword") String keyword,
             @Param("positionType") TitlePosition positionType,

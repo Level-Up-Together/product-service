@@ -24,6 +24,7 @@ public class TitleResponse {
     private String nameEn;
     private String nameAr;
     private String nameJa;
+    private String nameZh;
     private String displayName;
     private String description;
     private TitleRarity rarity;
@@ -45,6 +46,7 @@ public class TitleResponse {
                 .nameEn(title.getNameEn())
                 .nameAr(title.getNameAr())
                 .nameJa(title.getNameJa())
+                .nameZh(title.getNameZh())
                 .displayName(title.getLocalizedName(locale))
                 .description(
                         LocaleUtils.getLocalizedText(
@@ -52,6 +54,7 @@ public class TitleResponse {
                                 title.getDescriptionEn(),
                                 title.getDescriptionAr(),
                                 title.getDescriptionJa(),
+                                title.getDescriptionZh(),
                                 locale))
                 .rarity(title.getRarity())
                 .positionType(title.getPositionType())

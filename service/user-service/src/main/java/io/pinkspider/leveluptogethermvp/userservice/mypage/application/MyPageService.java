@@ -295,10 +295,12 @@ public class MyPageService {
                 .nameEn(item.nameEn())
                 .nameAr(item.nameAr())
                 .nameJa(item.nameJa())
+                .nameZh(item.nameZh())
                 .description(item.description())
                 .descriptionEn(item.descriptionEn())
                 .descriptionAr(item.descriptionAr())
                 .descriptionJa(item.descriptionJa())
+                .descriptionZh(item.descriptionZh())
                 .itemType(item.itemType())
                 .rarity(item.rarity() != null ? item.rarity().name() : null)
                 .imageUrl(item.imageUrl())
@@ -939,6 +941,7 @@ public class MyPageService {
                 .nameAr(userTitle.titleNameAr())
                 // LUT-370: nameJa 매핑 누락으로 일본어 칭호가 항상 null → ja 만 한국어 폴백되던 원인
                 .nameJa(userTitle.titleNameJa())
+                .nameZh(userTitle.titleNameZh())
                 .displayName(userTitle.titleName())
                 .rarity(userTitle.titleRarity() != null ? userTitle.titleRarity().name() : null)
                 .colorCode(userTitle.titleColorCode())
@@ -955,6 +958,7 @@ public class MyPageService {
                 .nameAr(userTitle.titleNameAr())
                 // LUT-370: nameJa 매핑 누락 — toEquippedTitleInfo 와 동일 결함
                 .nameJa(userTitle.titleNameJa())
+                .nameZh(userTitle.titleNameZh())
                 .displayName(userTitle.titleName())
                 .rarity(userTitle.titleRarity() != null ? userTitle.titleRarity().name() : null)
                 .colorCode(userTitle.titleColorCode())
@@ -981,11 +985,13 @@ public class MyPageService {
                 .nameEn(userTitle.titleNameEn())
                 .nameAr(userTitle.titleNameAr())
                 .nameJa(userTitle.titleNameJa())
+                .nameZh(userTitle.titleNameZh())
                 .displayName(userTitle.titleName())
                 .description(userTitle.titleDescription())
                 .descriptionEn(userTitle.titleDescriptionEn())
                 .descriptionAr(userTitle.titleDescriptionAr())
                 .descriptionJa(userTitle.titleDescriptionJa())
+                .descriptionZh(userTitle.titleDescriptionZh())
                 .rarity(userTitle.titleRarity() != null ? userTitle.titleRarity().name() : null)
                 .positionType(
                         userTitle.titlePositionType() != null

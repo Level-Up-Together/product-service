@@ -181,6 +181,15 @@ class MissionCategoryInternalControllerTest {
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
                                                                     fieldWithPath(
+                                                                                    "value.content[].name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
+                                                                    fieldWithPath(
                                                                                     "value.content[].description")
                                                                             .type(
                                                                                     JsonFieldType
@@ -210,6 +219,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value.content[].description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath(
                                                                                     "value.content[].icon")
@@ -384,6 +402,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value[].name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value[].description")
                                                                             .type(
@@ -414,6 +440,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value[].description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value[].icon")
                                                                             .type(
@@ -530,6 +565,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value[].name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value[].description")
                                                                             .type(
@@ -560,6 +603,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value[].description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value[].icon")
                                                                             .type(
@@ -677,6 +729,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value.name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value.description")
                                                                             .type(
@@ -707,6 +767,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value.description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value.icon")
                                                                             .type(
@@ -833,6 +902,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value.name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value.description")
                                                                             .type(
@@ -863,6 +940,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value.description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value.icon")
                                                                             .type(
@@ -1004,6 +1090,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value[].name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value[].description")
                                                                             .type(
@@ -1034,6 +1128,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value[].description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value[].icon")
                                                                             .type(
@@ -1139,6 +1242,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath("description")
                                                                             .type(
                                                                                     JsonFieldType
@@ -1165,6 +1276,14 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath("description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("icon")
                                                                             .type(
@@ -1226,6 +1345,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value.name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value.description")
                                                                             .type(
@@ -1256,6 +1383,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value.description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value.icon")
                                                                             .type(
@@ -1363,6 +1499,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath("description")
                                                                             .type(
                                                                                     JsonFieldType
@@ -1389,6 +1533,14 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath("description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("icon")
                                                                             .type(
@@ -1456,6 +1608,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value.name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value.description")
                                                                             .type(
@@ -1486,6 +1646,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value.description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value.icon")
                                                                             .type(
@@ -1654,6 +1823,14 @@ class MissionCategoryInternalControllerTest {
                                                                             .description(
                                                                                     "카테고리 이름 (일본어)")
                                                                             .optional(),
+                                                                    fieldWithPath("value.name_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 이름"
+                                                                                        + " (중국어(간체))")
+                                                                            .optional(),
                                                                     fieldWithPath(
                                                                                     "value.description")
                                                                             .type(
@@ -1684,6 +1861,15 @@ class MissionCategoryInternalControllerTest {
                                                                                             .STRING)
                                                                             .description(
                                                                                     "카테고리 설명 (일본어)")
+                                                                            .optional(),
+                                                                    fieldWithPath(
+                                                                                    "value.description_zh")
+                                                                            .type(
+                                                                                    JsonFieldType
+                                                                                            .STRING)
+                                                                            .description(
+                                                                                    "카테고리 설명"
+                                                                                        + " (중국어(간체))")
                                                                             .optional(),
                                                                     fieldWithPath("value.icon")
                                                                             .type(

@@ -52,6 +52,25 @@ class WidgetMessageTest {
         }
 
         @Test
+        @DisplayName("LUT-918: zh 는 중국어(간체) 문장, 비면 en → ko")
+        void chinese() {
+            WidgetMessage m =
+                    WidgetMessage.builder()
+                            .startHour(6)
+                            .endHour(12)
+                            .condition(WidgetMessageCondition.NOT_DONE)
+                            .textKo("한국어")
+                            .textEn("English")
+                            .textZh("中文")
+                            .active(true)
+                            .build();
+            assertThat(m.textFor("zh")).isEqualTo("中文");
+            assertThat(m.getTextZh()).isEqualTo("中文");
+            assertThat(full.textFor("zh")).isEqualTo("English");
+            assertThat(message("한국어", null, null, null).textFor("zh")).isEqualTo("한국어");
+        }
+
+        @Test
         @DisplayName("en 도 비면 ko")
         void fallbackToKorean() {
             WidgetMessage m = message("한국어", null, null, "");
@@ -103,7 +122,7 @@ class WidgetMessageTest {
                         .build();
         assertThat(m.getBackgroundImageUrl()).isEqualTo("https://cdn.test/widget/a.png");
 
-        m.update(6, 12, WidgetMessageCondition.ALL, "문장", null, null, null, true, 0, null);
+        m.update(6, 12, WidgetMessageCondition.ALL, "문장", null, null, null, null, true, 0, null);
         assertThat(m.getBackgroundImageUrl()).isNull();
         assertThat(message("가", null, null, null).getBackgroundImageUrl()).isNull();
     }

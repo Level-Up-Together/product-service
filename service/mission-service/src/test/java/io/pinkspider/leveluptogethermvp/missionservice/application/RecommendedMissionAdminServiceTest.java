@@ -46,6 +46,7 @@ class RecommendedMissionAdminServiceTest {
                         null,
                         null,
                         null,
+                        null,
                         MissionExecutionMode.TIMED,
                         5,
                         "📖",
@@ -58,7 +59,16 @@ class RecommendedMissionAdminServiceTest {
     private static RecommendedMissionRequest request(
             MissionExecutionMode mode, Integer minutes, Long categoryId, Boolean active) {
         return new RecommendedMissionRequest(
-                " 10분 산책 ", "Take a walk", "", null, categoryId, mode, minutes, " 🚶 ", active);
+                " 10분 산책 ",
+                "Take a walk",
+                "",
+                null,
+                null,
+                categoryId,
+                mode,
+                minutes,
+                " 🚶 ",
+                active);
     }
 
     private static List<Object[]> stats(Object[]... rows) {

@@ -571,14 +571,14 @@ public class TranslationService {
     }
 
     /**
-     * 콘텐츠 삭제 시 번역 캐시 삭제 (DB + Redis 키, 옛 키 포함). Redis 키는 4개 언어 + 그 글의 DB 행에 있는 대상 언어(LUT-895 — 4개 밖
-     * 기기·브라우저 언어로 번역해 둔 것)를 지운다.
+     * 콘텐츠 삭제 시 번역 캐시 삭제 (DB + Redis 키, 옛 키 포함). Redis 키는 기본 언어 5개(LUT-918 — 중국어는 번역 대상 코드 {@code
+     * zh-CN}) + 그 글의 DB 행에 있는 대상 언어(LUT-895 — 기본 언어 밖 기기·브라우저 언어로 번역해 둔 것)를 지운다.
      */
     @Transactional(transactionManager = "metaTransactionManager")
     public void deleteTranslationCache(ContentType contentType, Long contentId) {
         Set<String> targetLocales = new LinkedHashSet<>();
         for (SupportedLocale locale : SupportedLocale.values()) {
-            targetLocales.add(locale.getCode());
+            targetLocales.add(ContentLocaleResolver.translationTarget(locale.getCode()));
         }
         for (ContentTranslation row :
                 translationRepository.findByContentTypeAndContentId(contentType, contentId)) {

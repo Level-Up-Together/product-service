@@ -209,6 +209,7 @@ class SeasonRewardProcessorServiceTest {
                                     .nameEn("Champion Wings")
                                     .nameAr("أجنحة البطل")
                                     .nameJa("チャンピオンの翼")
+                                    .nameZh("チャンピオンの翼")
                                     .build();
             setId(grantedItem, 77L);
 

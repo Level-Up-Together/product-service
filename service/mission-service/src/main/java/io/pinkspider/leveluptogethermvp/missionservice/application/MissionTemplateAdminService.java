@@ -92,10 +92,12 @@ public class MissionTemplateAdminService {
                         .titleEn(request.titleEn())
                         .titleAr(request.titleAr())
                         .titleJa(request.titleJa())
+                        .titleZh(request.titleZh())
                         .description(request.description())
                         .descriptionEn(request.descriptionEn())
                         .descriptionAr(request.descriptionAr())
                         .descriptionJa(request.descriptionJa())
+                        .descriptionZh(request.descriptionZh())
                         .visibility(
                                 request.visibility() != null
                                         ? MissionVisibility.valueOf(request.visibility())
@@ -146,10 +148,12 @@ public class MissionTemplateAdminService {
         template.setTitleEn(request.titleEn());
         template.setTitleAr(request.titleAr());
         template.setTitleJa(request.titleJa());
+        template.setTitleZh(request.titleZh());
         template.setDescription(request.description());
         template.setDescriptionEn(request.descriptionEn());
         template.setDescriptionAr(request.descriptionAr());
         template.setDescriptionJa(request.descriptionJa());
+        template.setDescriptionZh(request.descriptionZh());
         if (request.visibility() != null) {
             template.setVisibility(MissionVisibility.valueOf(request.visibility()));
         }

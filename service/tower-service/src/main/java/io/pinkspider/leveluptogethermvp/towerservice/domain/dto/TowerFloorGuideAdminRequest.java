@@ -22,6 +22,7 @@ public record TowerFloorGuideAdminRequest(
         @Size(max = 30) String missionButtonLabel,
         @Size(max = 30) String missionButtonLabelEn,
         @Size(max = 30) String missionButtonLabelJa,
+        @Size(max = 30) String missionButtonLabelZh,
         @Size(max = 30) String missionButtonLabelAr,
         Boolean reshow) {
 
@@ -38,6 +39,7 @@ public record TowerFloorGuideAdminRequest(
                 .missionButtonLabel(blankToNull(missionButtonLabel))
                 .missionButtonLabelEn(blankToNull(missionButtonLabelEn))
                 .missionButtonLabelJa(blankToNull(missionButtonLabelJa))
+                .missionButtonLabelZh(blankToNull(missionButtonLabelZh))
                 .missionButtonLabelAr(blankToNull(missionButtonLabelAr))
                 .lines(
                         new ArrayList<>(

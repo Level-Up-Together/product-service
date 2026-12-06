@@ -1,6 +1,6 @@
 package io.pinkspider.leveluptogethermvp.statsservice.language.application;
 
-import io.pinkspider.global.translation.enums.SupportedLocale;
+import io.pinkspider.global.translation.ContentLocaleResolver;
 import io.pinkspider.leveluptogethermvp.statsservice.activity.config.UserActivityProperties;
 import io.pinkspider.leveluptogethermvp.statsservice.api.exception.StatsInvalidParamException;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.ExcludedUsers;
@@ -86,7 +86,8 @@ public class LanguageStatsService {
                                                                 c.language(), 0L),
                                                         days,
                                                         AVG_DAU_SCALE),
-                                                SupportedLocale.isSupported(c.language())))
+                                                ContentLocaleResolver.isUiLanguageTarget(
+                                                        c.language())))
                         .toList();
 
         List<DailyLanguageUsers> daily = new ArrayList<>();

@@ -110,6 +110,7 @@ public class PublicProfileResponse {
         private String nameEn;
         private String nameAr;
         private String nameJa;
+        private String nameZh;
         private String displayName;
         private String rarity;
         private String colorCode;
@@ -128,10 +129,12 @@ public class PublicProfileResponse {
         private String nameEn;
         private String nameAr;
         private String nameJa;
+        private String nameZh;
         private String description;
         private String descriptionEn;
         private String descriptionAr;
         private String descriptionJa;
+        private String descriptionZh;
         private String itemType;
         private String rarity;
         private String imageUrl;
