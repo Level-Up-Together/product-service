@@ -140,7 +140,14 @@ public class UserStatsService {
         LocalDate practiceDate = at.atZone(ZoneOffset.UTC).withZoneSameInstant(zone).toLocalDate();
         UserStats stats = getOrCreateUserStats(userId);
         // LUT-723: 건너뛴 날은 그날 구독 중이었으면 방어권으로 잇는다
-        stats.recordPractice(practiceDate, entitledOn(findSubscription(userId), zone));
+        Predicate<LocalDate> entitledOn = entitledOn(findSubscription(userId), zone);
+        // LUT-923: 마지막 실천일이 없는 기존 유저는 완료 이력부터 채운다 — 조회보다 완료가 먼저 오면(자동 종료 스케줄러 등) 이력을 건너뛰고 1 로
+        // 저장돼 그 뒤로는 다시 세지 않는다. 이력을 못 읽었으면 저장하지 않고 비워 둔다(다음 조회·완료 때 이번 완료까지 넣어 다시 센다).
+        if (stats.getLastPracticeDate() == null
+                && !rebuildPracticeStreakFromHistory(userId, stats, zone, entitledOn)) {
+            return;
+        }
+        stats.recordPractice(practiceDate, entitledOn);
         log.debug(
                 "연속 실천 반영: userId={}, practiceDate={}, current={}, max={}",
                 userId,
@@ -157,18 +164,18 @@ public class UserStatsService {
     public PracticeStreakDto getPracticeStreak(String userId) {
         UserStats stats = getOrCreateUserStats(userId);
         ZoneId zone = resolveUserZone(userId);
+        Optional<UserSubscription> subscription = findSubscription(userId);
+        Predicate<LocalDate> entitledOn = entitledOn(subscription, zone);
         if (stats.getLastPracticeDate() == null) {
-            rebuildPracticeStreakFromHistory(userId, stats, zone);
+            rebuildPracticeStreakFromHistory(userId, stats, zone, entitledOn);
         }
         LocalDate today = LocalDate.now(zone);
         // LUT-723: 놓친 날(어제까지)을 방어권으로 이을 수 있으면 현재값 유지 + 이번 달 남은 방어권(구독 중일 때만)
-        Optional<UserSubscription> subscription = findSubscription(userId);
         boolean entitledNow =
                 subscription
                         .map(s -> s.isEntitled(LocalDateTime.now(ZoneOffset.UTC)))
                         .orElse(false);
-        UserStats.PracticeView view =
-                stats.practiceViewAsOf(today, entitledOn(subscription, zone), entitledNow);
+        UserStats.PracticeView view = stats.practiceViewAsOf(today, entitledOn, entitledNow);
         return new PracticeStreakDto(
                 view.currentDays(),
                 stats.getMaxPracticeStreak() == null ? 0 : stats.getMaxPracticeStreak(),
@@ -208,8 +215,14 @@ public class UserStatsService {
         };
     }
 
-    /** 가입일부터의 미션 완료 로컬 날짜 집합으로 연속 실천을 다시 센다. 실패해도 조회를 막지 않는다(0 으로 응답, 다음 조회 때 재시도). */
-    private void rebuildPracticeStreakFromHistory(String userId, UserStats stats, ZoneId zone) {
+    /**
+     * 가입일부터의 미션 완료 로컬 날짜 집합으로 연속 실천을 다시 센다. 이력 사이의 놓친 날은 그날 구독 중이었으면 방어권으로 잇는다(LUT-923 — 하루씩 반영할 때와
+     * 같은 규칙). 실패해도 부른 쪽을 막지 않는다.
+     *
+     * @return 이력을 읽었으면 true(이력이 비어 아무것도 바꾸지 않은 경우 포함), 읽지 못했으면 false
+     */
+    private boolean rebuildPracticeStreakFromHistory(
+            String userId, UserStats stats, ZoneId zone, Predicate<LocalDate> entitledOn) {
         try {
             LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
             LocalDateTime createdAt = userQueryFacade.getCreatedAts(List.of(userId)).get(userId);
@@ -222,16 +235,21 @@ public class UserStatsService {
                             .findMissionCompletedLocalDates(
                                     List.of(userId), start, nowUtc.plusDays(1), zone.getId())
                             .getOrDefault(userId, Set.of());
-            stats.rebuildPracticeStreak(dates);
+            stats.rebuildPracticeStreak(dates, entitledOn);
             log.info(
-                    "연속 실천 재계산(LUT-717): userId={}, practiceDays={}, current={}, max={}, last={}",
+                    "연속 실천 재계산(LUT-717): userId={}, practiceDays={}, current={}, max={}, last={},"
+                            + " shieldMonth={}, shieldsUsed={}",
                     userId,
                     dates.size(),
                     stats.getPracticeStreak(),
                     stats.getMaxPracticeStreak(),
-                    stats.getLastPracticeDate());
+                    stats.getLastPracticeDate(),
+                    stats.getPracticeShieldMonth(),
+                    stats.getPracticeShieldsUsed());
+            return true;
         } catch (Exception e) {
-            log.warn("연속 실천 재계산 실패 — 0 으로 응답: userId={}, error={}", userId, e.getMessage());
+            log.warn("연속 실천 재계산 실패 — 다음에 다시 시도: userId={}, error={}", userId, e.getMessage());
+            return false;
         }
     }
 
