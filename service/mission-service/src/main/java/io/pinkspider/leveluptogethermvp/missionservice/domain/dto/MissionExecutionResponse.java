@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.missionservice.domain.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.DailyMissionInstance;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.MissionExecution;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ExecutionStatus;
@@ -34,6 +35,23 @@ public class MissionExecutionResponse {
     /** QA-194: 길드 미션인 경우 길드명. 일반 미션이면 null. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String guildName;
+
+    /** LUT-915: 길드 미션인 경우 길드 ID(미션 응답과 같은 문자열). 일반 미션이면 null. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String guildId;
+
+    /**
+     * LUT-915: 미션 이름({@code mission_title}) 번역 — {@code title} 만. 오늘 수행 목록·오늘 완료한 고정 미션 목록에서 <b>내가
+     * 만들지 않은 미션</b>(길드 마스터가 만든 길드 미션 등)에만 싣는다. 완료 뒤 이름이 바뀐 고정 미션에는 없다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo translation;
+
+    /**
+     * LUT-915: 길드 이름({@code guild_name}) 번역 — 오늘의 미션 BFF 만 채운다({@link MissionResponse} 와 같은 규칙).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo guildTranslation;
 
     private String userId;
 
@@ -108,6 +126,7 @@ public class MissionExecutionResponse {
                 .missionCategoryName(execution.getParticipant().getMission().getCategoryName())
                 .missionType(execution.getParticipant().getMission().getType())
                 .guildName(execution.getParticipant().getMission().getGuildName())
+                .guildId(execution.getParticipant().getMission().getGuildId())
                 .userId(execution.getParticipant().getUserId())
                 .executionDate(execution.getExecutionDate())
                 .status(execution.getStatus())
@@ -167,6 +186,7 @@ public class MissionExecutionResponse {
                 .missionCategoryName(instance.getCategoryName())
                 .missionType(instance.getParticipant().getMission().getType())
                 .guildName(instance.getParticipant().getMission().getGuildName())
+                .guildId(instance.getParticipant().getMission().getGuildId())
                 .userId(instance.getParticipant().getUserId())
                 .executionDate(instance.getInstanceDate())
                 .status(instance.getStatus())

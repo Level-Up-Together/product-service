@@ -138,4 +138,32 @@ class GuildTranslatorTest {
 
         verify(translationService, never()).translateContents(any(), anyList(), anyString());
     }
+
+    @Test
+    @DisplayName("LUT-915: 이름만 번역 — 소개는 보내지 않고, 내가 마스터인 길드는 원문")
+    @SuppressWarnings("unchecked")
+    void translateNamesSendsNameOnly() {
+        Guild others = guild(1L, "master-a", "새벽 러닝 크루", "매일 아침 같이 달려요", "ko");
+        Guild mine = guild(2L, "me", "朝活クラブ", "毎朝一緒に運動しましょう", "ja");
+        Guild noResult = guild(3L, "master-b", "독서 모임", null, "ko");
+        TranslationInfo translated =
+                TranslationInfo.translated("Dawn Running Crew", null, "ko", "en");
+        when(translationService.translateContents(eq(ContentType.GUILD), anyList(), eq("en")))
+                .thenReturn(Map.of(1L, translated));
+
+        Map<Long, TranslationInfo> result =
+                guildTranslator.translateNames(List.of(others, mine, noResult), "me", "en");
+
+        ArgumentCaptor<List<BatchItem>> items = ArgumentCaptor.forClass(List.class);
+        verify(translationService)
+                .translateContents(eq(ContentType.GUILD), items.capture(), eq("en"));
+        assertThat(items.getValue())
+                .containsExactly(
+                        new BatchItem(1L, "새벽 러닝 크루", null, "ko"),
+                        new BatchItem(3L, "독서 모임", null, "ko"));
+        assertThat(result.get(1L)).isSameAs(translated);
+        assertThat(result.get(2L).isTranslated()).isFalse();
+        assertThat(result.get(2L).getSourceLocale()).isEqualTo("ja");
+        assertThat(result.get(3L).isTranslated()).isFalse();
+    }
 }

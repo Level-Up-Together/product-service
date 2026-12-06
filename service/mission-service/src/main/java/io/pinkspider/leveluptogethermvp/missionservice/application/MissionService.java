@@ -359,7 +359,26 @@ public class MissionService {
                                     underReviewMap.getOrDefault(String.valueOf(r.getId()), false)));
         }
 
+        translateOthersMissions(missions, result, userId, locale);
         return result;
+    }
+
+    /**
+     * LUT-915: 내 미션 목록에 섞인 <b>남이 만든 미션</b>(길드 마스터가 만든 길드 미션 등)만 번역을 싣는다 — 내가 만든 미션은 원문이라 번역을 부르지도
+     * 싣지도 않는다. 번역이 실패해도 목록은 원문으로 응답한다(나의 미션은 번역 때문에 비면 안 된다).
+     */
+    private void translateOthersMissions(
+            List<Mission> missions, List<MissionResponse> responses, String userId, String locale) {
+        List<Mission> others =
+                missions.stream().filter(m -> !userId.equals(m.getCreatorId())).toList();
+        if (others.isEmpty()) {
+            return;
+        }
+        try {
+            missionTranslator.apply(others, responses, userId, locale);
+        } catch (Exception e) {
+            log.warn("나의 미션 번역 실패 - 원문만 응답: userId={}, error={}", userId, e.getMessage());
+        }
     }
 
     /**

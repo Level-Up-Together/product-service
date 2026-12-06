@@ -3,7 +3,10 @@ package io.pinkspider.leveluptogethermvp.bffservice.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.MissionTodayDataResponse;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildNameTranslation;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionExecutionQueryService;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionService;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionExecutionResponse;
@@ -11,6 +14,7 @@ import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionRespons
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ExecutionStatus;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -84,6 +88,156 @@ class BffMissionServiceTest {
                     .getTodayExecutions(TEST_USER_ID, "en");
             org.mockito.Mockito.verify(missionExecutionQueryService)
                     .getCompletedPinnedInstancesForToday(TEST_USER_ID, "en");
+        }
+
+        @Test
+        @DisplayName("LUT-915: 길드 미션의 길드 이름 번역을 미션·수행 목록에 싣는다 — 길드 이름이 바뀐 미션·일반 미션에는 싣지 않는다")
+        void getTodayMissions_appliesGuildNameTranslations() {
+            MissionResponse guildMission =
+                    MissionResponse.builder().id(1L).guildId("12").guildName("朝活クラブ").build();
+            MissionResponse renamedGuild =
+                    MissionResponse.builder().id(2L).guildId("30").guildName("옛 길드 이름").build();
+            MissionResponse personal = createTestMissionResponse(3L);
+            MissionResponse brokenGuildId =
+                    MissionResponse.builder().id(4L).guildId("abc").guildName("朝活クラブ").build();
+            MissionExecutionResponse guildExecution =
+                    MissionExecutionResponse.builder()
+                            .id(10L)
+                            .status(ExecutionStatus.PENDING)
+                            .guildId("12")
+                            .guildName("朝活クラブ")
+                            .build();
+            // 길드 ID 가 빈 문자열인 수행 — 길드 미션이 아닌 것으로 본다
+            MissionExecutionResponse personalExecution =
+                    MissionExecutionResponse.builder()
+                            .id(11L)
+                            .status(ExecutionStatus.PENDING)
+                            .guildId(" ")
+                            .build();
+            MissionExecutionResponse completedPinned =
+                    MissionExecutionResponse.builder()
+                            .id(20L)
+                            .status(ExecutionStatus.COMPLETED)
+                            .guildId(" 12 ")
+                            .guildName("朝活クラブ")
+                            .build();
+            MissionExecutionResponse unknownGuild =
+                    MissionExecutionResponse.builder()
+                            .id(21L)
+                            .status(ExecutionStatus.COMPLETED)
+                            .guildId("77")
+                            .guildName("사라진 길드")
+                            .build();
+            when(missionService.getMyMissions(TEST_USER_ID, "ko"))
+                    .thenReturn(List.of(guildMission, renamedGuild, personal, brokenGuildId));
+            when(missionExecutionQueryService.getTodayExecutions(TEST_USER_ID, "ko"))
+                    .thenReturn(List.of(guildExecution, personalExecution));
+            when(missionExecutionQueryService.getCompletedPinnedInstancesForToday(
+                            TEST_USER_ID, "ko"))
+                    .thenReturn(List.of(completedPinned, unknownGuild));
+            TranslationInfo translated = TranslationInfo.translated("아침 활동 클럽", null, "ja", "ko");
+            when(guildQueryService.translateGuildNames(
+                            java.util.Set.of(12L, 30L, 77L), TEST_USER_ID, "ko"))
+                    .thenReturn(
+                            Map.of(
+                                    12L,
+                                    new GuildNameTranslation("朝活クラブ", translated),
+                                    30L,
+                                    new GuildNameTranslation(
+                                            "새 길드 이름", TranslationInfo.notTranslated("ko"))));
+
+            MissionTodayDataResponse result =
+                    bffMissionService.getTodayMissions(TEST_USER_ID, "ko");
+
+            assertThat(result.getMyMissions().get(0).getGuildTranslation()).isSameAs(translated);
+            assertThat(result.getMyMissions().get(1).getGuildTranslation()).isNull();
+            assertThat(result.getMyMissions().get(2).getGuildTranslation()).isNull();
+            assertThat(result.getMyMissions().get(3).getGuildTranslation()).isNull();
+            assertThat(result.getTodayExecutions().get(0).getGuildTranslation())
+                    .isSameAs(translated);
+            assertThat(result.getTodayExecutions().get(1).getGuildTranslation()).isNull();
+            assertThat(result.getCompletedPinnedInstances().get(0).getGuildTranslation())
+                    .isSameAs(translated);
+            assertThat(result.getCompletedPinnedInstances().get(1).getGuildTranslation()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-915: 길드 미션이 없으면 길드 이름 번역을 부르지 않고, 번역이 실패해도 오늘의 미션은 내려간다")
+        void getTodayMissions_guildNameTranslationSkippedOrFails() {
+            when(missionService.getMyMissions(TEST_USER_ID, "ko"))
+                    .thenReturn(List.of(createTestMissionResponse(1L)));
+
+            bffMissionService.getTodayMissions(TEST_USER_ID, "ko");
+
+            org.mockito.Mockito.verify(guildQueryService, org.mockito.Mockito.never())
+                    .translateGuildNames(
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.any());
+
+            MissionResponse guildMission =
+                    MissionResponse.builder().id(2L).guildId("12").guildName("朝活クラブ").build();
+            when(missionService.getMyMissions(TEST_USER_ID, "ko"))
+                    .thenReturn(List.of(guildMission));
+            when(guildQueryService.translateGuildNames(
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.any()))
+                    .thenThrow(new IllegalStateException("guild db down"));
+
+            MissionTodayDataResponse result =
+                    bffMissionService.getTodayMissions(TEST_USER_ID, "ko");
+
+            assertThat(result.getMyMissions()).hasSize(1);
+            assertThat(result.getMyMissions().get(0).getGuildTranslation()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-915: 다른 스레드에서 조회해도 이 요청의 기기·브라우저 언어(X-Content-Language)가 보인다")
+        void getTodayMissions_propagatesContentLanguageToWorkers() {
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                BffMissionService threaded =
+                        new BffMissionService(
+                                missionService,
+                                missionExecutionQueryService,
+                                guildQueryService,
+                                pool);
+                Map<String, String> seen = new java.util.concurrent.ConcurrentHashMap<>();
+                when(missionService.getMyMissions(TEST_USER_ID, "en"))
+                        .thenAnswer(
+                                inv -> {
+                                    seen.put(
+                                            "missions",
+                                            ContentLocaleContextHolder.targetLocale("en")
+                                                    + "@"
+                                                    + Thread.currentThread().getName());
+                                    return List.of();
+                                });
+                when(missionExecutionQueryService.getTodayExecutions(TEST_USER_ID, "en"))
+                        .thenAnswer(
+                                inv -> {
+                                    seen.put(
+                                            "executions",
+                                            ContentLocaleContextHolder.targetLocale("en"));
+                                    return List.of();
+                                });
+
+                ContentLocaleContextHolder.setFromHeader("es-MX");
+                try {
+                    threaded.getTodayMissions(TEST_USER_ID, "en");
+                } finally {
+                    ContentLocaleContextHolder.reset();
+                }
+
+                assertThat(seen.get("missions"))
+                        .startsWith("es@")
+                        .doesNotEndWith("@" + Thread.currentThread().getName());
+                assertThat(seen.get("executions")).isEqualTo("es");
+            } finally {
+                pool.shutdownNow();
+            }
         }
 
         @Test
