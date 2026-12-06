@@ -38,6 +38,7 @@ import io.pinkspider.global.event.MissionAutoEndWarningEvent;
 import io.pinkspider.global.event.MissionAutoEndedEvent;
 import io.pinkspider.global.event.MissionCommentEvent;
 import io.pinkspider.global.event.MissionReminderEvent;
+import io.pinkspider.global.event.PracticeShieldUsedEvent;
 import io.pinkspider.global.event.SeasonRewardItemGrantedEvent;
 import io.pinkspider.global.event.ShopItemPurchasedEvent;
 import io.pinkspider.global.event.SubscriptionStipendGrantedEvent;
@@ -1399,6 +1400,31 @@ class NotificationEventListenerTest {
             SubscriptionStipendGrantedEvent event =
                     new SubscriptionStipendGrantedEvent(TARGET_USER_ID, 20345L, 1);
             eventListener.handleSubscriptionStipendGranted(event);
+        }
+
+        @Test
+        @DisplayName("LUT-924: 방어된 날의 epochDay 를 referenceId 로, 남은 방어권 수를 문구 인자로 방어권 사용 알림을 만든다")
+        void handlePracticeShieldUsed_notifiesUser() {
+            PracticeShieldUsedEvent event = new PracticeShieldUsedEvent(TARGET_USER_ID, 20762L, 1);
+            eventListener.handlePracticeShieldUsed(event);
+            verify(notificationService)
+                    .sendNotification(
+                            eq(TARGET_USER_ID),
+                            eq(NotificationType.PRACTICE_SHIELD_USED),
+                            eq(20762L),
+                            isNull(),
+                            eq(1));
+        }
+
+        @Test
+        @DisplayName("LUT-924: 방어권 사용 알림 생성 중 예외가 발생해도 전파하지 않는다")
+        void handlePracticeShieldUsed_exceptionNotPropagated() {
+            doThrow(new RuntimeException("알림 생성 실패"))
+                    .when(notificationService)
+                    .sendNotification(
+                            anyString(), any(NotificationType.class), anyLong(), any(), any());
+            eventListener.handlePracticeShieldUsed(
+                    new PracticeShieldUsedEvent(TARGET_USER_ID, 20762L, 0));
         }
     }
 

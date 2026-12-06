@@ -43,6 +43,22 @@ public interface UserStatsRepository extends JpaRepository<UserStats, Long> {
     @Query("SELECT COUNT(us) + 1 FROM UserStats us WHERE us.rankingPoints > :rankingPoints")
     long calculateRank(@Param("rankingPoints") long rankingPoints);
 
+    /**
+     * LUT-924: 방어권 배치 후보 — 주어진 유저 중, 연속이 이어져 있는 마지막 날(마지막 실천일, 그 뒤 방어된 날이 있으면 마지막 방어일)이 그 기간(양끝
+     * 포함)에 있는 유저. 놓친 날이 1~2일인 유저만 걸러 내려는 거친 조건이고(시간대 차이만큼 넓게 준다), 실제 판정은 유저별로 다시 한다.
+     */
+    @Query(
+            "SELECT us.userId FROM UserStats us WHERE us.userId IN :userIds"
+                    + " AND us.lastPracticeDate IS NOT NULL"
+                    + " AND (CASE WHEN us.lastPracticeShieldDate IS NOT NULL"
+                    + " AND us.lastPracticeShieldDate > us.lastPracticeDate"
+                    + " THEN us.lastPracticeShieldDate ELSE us.lastPracticeDate END)"
+                    + " BETWEEN :from AND :to")
+    java.util.List<String> findPracticeShieldCandidateUserIds(
+            @Param("userIds") Collection<String> userIds,
+            @Param("from") java.time.LocalDate from,
+            @Param("to") java.time.LocalDate to);
+
     /** 전체 사용자 수 조회 (랭킹 퍼센타일 계산용) */
     @Query("SELECT COUNT(us) FROM UserStats us")
     long countTotalUsers();

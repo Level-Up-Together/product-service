@@ -35,6 +35,7 @@
 | UserExperienceService·AttendanceService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 커밋 후 업적 체크 — 경험치 `USER_EXPERIENCE`(+카테고리 `USER_CATEGORY_EXPERIENCE`), 출석 `USER_STATS` (QA-178) |
 | LikeGivenService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 좋아요 주기 +1 된 요청만 커밋 후 `USER_STATS` 업적 체크(`givenLikeCount`) — feed 트랜잭션 안에서 불려도 gamification 커밋 뒤, 백필은 발행 안 함 (LUT-890) |
 | SubscriptionStipendTxService | `SubscriptionStipendGrantedEvent`  | `NotificationEventListener`          | 구독 데일리 스티펜드 지급 알림 — referenceId=지급일 epochDay 로 하루 1회 dedup (LUT-489) |
+| PracticeShieldNotifyTxService | `PracticeShieldUsedEvent`         | `NotificationEventListener`          | 연속 실천 방어권 사용 알림 — 방어된 다음 날 아침(유저 로컬)에 방어권 배치가 발행, referenceId=방어된 날 epochDay 로 하루 1회 dedup (LUT-924) |
 | UserItemService·ItemGrantAdminService | `ItemEquippedEvent`       | `HomeCacheEvictListener`             | 아이템 장착/해제(+장착 중 아이템 관리자 회수) 시 MVP·시즌 캐시 무효화 (LUT-427) |
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |
 | SeasonRewardProcessorService | `SeasonRewardItemGrantedEvent`     | `NotificationEventListener`          | 시즌 보상 아이템 알림 `SEASON_REWARD_ITEM` — 신규 지급 시에만 (LUT-410) |

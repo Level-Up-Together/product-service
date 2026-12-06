@@ -34,6 +34,7 @@ DELETE FROM shop_gift_restriction_log WHERE user_id = :'uid';
 DELETE FROM shop_gift_restriction     WHERE user_id = :'uid';
 -- LUT-890 추가 (좋아요 주기 기록 — 누른 사람 기준. 누른 대상의 주인이 지워져도 남의 기록이라 건드리지 않는다)
 DELETE FROM like_given_log            WHERE user_id = :'uid';
+DELETE FROM practice_shield_log       WHERE user_id = :'uid';
 -- 보존: user_subscription / subscription_payment_history / diamond_bundle_purchase / shop_gift / shop_gift_funding (위 주석 참고)
 
 COMMIT;

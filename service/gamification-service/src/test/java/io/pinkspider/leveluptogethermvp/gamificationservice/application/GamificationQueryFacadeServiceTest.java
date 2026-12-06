@@ -1089,6 +1089,18 @@ class GamificationQueryFacadeServiceTest {
             when(userStatsService.getPracticeStreak(TEST_USER_ID)).thenReturn(dto);
             assertThat(facadeService.getPracticeStreak(TEST_USER_ID)).isSameAs(dto);
         }
+
+        @Test
+        @DisplayName("LUT-924: findPracticeShieldDates 는 UserStatsService 의 값을 그대로 돌려준다")
+        void findPracticeShieldDates_delegates() {
+            java.time.LocalDate from = java.time.LocalDate.of(2026, 12, 1);
+            java.time.LocalDate to = java.time.LocalDate.of(2026, 12, 31);
+            java.util.List<java.time.LocalDate> days =
+                    java.util.List.of(java.time.LocalDate.of(2026, 12, 5));
+            when(userStatsService.findPracticeShieldDates(TEST_USER_ID, from, to)).thenReturn(days);
+            assertThat(facadeService.findPracticeShieldDates(TEST_USER_ID, from, to))
+                    .isSameAs(days);
+        }
     }
 
     @Nested

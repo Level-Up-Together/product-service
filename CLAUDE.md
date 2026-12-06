@@ -392,7 +392,7 @@ public void handleEvent(YourEvent event) { ...}
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
-- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM만 — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 38종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED` 포함)
+- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM만 — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 39종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED`·LUT-924 `PRACTICE_SHIELD_USED` 포함)
 - GUILD_DM은 수신자가 DM방 열람 중이면 이벤트 자체 미발행 (`DmPresenceService`, Redis TTL 60초, LUT-263)
 - Consumer 재현지화는 외부 발행 타입(INQUIRY_REPLIED, admin-service 발행)만 — 내부 발행분을 재현지화하면 `{1}` 리터럴 노출 (LUT-262)
 - **앱 아이콘 숫자 = 알림 summary `unread_count` 한 출처** (LUT-891): 푸시의 iOS `aps.badge` 는 보내는 순간의 `NotificationRepository.countUnreadByUserId`
@@ -566,6 +566,7 @@ public void run() { ...}
 | `TowerPresenceCleanupScheduler.cleanup`                       | 1분 fixedDelay (`tower.presence.cleanup-delay-ms`) | 탑 방문객 10분 무조작 퇴장·고아 presence 삭제·끊김 유실 정리 (LUT-631) · 연결 집합 고아 항목 정리 (LUT-701) |
 | `TowerQueueScheduler.process`                                 | 2초 fixedDelay (`tower.queue.process-delay-ms`) | 탑 입장 대기열 — 마감 지난 입장 신호·조회 끊긴 표 정리, 남는 자리만큼 다음 순번 입장 신호 (LUT-701, 상한 없으면 아무것도 안 함) |
 | `TowerPixelArtRecoveryScheduler.recover`                     | 10분 fixedDelay (`tower.pixel.recovery-delay-ms`) | 탑 픽셀아트 변환이 대기로 10분 넘게 남은 층을 다시 보낸다(서버가 변환 도중 꺼짐) (LUT-727) |
+| `PracticeShieldScheduler.run`                                 | `0 5/10 * * * *` (10분마다, lock 9분) | 연속 실천 방어권 배치 — 놓친 날이 끝난 구독자의 그 날을 방어권으로 덮고 기록, 방어된 다음 날 아침(유저 로컬 9시 이후) 사용 알림 (LUT-924, 규칙은 "기록 통계" 절) |
 
 ## DB 마이그레이션 — Flyway (LUT-595, `global/config/datasource/flyway`)
 
@@ -863,6 +864,22 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   이력을 못 읽으면 저장하지 않고 비워 둔다(다음 조회·완료 때 다시 센다). ③ `UserStats` 는 `@DynamicUpdate`(바뀐 칸만 UPDATE) — 버전 칸이 없는 행을 여러 경로가 따로 고쳐,
   모든 칸을 다시 쓰면 먼저 읽고 나중에 커밋한 쪽(받은 좋아요 등)이 그날의 실천을 옛 값으로 지운다. ④ app 테스트 JVM 은 `user.timezone=UTC`(`app/build.gradle`) — 운영·CI 와 같게.
   개발 PC 시간대로 뜨면 H2 에서 DATE 칸이 저장 뒤 다시 읽을 때 하루 밀린다(`hibernate.jdbc.time_zone=UTC` 와 어긋남, 운영 PostgreSQL 은 해당 없음).
+- **방어권이 쓰이는 시점·기록·알림** (LUT-924, `gamificationservice/stats/{application,scheduler}/PracticeShield*`): 예전(LUT-723)에는 방어권을 미리 쓰지 않았다(조회는 계산만, 다음 완료 때 차감) —
+  "쓰인 순간"이 없어 알릴 수도 캘린더에 표시할 수도 없었다. 이제 **놓친 날이 끝난 직후 배치가 실제로 쓴다.**
+  - **배치** `PracticeShieldScheduler`(10분마다, ShedLock) → `PracticeShieldBatchService.run`: ① 최근 3일 안에 권한이 있던 구독자 중 연속이 이어진 마지막 날이 며칠 전인 유저(`UserStatsRepository.findPracticeShieldCandidateUserIds` — 거친 조건)를 골라
+    유저마다 `UserStatsService.shieldMissedPracticeDays` — 유저 로컬 자정 + `app.practice-shield.day-end-grace-minutes`(기본 30, 자정 자동 완료·자동 종료가 먼저 반영되게) 뒤에 어제까지의 놓친 날을 덮는다(`UserStats.shieldMissedDays`).
+    규칙은 그대로(연속 최대 2일·그날 끝에 구독 중·한 달 2개). 덮을 수 없으면 아무것도 바꾸지 않는다(연속은 끊긴 것). 몇 번 돌려도 같다.
+    ② 알림 대기 기록을 **방어된 다음 날, 유저 로컬 `app.practice-shield.notify-hour`(기본 9)시 이후**에 알린다(`PracticeShieldNotifyTxService` — 자정 직후 푸시를 피하고 문구가 "어제 …" 다). 그날을 넘긴 기록은 알리지 않고 닫는다.
+    끄기 `app.practice-shield.batch.enabled=false`(test 프로필은 꺼 둠).
+  - **연속이 이어진 마지막 날** `UserStats.practiceCoveredThrough()` = 마지막 실천일, 그 뒤 방어된 날이 있으면 마지막 방어일. 방어권은 마지막 실천 다음 날부터 차례로만 쓰이므로 그 사이는 모두 방어된 날이다.
+    `planShields`·`recordPractice`·`practiceViewAsOf` 가 이 날 다음부터 본다 — **`lastPracticeDate` 만 보고 "어제 실천했는가"를 판단하는 코드를 새로 쓰지 말 것**(이미 방어된 날을 다시 세어 방어권을 두 번 쓴다).
+    배치보다 실천이 먼저 오면 완료 반영이 남은 날만 같은 규칙으로 덮는다. 이미 방어된 날에 늦게 도착한 완료는 무시한다.
+  - **기록 `practice_shield_log`**(gamification, Flyway `V1_2_0_004` — 유저·날짜당 1행, `notified_at` NULL = 알림 대기): 배치·완료 반영·이력 재계산이 덮은 날을 `ON CONFLICT DO NOTHING` 으로 넣는다. 미션 취소로 방어가 되돌려지면(`undoMissionPractice`) 그 뒤 날짜의 기록을 지운다.
+    마이그레이션은 표가 생기기 전의 방어를 `user_stats.last_practice_shield_date` 하루만 옮긴다(알림 없음). 완전 삭제 스크립트에 포함.
+  - **알림 `PRACTICE_SHIELD_USED`**(kernel `PracticeShieldUsedEvent` → `NotificationEventListener`): MISSION 카테고리(끌 수 없음, 방해금지 시간엔 푸시만 빠짐), referenceId = 방어된 날 epochDay(같은 날 한 번), `{0}` = 알리는 시점의 이번 달 남은 방어권, 이동 `/mission`. 알림 목록에도 쌓인다.
+  - **화면 값**: 마이페이지 `user_info.practice_shields_remaining`(원래 있던 값 — 웹이 구독자에게만 행으로 보여 준다) · 월별 캘린더 `GET /missions/executions/monthly` 의 `shielded_dates[]`("yyyy-MM-dd", 그 달 1일~말일, `GamificationQueryFacade.findPracticeShieldDates` — 조회 실패는 빈 목록).
+    날짜는 유저 `preferred_timezone` 로컬 날짜다(캘린더의 다른 값은 `X-Timezone` 기준이라 기기 시간대가 다르면 하루 어긋나 보일 수 있다).
+  - 통합 테스트 app `PracticeShieldFlowIntegrationTest`(H2).
 - **UI 환경설정** (LUT-437): `GET/PUT /api/v1/users/me/preferences` — 기기 간 동기화되는 화면 토글(완료 미션 접기 등). 알림 설정
   (`/api/v1/notifications/preferences`)과 별개 테이블(`user_ui_preference`). **홈 피드 카테고리 필터** (LUT-548):
   `home_feed_category_ids: number[]` — **빈 배열 = 전체**, null = 변경 없음(부분 업데이트). 쉼표 구분 VARCHAR(500) 컬럼을

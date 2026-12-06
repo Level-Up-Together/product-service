@@ -462,6 +462,11 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
     }
 
     @Override
+    public List<LocalDate> findPracticeShieldDates(String userId, LocalDate from, LocalDate to) {
+        return userStatsService.findPracticeShieldDates(userId, from, to);
+    }
+
+    @Override
     @Transactional(transactionManager = "gamificationTransactionManager")
     public void undoMissionCompletion(String userId, boolean isGuildMission) {
         userStatsService.undoMissionCompletion(userId, isGuildMission);

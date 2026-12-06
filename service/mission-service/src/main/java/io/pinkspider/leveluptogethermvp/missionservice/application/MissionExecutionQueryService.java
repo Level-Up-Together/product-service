@@ -582,7 +582,20 @@ public class MissionExecutionQueryService {
                 .dailyRewards(dailyRewards)
                 .dailyMissions(dailyMissions)
                 .completedDates(completedDates)
+                .shieldedDates(findShieldedDates(userId, startDate, endDate))
                 .build();
+    }
+
+    /** LUT-924: 그 기간에 연속 실천 방어권이 쓰인 날("yyyy-MM-dd") — 조회에 실패해도 캘린더는 그대로 응답한다(빈 목록) */
+    private List<String> findShieldedDates(String userId, LocalDate from, LocalDate to) {
+        try {
+            return gamificationQueryFacade.findPracticeShieldDates(userId, from, to).stream()
+                    .map(LocalDate::toString)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("월별 캘린더 — 방어권 사용일 조회 실패: userId={}, error={}", userId, e.getMessage());
+            return List.of();
+        }
     }
 
     /**

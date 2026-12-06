@@ -321,6 +321,44 @@ class MissionExecutionQueryServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-924: 그 달에 방어권이 쓰인 날을 shielded_dates 로 싣는다 — 조회 기간은 그 달 1일~말일")
+        void getMonthlyCalendarData_includesShieldedDates() {
+            when(executionRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(gamificationQueryFacade.findPracticeShieldDates(
+                            testUserId, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)))
+                    .thenReturn(List.of(LocalDate.of(2026, 12, 5), LocalDate.of(2026, 12, 20)));
+
+            MonthlyCalendarResponse response =
+                    executionService.getMonthlyCalendarData(testUserId, 2026, 12, "Asia/Seoul");
+
+            assertThat(response.getShieldedDates()).containsExactly("2026-12-05", "2026-12-20");
+            assertThat(response.getCompletedDates()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("LUT-924: 방어권 사용일 조회가 실패해도 캘린더는 응답한다 — shielded_dates 는 빈 목록")
+        void getMonthlyCalendarData_shieldedDatesFailure_emptyList() {
+            when(executionRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(gamificationQueryFacade.findPracticeShieldDates(any(), any(), any()))
+                    .thenThrow(new RuntimeException("gamification_db down"));
+
+            MonthlyCalendarResponse response =
+                    executionService.getMonthlyCalendarData(testUserId, 2026, 12, "Asia/Seoul");
+
+            assertThat(response.getShieldedDates()).isEmpty();
+        }
+
+        @Test
         @DisplayName("완료된 미션이 있는 경우 정상적으로 월별 캘린더 데이터를 조회한다")
         void getMonthlyCalendarData_success() {
             // given

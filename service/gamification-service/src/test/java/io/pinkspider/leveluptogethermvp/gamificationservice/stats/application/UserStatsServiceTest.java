@@ -55,6 +55,11 @@ class UserStatsServiceTest {
                     .AttendanceRecordRepository
             attendanceRecordRepository;
 
+    @Mock
+    private io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure
+                    .PracticeShieldLogRepository
+            practiceShieldLogRepository;
+
     @InjectMocks private UserStatsService userStatsService;
 
     private static final String TEST_USER_ID = "test-user-123";
@@ -829,6 +834,9 @@ class UserStatsServiceTest {
             assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
             assertThat(stats.getLastPracticeShieldDate())
                     .isEqualTo(java.time.LocalDate.of(2026, 11, 4));
+            // LUT-924: 덮은 날을 방어 기록으로 남긴다(캘린더 표시·알림의 근거)
+            verify(practiceShieldLogRepository)
+                    .insertIfAbsent(TEST_USER_ID, java.time.LocalDate.of(2026, 11, 4));
         }
 
         @Test
@@ -904,6 +912,8 @@ class UserStatsServiceTest {
             assertThat(result.lastShieldDate()).isEqualTo(today.minusDays(1));
             assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
             assertThat(stats.getLastPracticeShieldDate()).isEqualTo(today.minusDays(1));
+            // LUT-924: 재계산이 덮은 날도 방어 기록으로 남긴다
+            verify(practiceShieldLogRepository).insertIfAbsent(TEST_USER_ID, today.minusDays(1));
         }
 
         @Test
@@ -998,6 +1008,133 @@ class UserStatsServiceTest {
             assertThat(result.currentDays()).isZero();
             assertThat(result.maxDays()).isZero();
             assertThat(stats.getLastPracticeDate()).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-924 방어권 배치의 유저 한 명 처리 (shieldMissedPracticeDays)")
+    class ShieldMissedPracticeDaysTest {
+
+        private static final String ZONE = "Asia/Seoul";
+        private static final int GRACE = 30;
+
+        /** 한국 시간 11/5 10:00 */
+        private final java.time.Instant morning = java.time.Instant.parse("2026-11-05T01:00:00Z");
+
+        private UserStats practicedUntil(java.time.LocalDate last) {
+            return UserStats.builder()
+                    .userId(TEST_USER_ID)
+                    .practiceStreak(3)
+                    .maxPracticeStreak(3)
+                    .lastPracticeDate(last)
+                    .build();
+        }
+
+        private void givenSubscribed() {
+            when(userSubscriptionRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(
+                            Optional.of(
+                                    io.pinkspider.leveluptogethermvp.gamificationservice
+                                            .subscription.domain.entity.UserSubscription.builder()
+                                            .userId(TEST_USER_ID)
+                                            .startedAt(
+                                                    java.time.LocalDateTime.of(2026, 10, 1, 0, 0))
+                                            .expiresAt(
+                                                    java.time.LocalDateTime.of(2026, 12, 1, 0, 0))
+                                            .build()));
+        }
+
+        @Test
+        @DisplayName("구독자가 어제(11/4)를 놓쳤으면 방어권으로 덮고 방어 기록을 남긴다")
+        void shieldsYesterdayAndLogs() {
+            UserStats stats = practicedUntil(LocalDate.of(2026, 11, 3));
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            givenSubscribed();
+
+            List<LocalDate> shielded =
+                    userStatsService.shieldMissedPracticeDays(TEST_USER_ID, morning, GRACE);
+
+            assertThat(shielded).containsExactly(LocalDate.of(2026, 11, 4));
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(stats.getLastPracticeShieldDate()).isEqualTo(LocalDate.of(2026, 11, 4));
+            assertThat(stats.getPracticeStreak()).isEqualTo(3);
+            verify(practiceShieldLogRepository)
+                    .insertIfAbsent(TEST_USER_ID, LocalDate.of(2026, 11, 4));
+        }
+
+        @Test
+        @DisplayName("자정에서 30분이 지나기 전에는 아직 전날로 본다 — 00:10 에는 덮지 않고 00:40 에 덮는다")
+        void waitsForDayEndGrace() {
+            UserStats stats = practicedUntil(LocalDate.of(2026, 11, 3));
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            givenSubscribed();
+
+            // 한국 시간 11/5 00:10
+            assertThat(
+                            userStatsService.shieldMissedPracticeDays(
+                                    TEST_USER_ID,
+                                    java.time.Instant.parse("2026-11-04T15:10:00Z"),
+                                    GRACE))
+                    .isEmpty();
+            verify(practiceShieldLogRepository, never()).insertIfAbsent(any(), any());
+
+            // 한국 시간 11/5 00:40
+            assertThat(
+                            userStatsService.shieldMissedPracticeDays(
+                                    TEST_USER_ID,
+                                    java.time.Instant.parse("2026-11-04T15:40:00Z"),
+                                    GRACE))
+                    .containsExactly(LocalDate.of(2026, 11, 4));
+        }
+
+        @Test
+        @DisplayName("날짜 경계는 유저 시간대로 본다 — 같은 시각에 뉴욕 유저는 아직 11/4 라 덮지 않는다")
+        void usesUserTimezone() {
+            UserStats stats = practicedUntil(LocalDate.of(2026, 11, 3));
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn("America/New_York");
+            givenSubscribed();
+
+            // UTC 11/5 01:00 = 뉴욕 11/4 20:00
+            assertThat(userStatsService.shieldMissedPracticeDays(TEST_USER_ID, morning, GRACE))
+                    .isEmpty();
+            assertThat(stats.getPracticeShieldsUsed()).isZero();
+        }
+
+        @Test
+        @DisplayName("구독자가 아니면 덮지 않는다 · 통계가 없거나 실천 이력이 없으면 아무것도 읽지 않고 끝낸다")
+        void notSubscriberOrNoHistory() {
+            UserStats stats = practicedUntil(LocalDate.of(2026, 11, 3));
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            assertThat(userStatsService.shieldMissedPracticeDays(TEST_USER_ID, morning, GRACE))
+                    .isEmpty();
+            assertThat(stats.getPracticeShieldsUsed()).isZero();
+
+            when(userStatsRepository.findByUserId("no-stats")).thenReturn(Optional.empty());
+            assertThat(userStatsService.shieldMissedPracticeDays("no-stats", morning, GRACE))
+                    .isEmpty();
+            when(userStatsRepository.findByUserId("no-history"))
+                    .thenReturn(Optional.of(UserStats.builder().userId("no-history").build()));
+            assertThat(userStatsService.shieldMissedPracticeDays("no-history", morning, GRACE))
+                    .isEmpty();
+            verify(userSubscriptionRepository, never()).findByUserId("no-stats");
+            verify(userSubscriptionRepository, never()).findByUserId("no-history");
+            verify(practiceShieldLogRepository, never()).insertIfAbsent(any(), any());
+        }
+
+        @Test
+        @DisplayName("방어된 날 조회는 저장소의 값을 그대로 돌려준다")
+        void findPracticeShieldDates_delegates() {
+            LocalDate from = LocalDate.of(2026, 11, 1);
+            LocalDate to = LocalDate.of(2026, 11, 30);
+            when(practiceShieldLogRepository.findShieldDates(TEST_USER_ID, from, to))
+                    .thenReturn(List.of(LocalDate.of(2026, 11, 4)));
+
+            assertThat(userStatsService.findPracticeShieldDates(TEST_USER_ID, from, to))
+                    .containsExactly(LocalDate.of(2026, 11, 4));
         }
     }
 
@@ -1104,6 +1241,9 @@ class UserStatsServiceTest {
             assertThat(stats.getLastActivityDate()).isEqualTo(LOCAL_DATE.minusDays(1));
             assertThat(stats.getPracticeUndoState()).isNull();
             assertThat(stats.getStreakUndoState()).isNull();
+            // LUT-924: 그 실천이 덮었던 방어 기록(되돌린 뒤 연속이 이어진 마지막 날보다 뒤)을 지운다
+            verify(practiceShieldLogRepository)
+                    .deleteByUserIdAndShieldDateAfter(TEST_USER_ID, LOCAL_DATE.minusDays(1));
         }
 
         @Test

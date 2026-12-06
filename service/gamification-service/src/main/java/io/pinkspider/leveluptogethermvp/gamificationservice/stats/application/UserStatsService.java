@@ -6,14 +6,17 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.PracticeStreakDto;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.UserStats;
 import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.AttendanceRecordRepository;
+import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.PracticeShieldLogRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserStatsRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.stats.domain.dto.UserStatsResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.entity.UserSubscription;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.infrastructure.UserSubscriptionRepository;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -39,6 +42,7 @@ public class UserStatsService {
     private final MissionQueryFacade missionQueryFacade;
     private final UserSubscriptionRepository userSubscriptionRepository;
     private final AttendanceRecordRepository attendanceRecordRepository;
+    private final PracticeShieldLogRepository practiceShieldLogRepository;
 
     // LUT-405: userQueryFacadeService → userProfileCacheService → gamificationQueryFacadeService
     // → userStatsService 로 이어지는 user↔gamification 생성 사이클을 @Lazy 로 끊는다.
@@ -51,10 +55,12 @@ public class UserStatsService {
             @Lazy GuildQueryFacade guildQueryFacade,
             @Lazy MissionQueryFacade missionQueryFacade,
             UserSubscriptionRepository userSubscriptionRepository,
-            AttendanceRecordRepository attendanceRecordRepository) {
+            AttendanceRecordRepository attendanceRecordRepository,
+            PracticeShieldLogRepository practiceShieldLogRepository) {
         this.userStatsRepository = userStatsRepository;
         this.userSubscriptionRepository = userSubscriptionRepository;
         this.attendanceRecordRepository = attendanceRecordRepository;
+        this.practiceShieldLogRepository = practiceShieldLogRepository;
         this.userStatsCreator = userStatsCreator;
         this.userQueryFacade = userQueryFacade;
         this.guildQueryFacade = guildQueryFacade;
@@ -143,11 +149,18 @@ public class UserStatsService {
         Predicate<LocalDate> entitledOn = entitledOn(findSubscription(userId), zone);
         // LUT-923: 마지막 실천일이 없는 기존 유저는 완료 이력부터 채운다 — 조회보다 완료가 먼저 오면(자동 종료 스케줄러 등) 이력을 건너뛰고 1 로
         // 저장돼 그 뒤로는 다시 세지 않는다. 이력을 못 읽었으면 저장하지 않고 비워 둔다(다음 조회·완료 때 이번 완료까지 넣어 다시 센다).
-        if (stats.getLastPracticeDate() == null
-                && !rebuildPracticeStreakFromHistory(userId, stats, zone, entitledOn)) {
-            return;
+        List<LocalDate> shielded = new ArrayList<>();
+        if (stats.getLastPracticeDate() == null) {
+            Optional<List<LocalDate>> rebuilt =
+                    rebuildPracticeStreakFromHistory(userId, stats, zone, entitledOn);
+            if (rebuilt.isEmpty()) {
+                return;
+            }
+            shielded.addAll(rebuilt.get());
         }
-        stats.recordPractice(practiceDate, entitledOn);
+        // LUT-924: 놓친 날은 보통 방어권 배치가 먼저 덮는다. 배치보다 실천이 먼저 오면 여기서 덮고 같은 기록을 남긴다
+        shielded.addAll(stats.recordPractice(practiceDate, entitledOn));
+        saveShieldLogs(userId, shielded);
         log.debug(
                 "연속 실천 반영: userId={}, practiceDate={}, current={}, max={}",
                 userId,
@@ -167,7 +180,8 @@ public class UserStatsService {
         Optional<UserSubscription> subscription = findSubscription(userId);
         Predicate<LocalDate> entitledOn = entitledOn(subscription, zone);
         if (stats.getLastPracticeDate() == null) {
-            rebuildPracticeStreakFromHistory(userId, stats, zone, entitledOn);
+            rebuildPracticeStreakFromHistory(userId, stats, zone, entitledOn)
+                    .ifPresent(shielded -> saveShieldLogs(userId, shielded));
         }
         LocalDate today = LocalDate.now(zone);
         // LUT-723: 놓친 날(어제까지)을 방어권으로 이을 수 있으면 현재값 유지 + 이번 달 남은 방어권(구독 중일 때만)
@@ -219,9 +233,9 @@ public class UserStatsService {
      * 가입일부터의 미션 완료 로컬 날짜 집합으로 연속 실천을 다시 센다. 이력 사이의 놓친 날은 그날 구독 중이었으면 방어권으로 잇는다(LUT-923 — 하루씩 반영할 때와
      * 같은 규칙). 실패해도 부른 쪽을 막지 않는다.
      *
-     * @return 이력을 읽었으면 true(이력이 비어 아무것도 바꾸지 않은 경우 포함), 읽지 못했으면 false
+     * @return 이력을 읽었으면 이력 사이에서 방어권으로 덮은 날(이력이 비어 아무것도 바꾸지 않았으면 빈 목록), 읽지 못했으면 empty
      */
-    private boolean rebuildPracticeStreakFromHistory(
+    private Optional<List<LocalDate>> rebuildPracticeStreakFromHistory(
             String userId, UserStats stats, ZoneId zone, Predicate<LocalDate> entitledOn) {
         try {
             LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
@@ -235,7 +249,7 @@ public class UserStatsService {
                             .findMissionCompletedLocalDates(
                                     List.of(userId), start, nowUtc.plusDays(1), zone.getId())
                             .getOrDefault(userId, Set.of());
-            stats.rebuildPracticeStreak(dates, entitledOn);
+            List<LocalDate> shielded = stats.rebuildPracticeStreak(dates, entitledOn);
             log.info(
                     "연속 실천 재계산(LUT-717): userId={}, practiceDays={}, current={}, max={}, last={},"
                             + " shieldMonth={}, shieldsUsed={}",
@@ -246,11 +260,54 @@ public class UserStatsService {
                     stats.getLastPracticeDate(),
                     stats.getPracticeShieldMonth(),
                     stats.getPracticeShieldsUsed());
-            return true;
+            return Optional.of(shielded);
         } catch (Exception e) {
             log.warn("연속 실천 재계산 실패 — 다음에 다시 시도: userId={}, error={}", userId, e.getMessage());
-            return false;
+            return Optional.empty();
         }
+    }
+
+    /** LUT-924: 방어권으로 덮은 날을 기록한다 — 캘린더 표시와 알림(다음 날 아침, 방어권 배치)의 근거. 이미 있는 날은 그대로 둔다 */
+    private void saveShieldLogs(String userId, List<LocalDate> shieldedDays) {
+        for (LocalDate day : shieldedDays) {
+            practiceShieldLogRepository.insertIfAbsent(userId, day);
+        }
+    }
+
+    /**
+     * LUT-924: 하루가 끝난 유저의 놓친 날을 방어권으로 덮고 기록한다(방어권 배치가 유저마다 부른다). 유저 로컬 자정에서 {@code
+     * dayEndGraceMinutes} 가 지나기 전에는 아직 전날로 본다 — 자정 직후에 반영되는 완료(자정 자동 완료·자동 종료)가 먼저 들어오게 한다. 실천 이력이
+     * 없는 유저(마지막 실천일 없음)는 건너뛴다(첫 조회·첫 완료 때 이력으로 채운다).
+     *
+     * @return 이번에 새로 덮은 날(없으면 빈 목록)
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public List<LocalDate> shieldMissedPracticeDays(
+            String userId, Instant now, int dayEndGraceMinutes) {
+        Optional<UserStats> found = userStatsRepository.findByUserId(userId);
+        if (found.isEmpty() || found.get().getLastPracticeDate() == null) {
+            return List.of();
+        }
+        UserStats stats = found.get();
+        ZoneId zone = resolveUserZone(userId);
+        LocalDate today = now.atZone(zone).minusMinutes(dayEndGraceMinutes).toLocalDate();
+        List<LocalDate> shielded =
+                stats.shieldMissedDays(today, entitledOn(findSubscription(userId), zone));
+        saveShieldLogs(userId, shielded);
+        if (!shielded.isEmpty()) {
+            log.info(
+                    "연속 실천 방어권 사용(LUT-924): userId={}, days={}, month={}, used={}",
+                    userId,
+                    shielded,
+                    stats.getPracticeShieldMonth(),
+                    stats.getPracticeShieldsUsed());
+        }
+        return shielded;
+    }
+
+    /** LUT-924: 그 기간(양끝 포함, 유저 로컬 날짜)에 방어권이 쓰인 날 — 오름차순 */
+    public List<LocalDate> findPracticeShieldDates(String userId, LocalDate from, LocalDate to) {
+        return practiceShieldLogRepository.findShieldDates(userId, from, to);
     }
 
     @Transactional(transactionManager = "gamificationTransactionManager")
@@ -291,6 +348,12 @@ public class UserStatsService {
         }
         UserStats stats = getOrCreateUserStats(userId);
         boolean practiceUndone = stats.undoPractice(date);
+        if (practiceUndone) {
+            // LUT-924: 그 실천이 덮었던 방어일은 되돌려졌다 — 기록도 지운다(다시 덮이면 새로 남는다)
+            LocalDate covered = stats.practiceCoveredThrough();
+            practiceShieldLogRepository.deleteByUserIdAndShieldDateAfter(
+                    userId, covered != null ? covered : LocalDate.of(1970, 1, 1));
+        }
         boolean streakUndone =
                 !attendanceRecordRepository.existsByUserIdAndAttendanceDate(userId, date)
                         && stats.undoStreak(date);
@@ -403,7 +466,7 @@ public class UserStatsService {
     }
 
     /** LUT-405: streak 날짜 계산은 유저 preferred_timezone 기준 (실패 시 Asia/Seoul 폴백) */
-    private ZoneId resolveUserZone(String userId) {
+    ZoneId resolveUserZone(String userId) {
         try {
             String timezone = userQueryFacade.getPreferredTimezone(userId);
             return ZoneId.of(timezone != null ? timezone : "Asia/Seoul");

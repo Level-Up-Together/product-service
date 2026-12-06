@@ -782,6 +782,7 @@ class MissionExecutionControllerTest {
                                                         .milestone(3)
                                                         .build())))
                         .completedDates(List.of(yesterdayStr, todayStr))
+                        .shieldedDates(List.of(today.minusDays(2).toString()))
                         .build();
 
         when(executionQueryService.getMonthlyCalendarData(
@@ -1003,7 +1004,18 @@ class MissionExecutionControllerTest {
                                                                         .description(
                                                                                 "완료된 미션이 있는 날짜 목록"
                                                                                     + " (캘린더"
-                                                                                    + " 하이라이트용)"))
+                                                                                    + " 하이라이트용)"),
+                                                                fieldWithPath(
+                                                                                "value.shielded_dates[]")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "LUT-924: 연속 실천"
+                                                                                    + " 방어권이 쓰인 날짜"
+                                                                                    + " 목록 (yyyy-MM-dd,"
+                                                                                    + " 유저 로컬 날짜,"
+                                                                                    + " 오름차순 — 캘린더가"
+                                                                                    + " 실천한 날과 다른"
+                                                                                    + " 색으로 표시)"))
                                                         .build())));
 
         // then
@@ -1025,6 +1037,7 @@ class MissionExecutionControllerTest {
                         .dailyRewards(Map.of())
                         .dailyMissions(Map.of())
                         .completedDates(List.of())
+                        .shieldedDates(List.of())
                         .build();
 
         when(executionQueryService.getMonthlyCalendarData(
@@ -1100,7 +1113,13 @@ class MissionExecutionControllerTest {
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
                                                                                 "완료된 미션이 있는 날짜 목록"
-                                                                                    + " (빈 배열)"))
+                                                                                    + " (빈 배열)"),
+                                                                fieldWithPath(
+                                                                                "value.shielded_dates[]")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "연속 실천 방어권이 쓰인 날짜"
+                                                                                    + " 목록 (빈 배열)"))
                                                         .build())));
 
         // then
