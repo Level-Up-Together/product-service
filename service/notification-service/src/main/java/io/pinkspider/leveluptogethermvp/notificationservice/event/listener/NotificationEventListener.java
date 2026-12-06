@@ -29,6 +29,7 @@ import io.pinkspider.global.event.MissionAutoEndWarningEvent;
 import io.pinkspider.global.event.MissionAutoEndedEvent;
 import io.pinkspider.global.event.MissionCommentEvent;
 import io.pinkspider.global.event.MissionReminderEvent;
+import io.pinkspider.global.event.PracticeShieldUsedEvent;
 import io.pinkspider.global.event.SeasonRewardItemGrantedEvent;
 import io.pinkspider.global.event.ShopGiftReceivedEvent;
 import io.pinkspider.global.event.ShopGiftRevokedEvent;
@@ -337,6 +338,24 @@ public class NotificationEventListener {
                                 event.stipendEpochDay(),
                                 null,
                                 event.amount()));
+    }
+
+    /**
+     * LUT-924: 연속 실천 방어권 사용 알림 — 방어된 다음 날 아침(유저 로컬)에 방어권 배치가 발행한다. referenceId = 방어된 날의 epochDay 라
+     * 같은 날은 한 번만 저장·발송된다(PRACTICE_SHIELD_USED dedup). 문구 인자 {0} 이번 달 남은 방어권 수.
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handlePracticeShieldUsed(PracticeShieldUsedEvent event) {
+        safeHandle(
+                "방어권 사용",
+                () ->
+                        notificationService.sendNotification(
+                                event.userId(),
+                                NotificationType.PRACTICE_SHIELD_USED,
+                                event.shieldEpochDay(),
+                                null,
+                                event.shieldsRemaining()));
     }
 
     // ==================== 레벨 ====================

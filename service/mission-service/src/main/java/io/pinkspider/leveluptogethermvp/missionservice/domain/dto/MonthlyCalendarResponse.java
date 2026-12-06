@@ -49,6 +49,12 @@ public class MonthlyCalendarResponse {
     /** 완료된 미션이 있는 날짜 목록 (캘린더 하이라이트용) */
     private List<String> completedDates;
 
+    /**
+     * LUT-924: 연속 실천 방어권이 쓰인 날짜 목록("yyyy-MM-dd", 오름차순, 유저 로컬 날짜) — 캘린더가 실천한 날과 다른 색(회색)으로 표시한다.
+     * 방어권은 미션을 놓친 날에만 쓰이므로 보통 {@code completed_dates} 와 겹치지 않는다. 없거나 조회에 실패하면 빈 목록.
+     */
+    private List<String> shieldedDates;
+
     @Getter
     @NoArgsConstructor
     @AllArgsConstructor
