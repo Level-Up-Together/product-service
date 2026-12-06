@@ -26,8 +26,16 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Comment;
+import org.hibernate.annotations.DynamicUpdate;
 
+/**
+ * 유저 통계.
+ *
+ * <p>LUT-923: {@code @DynamicUpdate} — 바뀐 칸만 UPDATE 한다. 이 행은 버전 칸이 없고 여러 경로(미션 완료·실천·받은 좋아요·댓글·친구·
+ * 업적)가 따로 고친다. 모든 칸을 다시 쓰면, 먼저 읽고 나중에 커밋한 쪽이 옛 값으로 다른 경로의 변경(예: 그날의 실천)을 지운다.
+ */
 @Entity
+@DynamicUpdate
 @Getter
 @Setter
 @SuperBuilder
@@ -362,23 +370,33 @@ public class UserStats extends LocalDateTimeBaseEntity {
      * 바꾸지 않는다(다음 조회 때 다시 시도).
      */
     public void rebuildPracticeStreak(Collection<LocalDate> practiceDates) {
+        rebuildPracticeStreak(practiceDates, day -> false);
+    }
+
+    /**
+     * LUT-923: 다시 계산할 때도 실천을 하루씩 반영할 때({@link #recordPractice(LocalDate, Predicate)})와 같은 규칙을 쓴다 —
+     * 이력 사이의 놓친 날도 그날 구독 중이었으면 방어권으로 잇고, 쓴 방어권을 남긴다. 예전엔 붙어 있는 날만 세어, 구독자가 하루를 놓친 이력은 방어권 없이 끊긴 것으로
+     * 계산됐다.
+     */
+    public void rebuildPracticeStreak(
+            Collection<LocalDate> practiceDates, Predicate<LocalDate> entitledOn) {
         if (practiceDates == null || practiceDates.isEmpty()) {
             return;
         }
         List<LocalDate> sorted =
                 practiceDates.stream().filter(Objects::nonNull).distinct().sorted().toList();
-        int run = 0;
-        int best = 0;
-        LocalDate prev = null;
-        for (LocalDate date : sorted) {
-            run = (prev != null && prev.plusDays(1).equals(date)) ? run + 1 : 1;
-            best = Math.max(best, run);
-            prev = date;
+        this.practiceStreak = 0;
+        this.lastPracticeDate = null;
+        this.practiceShieldMonth = null;
+        this.practiceShieldsUsed = 0;
+        this.lastPracticeShieldDate = null;
+        this.practiceUndoState = null;
+        if (this.maxPracticeStreak == null) {
+            this.maxPracticeStreak = 0;
         }
-        this.practiceStreak = run;
-        this.maxPracticeStreak =
-                Math.max(best, this.maxPracticeStreak == null ? 0 : this.maxPracticeStreak);
-        this.lastPracticeDate = prev;
+        for (LocalDate date : sorted) {
+            recordPractice(date, entitledOn);
+        }
     }
 
     /** LUT-723: 한 달 방어권 수 */

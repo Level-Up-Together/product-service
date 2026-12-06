@@ -743,6 +743,12 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   (`AttendanceService.getCurrentStreak`, 유저 타임존, 오늘·어제 출석 없으면 0) — 업적 화면 "현재 n일 출석중"·공개 프로필
   `consecutive_days`(파사드 `getCurrentAttendanceStreak`) ② **활동 스트릭** = `user_stats.current_streak/max_streak`
   (출석+미션 완료 날짜 기준, `UserStats.updateStreak`) — USER_STATS 업적·스트릭 랭킹(`/rankings/streaks`는 max_streak) ③ **연속 실천** = `user_stats.practice_streak/max_practice_streak/last_practice_date`(LUT-717 — 하루 **미션 1개 이상 완료**한 날의 연속, 유저 로컬 자정·**완료 시각** 기준, 출석 무관; saga `UpdateUserStatsStep` + saga 우회 자동 종료 2곳이 `GamificationQueryFacade.recordMissionPractice(userId, completedAtUtc)` 로 적립, 조회 `getPracticeStreak` 은 마지막 실천일이 오늘·어제일 때만 현재값, `last_practice_date` 가 NULL 인 기존 유저는 첫 조회 때 `MissionQueryFacade.findMissionCompletedLocalDates` 로 재계산) — 마이페이지 `user_info.practice_streak_days`·공개 프로필 `practice_streak_days`(+`max_…`). 세 값은 서로 다르다. **구독자 방어권**(LUT-723): 매달(유저 로컬) 2개, 이월 없음 — 놓친 날이 연속 최대 2일이고 그날 끝까지 구독 중(체험·유예 포함, `UserStatsService.entitledOn`)이면 방어권으로 연속을 잇되 일수에는 더하지 않는다(3일 + 2일 방어 + 실천 = 4일). 저장은 실천 반영 때만(`user_stats.practice_shield_month`·`practice_shields_used`·`last_practice_shield_date`, Flyway gamification V1_1_5_003), 조회는 어제까지 놓친 날을 가상으로 방어해 현재값·이번 달 남은 방어권을 낸다(`UserStats.practiceViewAsOf`). 마이페이지 `user_info.practice_shields_remaining`·`last_practice_shield_date`. 최장·월간 리포트·업적의 실천 일수는 방어일을 세지 않는다.
+- **연속 실천 저장·재계산 규칙** (LUT-923): ① 이력으로 다시 셀 때(`UserStats.rebuildPracticeStreak(dates, entitledOn)` — `last_practice_date` 가 NULL 인 유저의 첫 조회·첫 완료)도
+  하루씩 반영할 때와 **같은 방어권 규칙**을 쓴다(이력 사이의 놓친 날도 그날 구독 중이었으면 잇고 쓴 방어권을 남긴다 — 예전엔 붙어 있는 날만 세어 구독자가 하루를 놓친 이력은 끊긴 것으로 나왔다).
+  ② `recordMissionPractice` 는 `last_practice_date` 가 NULL 이면 **이력부터 채운 뒤** 반영한다 — 조회보다 완료가 먼저 오면(자동 종료 스케줄러 등) 1 로 저장돼 예전 연속을 다시 셀 기회가 사라진다.
+  이력을 못 읽으면 저장하지 않고 비워 둔다(다음 조회·완료 때 다시 센다). ③ `UserStats` 는 `@DynamicUpdate`(바뀐 칸만 UPDATE) — 버전 칸이 없는 행을 여러 경로가 따로 고쳐,
+  모든 칸을 다시 쓰면 먼저 읽고 나중에 커밋한 쪽(받은 좋아요 등)이 그날의 실천을 옛 값으로 지운다. ④ app 테스트 JVM 은 `user.timezone=UTC`(`app/build.gradle`) — 운영·CI 와 같게.
+  개발 PC 시간대로 뜨면 H2 에서 DATE 칸이 저장 뒤 다시 읽을 때 하루 밀린다(`hibernate.jdbc.time_zone=UTC` 와 어긋남, 운영 PostgreSQL 은 해당 없음).
 - **UI 환경설정** (LUT-437): `GET/PUT /api/v1/users/me/preferences` — 기기 간 동기화되는 화면 토글(완료 미션 접기 등). 알림 설정
   (`/api/v1/notifications/preferences`)과 별개 테이블(`user_ui_preference`). **홈 피드 카테고리 필터** (LUT-548):
   `home_feed_category_ids: number[]` — **빈 배열 = 전체**, null = 변경 없음(부분 업데이트). 쉼표 구분 VARCHAR(500) 컬럼을
@@ -869,6 +875,12 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   `SecurityConfig` 가 **`/uploads/**` 만 따로** 등록한다 — 우리 도메인 패턴(`app.cors.uploads.allowed-origin-patterns`, 기본 `https://level-up-together.com:[*]`·`https://*.level-up-together.com:[*]`·localhost) + 웹 출처, GET/HEAD, 쿠키 없음(`SecurityConfigCorsTest`). 어드민 출처는 API 경로에는 여전히 거부.
   prod 이미지 CDN(`images.`)은 CloudFront 캐시 키에 Origin 이 없어 첫 요청 출처의 `Access-Control-Allow-Origin` 이 캐시돼 다른 출처에 나갔다 → infra `cloudfront.tf` 응답 헤더 정책 `cors_config` 로 `*` 고정(origin_override).
 - **데이터 미저장/미조회**: `@Transactional`의 트랜잭션 매니저 확인
+- **파사드에서 바꾼 값이 오류 없이 사라짐 — 읽기 전용 트랜잭션** (LUT-923): `GamificationQueryFacadeService` 등 `*QueryFacadeService` 는 클래스 전체가
+  `@Transactional(readOnly = true)` 다. 값을 바꾸는 메서드는 **파사드 메서드에도** 쓰기 `@Transactional(transactionManager = "…")` 을 달 것 — 빠지면 읽기 전용
+  트랜잭션이 먼저 열리고 안쪽 서비스의 쓰기 선언은 거기에 합류만 해서(Hibernate flush 모드 MANUAL·엔티티 읽기 전용) 바꾼 값이 저장되지 않는다. 예외도 로그도 없다.
+  연속 실천 세 메서드(`recordMissionPractice`·`undoMissionPractice`·`getPracticeStreak`)가 그랬고, 출시(2026-11-09)부터 운영 `user_stats` 의 연속 실천 칸이 한 번도
+  저장되지 않았다(조회 때마다 완료 이력으로 다시 세어 숫자는 맞아 보였고, 구독자 방어권만 적용되지 않았다). Mockito 단위 테스트로는 잡히지 않는다 — app
+  `PracticeStreakPersistenceIntegrationTest` 처럼 실제 파사드 빈을 부르고 **다른 트랜잭션에서 다시 읽어** 확인한다(테스트에 `@Transactional` 을 붙이면 가려진다).
 - **Integration test 실패**: SSH 터널/외부 서비스 의존, `@ActiveProfiles("test")` 확인
 - **비로그인 API가 401** (LUT-350): 비로그인 허용은 **필터(`SecurityConfig`의 `permitAll`) + resolver(`@CurrentUser(required = false)`)
   두 짝**이 맞아야 완성된다. `@CurrentUser`는 argument resolver라 **필터체인을 통과한 뒤에야** 동작하므로, `required = false`만

@@ -106,6 +106,9 @@ tasks.matching { it.name == 'openapi3' }.configureEach {
 // Test
 tasks.named('test') {
     systemProperty 'file.encoding', 'UTF-8'
+    // LUT-923: 운영(main 의 TimeZone.setDefault)·CI(ubuntu) JVM 은 UTC 다. 테스트는 main 을 거치지 않아 개발 PC 시간대로 뜨는데,
+    // hibernate.jdbc.time_zone=UTC 와 다르면 H2 에서 DATE 칸이 저장 뒤 다시 읽을 때 하루 밀린다 — 처음부터 UTC 로 띄운다.
+    systemProperty 'user.timezone', 'UTC'
     useJUnitPlatform {
         excludeTags 'excluded'
     }
