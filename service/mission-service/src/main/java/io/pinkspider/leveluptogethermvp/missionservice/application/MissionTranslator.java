@@ -61,12 +61,35 @@ public class MissionTranslator {
     /** 미션 ID → 번역 (내가 만든 미션·어드민 다국어 문구가 있는 미션은 원문) */
     public Map<Long, TranslationInfo> translate(
             Collection<Mission> missions, String viewerId, String acceptLanguage) {
+        return translate(missions, viewerId, acceptLanguage, false);
+    }
+
+    /**
+     * LUT-914: 미션 ID → <b>제목만</b> 번역 — 캘린더 블록처럼 미션 이름만 보여 주는 곳. 설명은 Google 에 보내지 않고, 번역 캐시는 {@link
+     * #translate} 가 쓰는 제목 행을 함께 쓴다(같은 미션·같은 필드·같은 원문 해시). 결과의 {@code content} 는 없다.
+     *
+     * <p>원문으로 두는 미션: 내가 만든 미션, 어드민이 읽는 사람 언어의 제목을 채운 미션({@link Mission#hasLocalizedTitle} — 설명만 채운
+     * 미션은 제목이 대표 컬럼이라 번역한다).
+     */
+    public Map<Long, TranslationInfo> translateTitles(
+            Collection<Mission> missions, String viewerId, String acceptLanguage) {
+        return translate(missions, viewerId, acceptLanguage, true);
+    }
+
+    private Map<Long, TranslationInfo> translate(
+            Collection<Mission> missions,
+            String viewerId,
+            String acceptLanguage,
+            boolean titleOnly) {
         String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         List<TranslationService.BatchItem> items = new ArrayList<>();
         Map<Long, TranslationInfo> original = new HashMap<>();
         for (Mission mission : missions) {
-            if ((viewerId != null && viewerId.equals(mission.getCreatorId()))
-                    || mission.hasLocalizedText(targetLocale)) {
+            boolean localized =
+                    titleOnly
+                            ? mission.hasLocalizedTitle(targetLocale)
+                            : mission.hasLocalizedText(targetLocale);
+            if ((viewerId != null && viewerId.equals(mission.getCreatorId())) || localized) {
                 original.put(
                         mission.getId(), TranslationInfo.notTranslated(mission.getSourceLocale()));
             } else {
@@ -74,7 +97,7 @@ public class MissionTranslator {
                         new TranslationService.BatchItem(
                                 mission.getId(),
                                 mission.getTitle(),
-                                mission.getDescription(),
+                                titleOnly ? null : mission.getDescription(),
                                 mission.getSourceLocale()));
             }
         }

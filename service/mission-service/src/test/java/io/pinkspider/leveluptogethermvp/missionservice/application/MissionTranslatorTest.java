@@ -131,4 +131,65 @@ class MissionTranslatorTest {
 
         verify(translationService, never()).translateContents(any(), anyList(), anyString());
     }
+
+    @Test
+    @DisplayName("LUT-914: 제목만 번역 — 설명은 보내지 않고, 내가 만든 미션·그 언어 제목을 채운 미션은 원문")
+    @SuppressWarnings("unchecked")
+    void translateTitlesSendsTitleOnly() {
+        Mission others = mission(1L, "master", "ko");
+        Mission mine = mission(2L, "me", "ko");
+        Mission localizedTitle = mission(3L, "admin", "ko");
+        localizedTitle.setTitleEn("Morning run");
+        // 설명만 영어로 채운 미션 — 제목은 대표 컬럼(한국어)이 나가므로 제목 번역 대상
+        Mission localizedDescriptionOnly = mission(4L, "admin", "ko");
+        localizedDescriptionOnly.setDescriptionEn("30 minutes a day");
+        TranslationInfo translated = TranslationInfo.translated("Morning run", null, "ko", "en");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("en")))
+                .thenReturn(Map.of(1L, translated));
+
+        Map<Long, TranslationInfo> result =
+                missionTranslator.translateTitles(
+                        List.of(others, mine, localizedTitle, localizedDescriptionOnly),
+                        "me",
+                        "en");
+
+        ArgumentCaptor<List<BatchItem>> items = ArgumentCaptor.forClass(List.class);
+        verify(translationService)
+                .translateContents(eq(ContentType.MISSION), items.capture(), eq("en"));
+        assertThat(items.getValue())
+                .containsExactly(
+                        new BatchItem(1L, "아침 달리기", null, "ko"),
+                        new BatchItem(4L, "아침 달리기", null, "ko"));
+        assertThat(result.get(1L)).isSameAs(translated);
+        assertThat(result.get(2L).isTranslated()).isFalse();
+        assertThat(result.get(3L).isTranslated()).isFalse();
+        // 번역 서비스가 결과를 주지 않은 미션은 원문(원문 언어만)
+        assertThat(result.get(4L).isTranslated()).isFalse();
+        assertThat(result.get(4L).getSourceLocale()).isEqualTo("ko");
+    }
+
+    @Test
+    @DisplayName("LUT-914: 제목만 번역도 기기·브라우저 언어(es)를 따른다 — 영어 제목이 있어도 스페인어로")
+    void translateTitlesFollowsContentLanguage() {
+        Mission localized = mission(3L, "admin", "ko");
+        localized.setTitleEn("Morning run");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("es")))
+                .thenReturn(
+                        Map.of(
+                                3L,
+                                TranslationInfo.translated(
+                                        "Correr por la mañana", null, "ko", "es")));
+
+        ContentLocaleContextHolder.setFromHeader("es-MX");
+        Map<Long, TranslationInfo> result;
+        try {
+            result = missionTranslator.translateTitles(List.of(localized), null, "en");
+        } finally {
+            ContentLocaleContextHolder.reset();
+        }
+
+        assertThat(result.get(3L).isTranslated()).isTrue();
+        assertThat(result.get(3L).getTitle()).isEqualTo("Correr por la mañana");
+        assertThat(result.get(3L).getContent()).isNull();
+    }
 }

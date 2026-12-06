@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 /**
  * LUT-320: 타 유저 프로필 주간 캘린더 응답 DTO.
@@ -70,5 +72,15 @@ public class WeeklyCalendarResponse {
          */
         @JsonInclude(JsonInclude.Include.NON_NULL)
         private String missionType;
+
+        /**
+         * LUT-914: 미션 이름 번역({@code title}·{@code source_locale}·{@code target_locale}·{@code
+         * is_translated} — {@code content} 는 없다). 다른 사람의 프로필에서 보이는 미션에만 싣는다 — 본인
+         * 프로필·비노출(is_visible=false) 미션·완료 뒤 이름이 바뀐 고정 미션에는 필드가 없다. 읽는 사람이 만든 미션·어드민이 그 언어 제목을 채운
+         * 미션·같은 언어는 {@code is_translated: false}.
+         */
+        @Setter
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private TranslationInfo translation;
     }
 }

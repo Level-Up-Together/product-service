@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.missionservice.domain.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 /** 월별 캘린더 응답 DTO 캘린더에 표시할 월별 미션 실행 내역과 총 획득 경험치를 포함 */
 @Getter
@@ -72,6 +74,14 @@ public class MonthlyCalendarResponse {
          */
         @JsonInclude(JsonInclude.Include.NON_NULL)
         private String executionDate;
+
+        /**
+         * LUT-914: 미션 이름 번역 — <b>다른 사람이 만든 미션</b>(길드 마스터가 만든 길드 미션 등)에만 싣는다. 내가 만든 미션·완료 뒤 이름이 바뀐
+         * 고정 미션에는 필드가 없다. 모양은 주간 캘린더({@link WeeklyCalendarResponse.CalendarMission})와 같다.
+         */
+        @Setter
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private TranslationInfo translation;
     }
 
     /** LUT-568: 날짜별 보상 행 */
