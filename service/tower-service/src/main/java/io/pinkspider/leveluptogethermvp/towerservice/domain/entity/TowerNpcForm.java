@@ -64,6 +64,9 @@ public class TowerNpcForm extends LocalDateTimeBaseEntity {
     @Column(name = "placeholder_ja", length = 100)
     private String placeholderJa;
 
+    @Column(name = "placeholder_zh", length = 100)
+    private String placeholderZh;
+
     @Column(name = "placeholder_ar", length = 100)
     private String placeholderAr;
 
@@ -79,6 +82,9 @@ public class TowerNpcForm extends LocalDateTimeBaseEntity {
 
     @Column(name = "submit_label_ja", length = 30)
     private String submitLabelJa;
+
+    @Column(name = "submit_label_zh", length = 30)
+    private String submitLabelZh;
 
     @Column(name = "submit_label_ar", length = 30)
     private String submitLabelAr;
@@ -99,6 +105,9 @@ public class TowerNpcForm extends LocalDateTimeBaseEntity {
 
     @Column(name = "consent_text_ja", length = 200)
     private String consentTextJa;
+
+    @Column(name = "consent_text_zh", length = 200)
+    private String consentTextZh;
 
     @Column(name = "consent_text_ar", length = 200)
     private String consentTextAr;
@@ -136,17 +145,20 @@ public class TowerNpcForm extends LocalDateTimeBaseEntity {
         this.placeholder = source.placeholder;
         this.placeholderEn = source.placeholderEn;
         this.placeholderJa = source.placeholderJa;
+        this.placeholderZh = source.placeholderZh;
         this.placeholderAr = source.placeholderAr;
         this.maxLength = source.maxLength;
         this.submitLabel = source.submitLabel;
         this.submitLabelEn = source.submitLabelEn;
         this.submitLabelJa = source.submitLabelJa;
+        this.submitLabelZh = source.submitLabelZh;
         this.submitLabelAr = source.submitLabelAr;
         this.loginRequired = source.loginRequired;
         this.emailEnabled = source.emailEnabled;
         this.consentText = source.consentText;
         this.consentTextEn = source.consentTextEn;
         this.consentTextJa = source.consentTextJa;
+        this.consentTextZh = source.consentTextZh;
         this.consentTextAr = source.consentTextAr;
         this.displayMode = source.displayMode;
         this.displayMaskUrl = source.displayMaskUrl;

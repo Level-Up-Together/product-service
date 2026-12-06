@@ -115,6 +115,7 @@ public class ShopGiftRevokeService {
                         item == null ? null : item.getName(),
                         item == null ? null : item.getNameEn(),
                         item == null ? null : item.getNameAr(),
-                        item == null ? null : item.getNameJa()));
+                        item == null ? null : item.getNameJa(),
+                        item == null ? null : item.getNameZh()));
     }
 }

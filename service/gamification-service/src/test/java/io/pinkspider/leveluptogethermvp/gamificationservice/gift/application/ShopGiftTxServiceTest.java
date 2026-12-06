@@ -96,6 +96,7 @@ class ShopGiftTxServiceTest {
                         .nameEn("Starlight Wings")
                         .nameAr("أجنحة")
                         .nameJa("星の翼")
+                        .nameZh("星の翼")
                         .itemType(ShopItemType.BASIC)
                         .rarity(rarity)
                         .price(price)

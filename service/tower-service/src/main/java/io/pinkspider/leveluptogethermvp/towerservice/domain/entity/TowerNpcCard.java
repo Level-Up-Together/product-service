@@ -45,6 +45,9 @@ public class TowerNpcCard {
     @Column(name = "card_link_label_ja", length = 30)
     private String linkLabelJa;
 
+    @Column(name = "card_link_label_zh", length = 30)
+    private String linkLabelZh;
+
     @Column(name = "card_link_label_ar", length = 30)
     private String linkLabelAr;
 

@@ -233,10 +233,12 @@ public class ItemPushDispatchService {
                         item.getNameEn(),
                         item.getNameAr(),
                         item.getNameJa(),
+                        item.getNameZh(),
                         picked.getMessage(),
                         picked.getMessageEn(),
                         picked.getMessageAr(),
                         picked.getMessageJa(),
+                        picked.getMessageZh(),
                         ACTION_URL));
         return ItemPushDispatchOutcome.SENT;
     }

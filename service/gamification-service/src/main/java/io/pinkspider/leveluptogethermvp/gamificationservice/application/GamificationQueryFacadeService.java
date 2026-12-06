@@ -255,10 +255,12 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                 item.getNameEn(),
                 item.getNameAr(),
                 item.getNameJa(),
+                item.getNameZh(),
                 item.getDescription(),
                 item.getDescriptionEn(),
                 item.getDescriptionAr(),
                 item.getDescriptionJa(),
+                item.getDescriptionZh(),
                 item.getItemType() != null ? item.getItemType().name() : null,
                 item.getRarity(),
                 item.getImageUrl(),
@@ -590,6 +592,7 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                             String categoryNameEn = category != null ? category.getNameEn() : null;
                             String categoryNameAr = category != null ? category.getNameAr() : null;
                             String categoryNameJa = category != null ? category.getNameJa() : null;
+                            String categoryNameZh = category != null ? category.getNameZh() : null;
                             return new SeasonRankRewardDto(
                                     r.getId(),
                                     r.getSeason().getId(),
@@ -599,15 +602,18 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                                     r.getRankRangeDisplayEn(),
                                     r.getRankRangeDisplayAr(),
                                     r.getRankRangeDisplayJa(),
+                                    r.getRankRangeDisplayZh(),
                                     r.getCategoryId(),
                                     r.getCategoryName(),
                                     categoryNameEn,
                                     categoryNameAr,
                                     categoryNameJa,
+                                    categoryNameZh,
                                     r.getRankingTypeDisplay(),
                                     rankingTypeDisplayLocalized(r, categoryNameEn, "Overall"),
                                     rankingTypeDisplayLocalized(r, categoryNameAr, "الإجمالي"),
                                     rankingTypeDisplayLocalized(r, categoryNameJa, "総合"),
+                                    rankingTypeDisplayLocalized(r, categoryNameZh, "综合"),
                                     r.getTitleId(),
                                     r.getTitleName(),
                                     // LUT-420: 칭호명 로케일 변형 (칭호 미존재 시 null → FE 가 titleName(ko) 폴백)
@@ -619,6 +625,9 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                                             : null,
                                     r.getTitleId() != null && titleById.containsKey(r.getTitleId())
                                             ? titleById.get(r.getTitleId()).getNameJa()
+                                            : null,
+                                    r.getTitleId() != null && titleById.containsKey(r.getTitleId())
+                                            ? titleById.get(r.getTitleId()).getNameZh()
                                             : null,
                                     r.getTitleRarity(),
                                     r.getSortOrder(),
@@ -654,10 +663,12 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                 item.getNameEn(),
                 item.getNameAr(),
                 item.getNameJa(),
+                item.getNameZh(),
                 item.getDescription(),
                 item.getDescriptionEn(),
                 item.getDescriptionAr(),
                 item.getDescriptionJa(),
+                item.getDescriptionZh(),
                 item.getRarity() != null ? item.getRarity().name() : null,
                 item.getImageUrl());
     }
@@ -793,10 +804,12 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                 t.getNameEn(),
                 t.getNameAr(),
                 t.getNameJa(),
+                t.getNameZh(),
                 t.getDescription(),
                 t.getDescriptionEn(),
                 t.getDescriptionAr(),
                 t.getDescriptionJa(),
+                t.getDescriptionZh(),
                 t.getRarity(),
                 t.getPositionType(),
                 t.getColorCode(),

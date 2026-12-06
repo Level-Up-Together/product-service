@@ -90,7 +90,8 @@ public class ItemGrantAdminService {
                         shopItem.getName(),
                         shopItem.getNameEn(),
                         shopItem.getNameAr(),
-                        shopItem.getNameJa()));
+                        shopItem.getNameJa(),
+                        shopItem.getNameZh()));
 
         return ItemGrantAdminResponse.from(saved, user.getNickname());
     }

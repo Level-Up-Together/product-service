@@ -24,6 +24,7 @@ public class ItemPushMessageResponse {
     private String messageEn;
     private String messageAr;
     private String messageJa;
+    private String messageZh;
     private ItemPushTriggerType triggerType;
     private Boolean enabled;
     private Long createdBy;
@@ -38,6 +39,7 @@ public class ItemPushMessageResponse {
                 .messageEn(entity.getMessageEn())
                 .messageAr(entity.getMessageAr())
                 .messageJa(entity.getMessageJa())
+                .messageZh(entity.getMessageZh())
                 .triggerType(entity.getTriggerType())
                 .enabled(entity.getEnabled())
                 .createdBy(entity.getCreatedBy())

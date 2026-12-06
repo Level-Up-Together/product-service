@@ -24,6 +24,7 @@ public class TitleAdminResponse {
     private String nameEn;
     private String nameAr;
     private String nameJa;
+    private String nameZh;
     private String description;
     private TitleRarity rarity;
     private TitlePosition positionType;
@@ -50,6 +51,7 @@ public class TitleAdminResponse {
                 .nameEn(entity.getNameEn())
                 .nameAr(entity.getNameAr())
                 .nameJa(entity.getNameJa())
+                .nameZh(entity.getNameZh())
                 .description(entity.getDescription())
                 .rarity(entity.getRarity())
                 .positionType(entity.getPositionType())

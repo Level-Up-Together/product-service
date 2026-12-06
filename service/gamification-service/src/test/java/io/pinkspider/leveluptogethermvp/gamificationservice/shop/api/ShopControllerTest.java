@@ -74,10 +74,12 @@ class ShopControllerTest {
                 name + " (EN)",
                 name + " (AR)",
                 name + " (JA)",
+                null,
                 "아이템 설명",
                 "Item description",
                 "وصف العنصر",
                 "アイテム説明",
+                null,
                 type,
                 rarity,
                 "/uploads/shop-items/" + shopItemId + ".png",
@@ -108,6 +110,10 @@ class ShopControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("아이템명 (일본어)")
                     .optional(),
+            fieldWithPath(prefix + "name_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("아이템명 (중국어(간체))")
+                    .optional(),
             fieldWithPath(prefix + "description")
                     .type(JsonFieldType.STRING)
                     .description("아이템 설명")
@@ -123,6 +129,10 @@ class ShopControllerTest {
             fieldWithPath(prefix + "description_ja")
                     .type(JsonFieldType.STRING)
                     .description("아이템 설명 (일본어)")
+                    .optional(),
+            fieldWithPath(prefix + "description_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("아이템 설명 (중국어(간체))")
                     .optional(),
             fieldWithPath(prefix + "item_type")
                     .type(JsonFieldType.STRING)

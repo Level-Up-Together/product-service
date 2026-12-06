@@ -130,6 +130,10 @@ class TowerNpcAdminInternalControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("버튼 문구 (일본어)")
                     .optional(),
+            fieldWithPath(prefix + "card.link_label_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("버튼 문구 (중국어(간체))")
+                    .optional(),
             fieldWithPath(prefix + "card.link_label_ar")
                     .type(JsonFieldType.STRING)
                     .description("버튼 문구 (아랍어)")
@@ -152,12 +156,20 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath(prefix + "name").description("이름 (한국어, 30자)"),
             fieldWithPath(prefix + "name_en").description("이름 (영어)"),
             fieldWithPath(prefix + "name_ja").description("이름 (일본어)"),
+            fieldWithPath(prefix + "name_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("이름 (중국어(간체))")
+                    .optional(),
             fieldWithPath(prefix + "name_ar").description("이름 (아랍어)"),
             fieldWithPath(prefix + "profile_image_url")
                     .description("프로필 이미지 (정사각, 이미지 업로드 kind=NPC)"),
             fieldWithPath(prefix + "status_text").description("상태 문구 (한국어, 선택)").optional(),
             fieldWithPath(prefix + "status_text_en").description("상태 문구 (영어)").optional(),
             fieldWithPath(prefix + "status_text_ja").description("상태 문구 (일본어)").optional(),
+            fieldWithPath(prefix + "status_text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("상태 문구 (중국어(간체))")
+                    .optional(),
             fieldWithPath(prefix + "status_text_ar").description("상태 문구 (아랍어)").optional(),
             fieldWithPath(prefix + "seat_x").description("자리 X (배경 원본 픽셀, 마스크 안)"),
             fieldWithPath(prefix + "seat_y").description("자리 Y"),
@@ -167,6 +179,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath(prefix + "lines[].text").description("대사 (한국어, 160자 이내 — LUT-751)"),
             fieldWithPath(prefix + "lines[].text_en").description("대사 (영어, 약 80자)"),
             fieldWithPath(prefix + "lines[].text_ja").description("대사 (일본어)"),
+            fieldWithPath(prefix + "lines[].text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("대사 (중국어(간체))")
+                    .optional(),
             fieldWithPath(prefix + "lines[].text_ar").description("대사 (아랍어)"),
             fieldWithPath(prefix + "created_at").description("등록 시각").optional(),
             fieldWithPath(prefix + "modified_at").description("수정 시각").optional(),
@@ -187,6 +203,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath(prefix + "locked_lines[].text_ja")
                     .type(JsonFieldType.STRING)
                     .description("대체 대사 (일본어)")
+                    .optional(),
+            fieldWithPath(prefix + "locked_lines[].text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (중국어(간체))")
                     .optional(),
             fieldWithPath(prefix + "locked_lines[].text_ar")
                     .type(JsonFieldType.STRING)
@@ -360,6 +380,10 @@ class TowerNpcAdminInternalControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("안내 문구 (일본어)")
                     .optional(),
+            fieldWithPath(prefix + "form.placeholder_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("안내 문구 (중국어(간체))")
+                    .optional(),
             fieldWithPath(prefix + "form.placeholder_ar")
                     .type(JsonFieldType.STRING)
                     .description("안내 문구 (아랍어)")
@@ -379,6 +403,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath(prefix + "form.submit_label_ja")
                     .type(JsonFieldType.STRING)
                     .description("버튼 문구 (일본어)")
+                    .optional(),
+            fieldWithPath(prefix + "form.submit_label_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("버튼 문구 (중국어(간체))")
                     .optional(),
             fieldWithPath(prefix + "form.submit_label_ar")
                     .type(JsonFieldType.STRING)
@@ -403,6 +431,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath(prefix + "form.consent_text_ja")
                     .type(JsonFieldType.STRING)
                     .description("동의 문구 (일본어)")
+                    .optional(),
+            fieldWithPath(prefix + "form.consent_text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("동의 문구 (중국어(간체))")
                     .optional(),
             fieldWithPath(prefix + "form.consent_text_ar")
                     .type(JsonFieldType.STRING)
@@ -442,11 +474,19 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath("name").description("이름 (한국어, 필수, 30자)"),
             fieldWithPath("name_en").description("이름 (영어, 필수)"),
             fieldWithPath("name_ja").description("이름 (일본어, 필수)"),
+            fieldWithPath("name_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("이름 (중국어(간체), 필수)")
+                    .optional(),
             fieldWithPath("name_ar").description("이름 (아랍어, 필수)"),
             fieldWithPath("profile_image_url").description("프로필 이미지 URL (https)"),
             fieldWithPath("status_text").description("상태 문구 (선택, 비우면 표시 안 함)").optional(),
             fieldWithPath("status_text_en").description("상태 문구 (영어)").optional(),
             fieldWithPath("status_text_ja").description("상태 문구 (일본어)").optional(),
+            fieldWithPath("status_text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("상태 문구 (중국어(간체))")
+                    .optional(),
             fieldWithPath("status_text_ar").description("상태 문구 (아랍어)").optional(),
             fieldWithPath("seat_x")
                     .description("자리 X (배경 원본 픽셀) — 배경 그림 밖이면 150403, 이동 불가 영역도 된다(LUT-746)"),
@@ -455,6 +495,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath("lines[].text").description("대사 (한국어) — 160자를 넘으면 150404 (언어마다 같은 상한)"),
             fieldWithPath("lines[].text_en").description("대사 (영어)"),
             fieldWithPath("lines[].text_ja").description("대사 (일본어)"),
+            fieldWithPath("lines[].text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("대사 (중국어(간체))")
+                    .optional(),
             fieldWithPath("lines[].text_ar").description("대사 (아랍어)"),
             fieldWithPath("is_public").description("공개"),
             fieldWithPath("sort_order").description("정렬 (비우면 0)").optional(),
@@ -485,6 +529,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath("locked_lines[].text_ja")
                     .type(JsonFieldType.STRING)
                     .description("대체 대사 (일본어)")
+                    .optional(),
+            fieldWithPath("locked_lines[].text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("대체 대사 (중국어(간체))")
                     .optional(),
             fieldWithPath("locked_lines[].text_ar")
                     .type(JsonFieldType.STRING)
@@ -524,6 +572,10 @@ class TowerNpcAdminInternalControllerTest {
             fieldWithPath("card.link_label_ja")
                     .type(JsonFieldType.STRING)
                     .description("버튼 문구 (일본어)")
+                    .optional(),
+            fieldWithPath("card.link_label_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("버튼 문구 (중국어(간체))")
                     .optional(),
             fieldWithPath("card.link_label_ar")
                     .type(JsonFieldType.STRING)

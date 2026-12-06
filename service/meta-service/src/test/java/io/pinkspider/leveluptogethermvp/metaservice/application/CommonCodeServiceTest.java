@@ -344,6 +344,7 @@ class CommonCodeServiceTest {
                             .codeTitleEn("Pending")
                             .codeTitleAr("قيد الانتظار")
                             .codeTitleJa("待機中")
+                            .codeTitleZh("待機中")
                             .build();
             when(commonCodeRepository.findById(codeId)).thenReturn(Optional.of(code));
 

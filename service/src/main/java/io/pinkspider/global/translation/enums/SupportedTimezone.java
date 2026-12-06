@@ -15,6 +15,7 @@ public final class SupportedTimezone {
             Map.of(
                     "ko", "Asia/Seoul",
                     "ja", "Asia/Tokyo",
+                    "zh", "Asia/Shanghai",
                     "ar", "Asia/Riyadh",
                     "en", "UTC");
 

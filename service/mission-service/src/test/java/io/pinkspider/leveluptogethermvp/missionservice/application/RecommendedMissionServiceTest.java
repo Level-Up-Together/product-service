@@ -41,6 +41,7 @@ class RecommendedMissionServiceTest {
                         "Drink a glass of water",
                         null,
                         null,
+                        null,
                         10L,
                         mode,
                         minutes,

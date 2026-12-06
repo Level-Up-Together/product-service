@@ -159,7 +159,7 @@ class TowerFloorQueryServiceTest {
     void guides() {
         io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerFloorGuideView guide =
                 new io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerFloorGuideView(
-                        3L, 2, List.of(), true, null, null, null, null);
+                        3L, 2, List.of(), true, null, null, null, null, null);
         when(guideService.activeByFloorIds(List.of(1L, 2L, 3L))).thenReturn(Map.of(1L, guide));
         TowerFloorListResponse r = service.listForUser(null);
         assertThat(r.floors().get(0).guide()).isEqualTo(guide);

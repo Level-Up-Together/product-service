@@ -144,10 +144,12 @@ public class AchievementAdminService {
                         .nameEn(request.getNameEn())
                         .nameAr(request.getNameAr())
                         .nameJa(request.getNameJa())
+                        .nameZh(request.getNameZh())
                         .description(request.getDescription())
                         .descriptionEn(request.getDescriptionEn())
                         .descriptionAr(request.getDescriptionAr())
                         .descriptionJa(request.getDescriptionJa())
+                        .descriptionZh(request.getDescriptionZh())
                         .iconUrl(request.getIconUrl())
                         .requiredCount(request.getRequiredCount())
                         .rewardExp(request.getRewardExp() != null ? request.getRewardExp() : 0)
@@ -210,10 +212,12 @@ public class AchievementAdminService {
         achievement.setNameEn(request.getNameEn());
         achievement.setNameAr(request.getNameAr());
         achievement.setNameJa(request.getNameJa());
+        achievement.setNameZh(request.getNameZh());
         achievement.setDescription(request.getDescription());
         achievement.setDescriptionEn(request.getDescriptionEn());
         achievement.setDescriptionAr(request.getDescriptionAr());
         achievement.setDescriptionJa(request.getDescriptionJa());
+        achievement.setDescriptionZh(request.getDescriptionZh());
         achievement.setCategory(category);
         achievement.setIconUrl(request.getIconUrl());
         achievement.setRequiredCount(request.getRequiredCount());

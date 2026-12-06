@@ -98,7 +98,7 @@ class ItemPushMessageAdminServiceTest {
     void toggleFlipsEnabled() {
         ItemPushMessage msg =
                 ItemPushMessage.create(
-                        headItem, "x", null, null, null, ItemPushTriggerType.ANY, true, 1L);
+                        headItem, "x", null, null, null, null, ItemPushTriggerType.ANY, true, 1L);
         setId(msg, 5L);
         when(shopItemRepository.findById(HEAD_ID)).thenReturn(Optional.of(headItem));
         when(itemPushMessageRepository.findById(5L)).thenReturn(Optional.of(msg));
@@ -113,7 +113,7 @@ class ItemPushMessageAdminServiceTest {
     void rejectsMessageFromAnotherItem() {
         ItemPushMessage msg =
                 ItemPushMessage.create(
-                        headItem, "x", null, null, null, ItemPushTriggerType.ANY, true, 1L);
+                        headItem, "x", null, null, null, null, ItemPushTriggerType.ANY, true, 1L);
         setId(msg, 5L); // shopItem = headItem(100)
         when(shopItemRepository.findById(999L))
                 .thenReturn(

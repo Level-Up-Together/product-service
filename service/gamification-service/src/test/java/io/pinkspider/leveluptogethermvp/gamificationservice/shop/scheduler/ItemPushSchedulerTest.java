@@ -85,6 +85,7 @@ class ItemPushSchedulerTest {
                         null,
                         null,
                         null,
+                        null,
                         ItemPushTriggerType.ANY,
                         true,
                         1L);
@@ -498,6 +499,7 @@ class ItemPushSchedulerTest {
                     ItemPushMessage.create(
                             secondItem,
                             "두번째 {nickname}",
+                            null,
                             null,
                             null,
                             null,

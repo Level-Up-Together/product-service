@@ -4385,6 +4385,7 @@ class MissionServiceTest {
                             "5분 독서",
                             "Read for 5 minutes",
                             "5分間読書",
+                            null,
                             "اقرأ لمدة 5 دقائق",
                             categoryId,
                             io.pinkspider.leveluptogethermvp.missionservice.domain.enums

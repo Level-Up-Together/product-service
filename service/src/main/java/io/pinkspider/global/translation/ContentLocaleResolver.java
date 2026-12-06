@@ -10,10 +10,10 @@ import java.util.regex.Pattern;
  * LUT-895: 사용자 글 번역의 대상 언어를 정한다 — 순수 함수(요청·스레드 상태 없음). 요청마다의 값은 {@link ContentLocaleContextHolder}
  * 가 담는다.
  *
- * <p>화면 문구는 ko·en·ja·ar 4개 언어라 그 밖의 언어 사용자는 화면이 영어다. 웹·앱은 기기·브라우저 언어가 4개 밖일 때만 {@value #HEADER}
- * 헤더(BCP-47 태그, 예 {@code es}·{@code es-MX}·{@code zh-TW})를 붙이고, 서버는 사용자 글을 그 언어로 번역한다. 헤더가 없거나 무효면
- * 지금처럼 {@code Accept-Language}(4개 중 하나, 모르면 영어). 화면 문구·오류 메시지 언어(MessageSource)는 그대로 {@code
- * Accept-Language} 다.
+ * <p>화면 문구는 ko·en·ja·ar·zh(간체, LUT-918) 5개 언어라 그 밖의 언어 사용자는 화면이 영어다(번체 중국어 포함). 웹·앱은 기기·브라우저 언어가 기본
+ * 언어 밖일 때만 {@value #HEADER} 헤더(BCP-47 태그, 예 {@code es}·{@code es-MX}·{@code zh-TW})를 붙이고, 서버는 사용자
+ * 글을 그 언어로 번역한다. 헤더가 없거나 무효면 지금처럼 {@code Accept-Language}(4개 중 하나, 모르면 영어). 화면 문구·오류 메시지
+ * 언어(MessageSource)는 그대로 {@code Accept-Language} 다.
  *
  * <p>정규화 — Google Cloud Translation v2 가 받는 코드로 맞춘다:
  *
@@ -54,9 +54,6 @@ public final class ContentLocaleResolver {
 
     private static final String CHINESE_SIMPLIFIED = "zh-CN";
     private static final String CHINESE_TRADITIONAL = "zh-TW";
-
-    /** 번체를 쓰는 지역 */
-    private static final Set<String> TRADITIONAL_CHINESE_REGIONS = Set.of("TW", "HK", "MO");
 
     /**
      * Google Cloud Translation v2 대상 언어 코드 — 2022년까지 지원된 133개(확실한 것만). 2024년에 더해진 언어는 넣지 않았다(목록 밖
@@ -216,46 +213,63 @@ public final class ContentLocaleResolver {
         String[] parts = value.split("-");
         String primary = parts[0].toLowerCase(Locale.ROOT);
         primary = ALIASES.getOrDefault(primary, primary);
-        String code = "zh".equals(primary) ? chinese(parts) : primary;
+        String code = "zh".equals(primary) ? chinese(value) : primary;
         return GOOGLE_LANGUAGES.contains(code) ? code : null;
     }
 
     /**
-     * 사용자 글 번역 대상 언어 — 유효한 {@value #HEADER} 가 있으면 그 언어, 없거나 무효면 {@code Accept-Language} 의 4개 언어 중
-     * 하나(모르면 영어).
+     * 사용자 글 번역 대상 언어 — 유효한 {@value #HEADER} 가 있으면 그 언어, 없거나 무효면 {@code Accept-Language} 의 기본 언어 5개
+     * 중 하나(모르면 영어).
      *
      * @param contentLanguage {@value #HEADER} 헤더 값 (없으면 null)
-     * @param acceptLanguage {@code Accept-Language} 헤더 값 또는 이미 고른 4개 언어 코드
+     * @param acceptLanguage {@code Accept-Language} 헤더 값 또는 이미 고른 기본 언어 코드
      */
     public static String resolve(String contentLanguage, String acceptLanguage) {
         String requested = normalize(contentLanguage);
-        return requested != null ? requested : SupportedLocale.extractLanguageCode(acceptLanguage);
+        return requested != null
+                ? requested
+                : translationTarget(SupportedLocale.extractLanguageCode(acceptLanguage));
     }
 
-    /** 번역 대상으로 보낼 수 있는 코드인가 (정규화된 값 그대로 — 4개 언어 포함) */
+    /**
+     * LUT-918: 화면 언어 코드를 번역 대상 코드로 — 중국어(간체) {@code zh} 는 Google 코드 {@value #CHINESE_SIMPLIFIED} 로
+     * 바꾼다({@code zh} 는 {@link #GOOGLE_LANGUAGES} 에 없고, 헤더로 온 간체 독자와 번역 캐시를 함께 쓴다). 나머지는 그대로.
+     */
+    public static String translationTarget(String languageCode) {
+        return SupportedLocale.CHINESE.getCode().equals(languageCode)
+                ? CHINESE_SIMPLIFIED
+                : languageCode;
+    }
+
+    /**
+     * 번역 대상 코드가 화면 언어(기본 언어 5개)의 것인가 — 언어 통계의 {@code ui_language} 표시(LUT-900·918). 중국어(간체) 사용자는
+     * {@code zh-CN} 으로 기록된다.
+     */
+    public static boolean isUiLanguageTarget(String code) {
+        if (code == null) {
+            return false;
+        }
+        for (SupportedLocale locale : SupportedLocale.values()) {
+            if (translationTarget(locale.getCode()).equals(code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 번역 대상으로 보낼 수 있는 코드인가 (정규화된 값 그대로 — 기본 언어 포함. 화면 언어 {@code zh} 는 {@link #translationTarget} 으로
+     * {@code zh-CN} 이 된 뒤에 온다)
+     */
     public static boolean isTranslatable(String code) {
         return code != null && GOOGLE_LANGUAGES.contains(code);
     }
 
-    /** 중국어: 문자(Hant·Hans)가 지역보다 우선, 둘 다 없으면 간체 */
-    private static String chinese(String[] parts) {
-        String region = null;
-        for (int i = 1; i < parts.length; i++) {
-            String subtag = parts[i];
-            if (subtag.length() == 4) {
-                String script = subtag.toLowerCase(Locale.ROOT);
-                if ("hant".equals(script)) {
-                    return CHINESE_TRADITIONAL;
-                }
-                if ("hans".equals(script)) {
-                    return CHINESE_SIMPLIFIED;
-                }
-            } else if (region == null) {
-                region = subtag.toUpperCase(Locale.ROOT);
-            }
-        }
-        return region != null && TRADITIONAL_CHINESE_REGIONS.contains(region)
-                ? CHINESE_TRADITIONAL
-                : CHINESE_SIMPLIFIED;
+    /**
+     * 중국어: 문자(Hant·Hans)가 지역보다 우선, 둘 다 없으면 간체 — 판정은 {@link SupportedLocale#isTraditionalChinese} 한
+     * 곳
+     */
+    private static String chinese(String tag) {
+        return SupportedLocale.isTraditionalChinese(tag) ? CHINESE_TRADITIONAL : CHINESE_SIMPLIFIED;
     }
 }

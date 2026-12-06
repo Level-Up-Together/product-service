@@ -24,6 +24,7 @@ public final class TowerTestFixtures {
                 .name(number + "층")
                 .nameEn("Floor " + number)
                 .nameJa(number + "階")
+                .nameZh(number + "階")
                 .nameAr("الطابق " + number)
                 .entryLevel(entryLevel)
                 .guestAllowed(guest)
@@ -46,6 +47,7 @@ public final class TowerTestFixtures {
                 .name("탑지기")
                 .nameEn("Keeper")
                 .nameJa("塔守")
+                .nameZh("塔守")
                 .nameAr("الحارس")
                 .profileImageUrl("https://cdn.test/tower/npc/" + id + ".png")
                 .statusText("조는 중")
@@ -182,15 +184,17 @@ public final class TowerTestFixtures {
                 "탑지기",
                 "Keeper",
                 "塔守",
+                null,
                 "الحارس",
                 imageUrl,
                 "조는 중",
                 " ",
                 null,
                 null,
+                null,
                 x,
                 y,
-                java.util.List.of(new TowerNpcLineDto(line, "Welcome", "ようこそ", "مرحبا")),
+                java.util.List.of(new TowerNpcLineDto(line, "Welcome", "ようこそ", null, "مرحبا")),
                 true,
                 null,
                 null,
@@ -220,6 +224,7 @@ public final class TowerTestFixtures {
                 .submitLabel("저장")
                 .submitLabelEn("Save")
                 .submitLabelJa("保存")
+                .submitLabelZh("保存")
                 .submitLabelAr("حفظ")
                 .loginRequired(false)
                 .emailEnabled(false)
@@ -244,16 +249,19 @@ public final class TowerTestFixtures {
                 "A note for the tree",
                 null,
                 null,
+                null,
                 emailEnabled ? 200 : 100,
                 emailEnabled ? "소원 빌기" : "저장",
                 emailEnabled ? "Make a wish" : "Save",
                 emailEnabled ? "願う" : "保存",
+                null,
                 emailEnabled ? "تمنى" : "حفظ",
                 false,
                 emailEnabled,
                 emailEnabled ? "이벤트 안내를 위한 이메일 수집에 동의해요 (이벤트 종료 후 파기)" : null,
                 emailEnabled ? "I agree to email collection for event notices" : null,
                 emailEnabled ? "イベント案内のためのメール収集に同意します" : null,
+                null,
                 emailEnabled ? "أوافق على جمع البريد الإلكتروني" : null,
                 emailEnabled
                         ? io.pinkspider.leveluptogethermvp.towerservice.domain.enums
@@ -270,6 +278,7 @@ public final class TowerTestFixtures {
                 number + "층",
                 "Floor " + number,
                 number + "階",
+                null,
                 "الطابق " + number,
                 entryLevel,
                 guest,

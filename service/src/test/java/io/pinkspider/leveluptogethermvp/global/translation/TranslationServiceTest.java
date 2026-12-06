@@ -1071,7 +1071,8 @@ class TranslationServiceTest {
             assertThat(SupportedLocale.isSupported("en")).isTrue();
             assertThat(SupportedLocale.isSupported("ar")).isTrue();
             assertThat(SupportedLocale.isSupported("ja")).isTrue();
-            assertThat(SupportedLocale.isSupported("zh")).isFalse();
+            assertThat(SupportedLocale.isSupported("zh")).isTrue(); // LUT-918: 5번째 기본 언어(간체)
+            assertThat(SupportedLocale.isSupported("es")).isFalse();
         }
 
         @Test

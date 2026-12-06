@@ -110,10 +110,12 @@ public class MissionAdminService {
                         .titleEn(request.titleEn())
                         .titleAr(request.titleAr())
                         .titleJa(request.titleJa())
+                        .titleZh(request.titleZh())
                         .description(request.description())
                         .descriptionEn(request.descriptionEn())
                         .descriptionAr(request.descriptionAr())
                         .descriptionJa(request.descriptionJa())
+                        .descriptionZh(request.descriptionZh())
                         .status(MissionStatus.valueOf(request.status()))
                         .visibility(MissionVisibility.valueOf(request.visibility()))
                         .type(MissionType.valueOf(request.type()))
@@ -176,10 +178,12 @@ public class MissionAdminService {
         mission.setTitleEn(request.titleEn());
         mission.setTitleAr(request.titleAr());
         mission.setTitleJa(request.titleJa());
+        mission.setTitleZh(request.titleZh());
         mission.setDescription(request.description());
         mission.setDescriptionEn(request.descriptionEn());
         mission.setDescriptionAr(request.descriptionAr());
         mission.setDescriptionJa(request.descriptionJa());
+        mission.setDescriptionZh(request.descriptionZh());
         mission.setStatus(MissionStatus.valueOf(request.status()));
         mission.setVisibility(MissionVisibility.valueOf(request.visibility()));
         mission.setType(MissionType.valueOf(request.type()));

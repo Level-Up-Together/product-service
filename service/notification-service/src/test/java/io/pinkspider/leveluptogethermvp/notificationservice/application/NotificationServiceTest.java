@@ -1825,5 +1825,50 @@ class NotificationServiceTest {
             // LUT-908: 발송기가 넘긴 링크(알림 목록)가 그대로 저장된다 — kernel 타입의 링크 패턴(인벤토리)을 쓰지 않는다
             assertThat(captor.getValue().getActionUrl()).isEqualTo("/mypage/alarm");
         }
+
+        @Test
+        @DisplayName("LUT-918: 수신자 언어가 zh 면 중국어(간체) 아이템명·대사를 쓰고, 중국어 값이 없으면 대표 값(한국어)")
+        void chineseLocale() {
+            NotificationPreference preference = createTestPreference(1L, TEST_USER_ID);
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(preference));
+            io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users user =
+                    io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users
+                            .builder()
+                            .nickname("小明")
+                            .preferredLocale("zh")
+                            .build();
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(notificationRepository.save(any(Notification.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            notificationService.sendEquippedItemPush(
+                    new io.pinkspider.global.event.EquippedItemPushDueEvent(
+                            TEST_USER_ID,
+                            100L,
+                            1L,
+                            "시련의 장미",
+                            "Rose",
+                            "وردة",
+                            "バラ",
+                            "试炼玫瑰",
+                            "{nickname}님, 안녕",
+                            "en",
+                            "ar",
+                            "ja",
+                            "{nickname}，试炼玫瑰在呼唤你。",
+                            "/mypage/alarm"));
+            notificationService.sendEquippedItemPush(
+                    event("{nickname}님, 시련의 장미가 부르고 있어요.", "en", "ar", "ja"));
+
+            org.mockito.ArgumentCaptor<Notification> captor =
+                    org.mockito.ArgumentCaptor.forClass(Notification.class);
+            verify(notificationRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+            assertThat(captor.getAllValues().get(0).getTitle()).isEqualTo("试炼玫瑰");
+            assertThat(captor.getAllValues().get(0).getMessage()).isEqualTo("小明，试炼玫瑰在呼唤你。");
+            assertThat(captor.getAllValues().get(1).getTitle()).isEqualTo("시련의 장미");
+            assertThat(captor.getAllValues().get(1).getMessage())
+                    .isEqualTo("小明님, 시련의 장미가 부르고 있어요.");
+        }
     }
 }

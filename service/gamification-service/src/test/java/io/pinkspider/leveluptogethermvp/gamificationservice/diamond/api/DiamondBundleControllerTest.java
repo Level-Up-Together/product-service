@@ -61,10 +61,12 @@ class DiamondBundleControllerTest {
                 name + " (EN)",
                 name + " (AR)",
                 name + " (JA)",
+                null,
                 "상품 설명",
                 "Bundle description",
                 "وصف الحزمة",
                 "商品説明",
+                null,
                 count,
                 "/uploads/shop-items/bundle-" + id + ".png",
                 "pink_" + count);
@@ -122,6 +124,11 @@ class DiamondBundleControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("상품명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "상품명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("상품 설명")
@@ -140,6 +147,12 @@ class DiamondBundleControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("상품 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "상품 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].diamond_count")

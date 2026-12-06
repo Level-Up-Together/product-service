@@ -398,6 +398,7 @@ class SeasonRankRewardServiceTest {
                             "Champion",
                             null,
                             null,
+                            null,
                             "설명",
                             TitleRarity.LEGENDARY,
                             TitlePosition.RIGHT,
@@ -423,6 +424,7 @@ class SeasonRankRewardServiceTest {
                             null,
                             null,
                             null,
+                            null,
                             TitleRarity.RARE,
                             TitlePosition.LEFT,
                             null,
@@ -442,6 +444,7 @@ class SeasonRankRewardServiceTest {
                     new io.pinkspider.leveluptogethermvp.gamificationservice.season.api.dto
                             .CreateSeasonTitleRequest(
                             "시즌 칭호",
+                            null,
                             null,
                             null,
                             null,

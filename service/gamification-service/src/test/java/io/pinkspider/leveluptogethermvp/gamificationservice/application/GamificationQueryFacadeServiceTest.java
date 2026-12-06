@@ -1350,6 +1350,7 @@ class GamificationQueryFacadeServiceTest {
                             .nameEn("Champion")
                             .nameAr("بطل")
                             .nameJa("チャンピオン")
+                            .nameZh("チャンピオン")
                             .rarity(TitleRarity.LEGENDARY)
                             .build();
             setId(title, 10L);
@@ -1426,10 +1427,12 @@ class GamificationQueryFacadeServiceTest {
             assertThat(dto.rankRangeDisplay()).isEqualTo("2~10위");
             assertThat(dto.rankRangeDisplayEn()).isEqualTo("Rank 2-10");
             assertThat(dto.rankRangeDisplayJa()).isEqualTo("2~10位");
+            assertThat(dto.rankRangeDisplayZh()).isEqualTo("第2~10名"); // LUT-918
             assertThat(dto.rankRangeDisplayAr()).isEqualTo("المراكز 2-10");
             assertThat(dto.rankingTypeDisplay()).isEqualTo("전체");
             assertThat(dto.rankingTypeDisplayEn()).isEqualTo("Overall");
             assertThat(dto.rankingTypeDisplayJa()).isEqualTo("総合");
+            assertThat(dto.rankingTypeDisplayZh()).isEqualTo("综合"); // LUT-918
             assertThat(dto.rankingTypeDisplayAr()).isEqualTo("الإجمالي");
             // 전체 랭킹은 카테고리 조회를 하지 않는다
             verify(missionCategoryService, org.mockito.Mockito.never()).getCategory(anyLong());
@@ -1460,6 +1463,7 @@ class GamificationQueryFacadeServiceTest {
                             .nameEn("Workout")
                             .nameAr("تمرين")
                             .nameJa("運動")
+                            .nameZh("運動")
                             .build();
 
             when(seasonRankRewardRepository.findBySeasonIdOrderBySortOrder(1L))
@@ -1537,10 +1541,12 @@ class GamificationQueryFacadeServiceTest {
                             .nameEn("Golden Wings")
                             .nameAr("أجنحة ذهبية")
                             .nameJa("黄金の翼")
+                            .nameZh("黄金の翼")
                             .description("시즌 한정 보상")
                             .descriptionEn("Season reward")
                             .descriptionAr("مكافأة موسمية")
                             .descriptionJa("シーズン報酬")
+                            .descriptionZh("シーズン報酬")
                             .rarity(TitleRarity.LEGENDARY)
                             .imageUrl("https://example.com/item.png")
                             .build();

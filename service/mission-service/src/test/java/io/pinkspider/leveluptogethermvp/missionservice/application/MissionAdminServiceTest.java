@@ -72,8 +72,10 @@ class MissionAdminServiceTest {
                 "New Mission",
                 null,
                 null,
+                null,
                 "설명",
                 "Description",
+                null,
                 null,
                 null,
                 "OPEN",
@@ -166,6 +168,8 @@ class MissionAdminServiceTest {
             MissionAdminRequest request =
                     new MissionAdminRequest(
                             "미션",
+                            null,
+                            null,
                             null,
                             null,
                             null,

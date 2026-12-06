@@ -68,14 +68,14 @@ class ItemPushDispatchServiceTest {
 
     private ItemPushMessage typed(long id, String text, ItemPushTriggerType trigger) {
         ItemPushMessage m =
-                ItemPushMessage.create(headItem, text, null, null, null, trigger, true, 1L);
+                ItemPushMessage.create(headItem, text, null, null, null, null, trigger, true, 1L);
         setId(m, id);
         return m;
     }
 
     private ItemPushMessage disabled(long id, String text, ItemPushTriggerType trigger) {
         ItemPushMessage m =
-                ItemPushMessage.create(headItem, text, null, null, null, trigger, false, 1L);
+                ItemPushMessage.create(headItem, text, null, null, null, null, trigger, false, 1L);
         setId(m, id);
         return m;
     }

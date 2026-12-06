@@ -242,6 +242,10 @@ class TowerPresenceControllerTest {
                                                         .description("이름 (영어)"),
                                                 fieldWithPath("value.npcs[].name_ja")
                                                         .description("이름 (일본어)"),
+                                                fieldWithPath("value.npcs[].name_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("이름 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].name_ar")
                                                         .description("이름 (아랍어)"),
                                                 fieldWithPath("value.npcs[].profile_image_url")
@@ -255,6 +259,10 @@ class TowerPresenceControllerTest {
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].status_text_ja")
                                                         .description("상태 문구 (일본어)")
+                                                        .optional(),
+                                                fieldWithPath("value.npcs[].status_text_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("상태 문구 (중국어(간체))")
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].status_text_ar")
                                                         .description("상태 문구 (아랍어)")
@@ -274,6 +282,10 @@ class TowerPresenceControllerTest {
                                                         .description("대사 (영어)"),
                                                 fieldWithPath("value.npcs[].lines[].text_ja")
                                                         .description("대사 (일본어)"),
+                                                fieldWithPath("value.npcs[].lines[].text_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("대사 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].lines[].text_ar")
                                                         .description("대사 (아랍어)"),
                                                 fieldWithPath("value.npcs[].auto_bubble")
@@ -324,6 +336,10 @@ class TowerPresenceControllerTest {
                                                         .type(JsonFieldType.STRING)
                                                         .description("버튼 문구 (일본어)")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].card.link_label_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("버튼 문구 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].card.link_label_ar")
                                                         .type(JsonFieldType.STRING)
                                                         .description("버튼 문구 (아랍어)")
@@ -359,6 +375,10 @@ class TowerPresenceControllerTest {
                                                         .type(JsonFieldType.STRING)
                                                         .description("안내 문구 (일본어)")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].form.placeholder_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("안내 문구 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].form.placeholder_ar")
                                                         .type(JsonFieldType.STRING)
                                                         .description("안내 문구 (아랍어)")
@@ -378,6 +398,10 @@ class TowerPresenceControllerTest {
                                                 fieldWithPath("value.npcs[].form.submit_label_ja")
                                                         .type(JsonFieldType.STRING)
                                                         .description("버튼 문구 (일본어)")
+                                                        .optional(),
+                                                fieldWithPath("value.npcs[].form.submit_label_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("버튼 문구 (중국어(간체))")
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].form.submit_label_ar")
                                                         .type(JsonFieldType.STRING)
@@ -404,6 +428,10 @@ class TowerPresenceControllerTest {
                                                 fieldWithPath("value.npcs[].form.consent_text_ja")
                                                         .type(JsonFieldType.STRING)
                                                         .description("동의 문구 (일본어)")
+                                                        .optional(),
+                                                fieldWithPath("value.npcs[].form.consent_text_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("동의 문구 (중국어(간체))")
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].form.consent_text_ar")
                                                         .type(JsonFieldType.STRING)

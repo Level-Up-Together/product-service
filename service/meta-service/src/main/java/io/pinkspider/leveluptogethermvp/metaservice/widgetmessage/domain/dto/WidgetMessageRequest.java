@@ -28,6 +28,7 @@ public record WidgetMessageRequest(
         @NotBlank @Size(max = WidgetMessageRequest.MAX_TEXT_LENGTH) String textKo,
         @Size(max = WidgetMessageRequest.MAX_TEXT_LENGTH) String textEn,
         @Size(max = WidgetMessageRequest.MAX_TEXT_LENGTH) String textJa,
+        @Size(max = WidgetMessageRequest.MAX_TEXT_LENGTH) String textZh,
         @Size(max = WidgetMessageRequest.MAX_TEXT_LENGTH) String textAr,
         Boolean active,
         @Min(0) Integer sortOrder,

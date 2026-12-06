@@ -22,7 +22,7 @@ public class BffWidgetController {
     private final BffWidgetService bffWidgetService;
 
     /**
-     * 위젯 요약 — 연속 실천 일수, 오늘 완료 여부, 활성 문장 전체(Accept-Language: ko·en·ja·ar, 없거나 모르는 언어면 en).
+     * 위젯 요약 — 연속 실천 일수, 오늘 완료 여부, 활성 문장 전체(Accept-Language: ko·en·ja·ar·zh, 없거나 모르는 언어면 en).
      *
      * @param userId 인증된 사용자 ID
      * @param acceptLanguage Accept-Language 헤더

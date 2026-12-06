@@ -23,6 +23,7 @@ public record TowerNpcAdminRequest(
         @NotBlank @Size(max = 30) String name,
         @NotBlank @Size(max = 30) String nameEn,
         @NotBlank @Size(max = 30) String nameJa,
+        @Size(max = 30) String nameZh,
         @NotBlank @Size(max = 30) String nameAr,
         @NotBlank
                 @Size(max = 500)
@@ -31,6 +32,7 @@ public record TowerNpcAdminRequest(
         @Size(max = 30) String statusText,
         @Size(max = 30) String statusTextEn,
         @Size(max = 30) String statusTextJa,
+        @Size(max = 30) String statusTextZh,
         @Size(max = 30) String statusTextAr,
         @NotNull @Min(0) Integer seatX,
         @NotNull @Min(0) Integer seatY,
@@ -66,11 +68,13 @@ public record TowerNpcAdminRequest(
                 .name(name.trim())
                 .nameEn(nameEn.trim())
                 .nameJa(nameJa.trim())
+                .nameZh(blankToNull(nameZh))
                 .nameAr(nameAr.trim())
                 .profileImageUrl(profileImageUrl)
                 .statusText(blankToNull(statusText))
                 .statusTextEn(blankToNull(statusTextEn))
                 .statusTextJa(blankToNull(statusTextJa))
+                .statusTextZh(blankToNull(statusTextZh))
                 .statusTextAr(blankToNull(statusTextAr))
                 .seatX(seatX)
                 .seatY(seatY)

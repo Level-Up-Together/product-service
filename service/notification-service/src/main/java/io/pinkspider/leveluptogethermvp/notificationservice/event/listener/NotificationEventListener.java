@@ -156,6 +156,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -178,6 +179,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -201,6 +203,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -224,6 +227,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -252,6 +256,7 @@ public class NotificationEventListener {
                                                             event.itemNameEn(),
                                                             event.itemNameAr(),
                                                             event.itemNameJa(),
+                                                            event.itemNameZh(),
                                                             locale)),
                                             giftMessageTail(event.message())
                                         }));
@@ -277,6 +282,7 @@ public class NotificationEventListener {
                                                             event.itemNameEn(),
                                                             event.itemNameAr(),
                                                             event.itemNameJa(),
+                                                            event.itemNameZh(),
                                                             locale))
                                         }));
     }
@@ -303,8 +309,14 @@ public class NotificationEventListener {
 
     /** 수신자 locale 에 맞는 아이템명 선택 — 미등록 언어는 기본값(ko) 폴백 */
     private String localizedItemName(
-            String name, String nameEn, String nameAr, String nameJa, Locale locale) {
-        return LocaleUtils.getLocalizedText(name, nameEn, nameAr, nameJa, locale.toLanguageTag());
+            String name,
+            String nameEn,
+            String nameAr,
+            String nameJa,
+            String nameZh,
+            Locale locale) {
+        return LocaleUtils.getLocalizedText(
+                name, nameEn, nameAr, nameJa, nameZh, locale.toLanguageTag());
     }
 
     // ==================== 구독 (LUT-489) ====================
@@ -561,6 +573,7 @@ public class NotificationEventListener {
                                                     event.floorNameEn(),
                                                     event.floorNameAr(),
                                                     event.floorNameJa(),
+                                                    event.floorNameZh(),
                                                     locale),
                                             String.valueOf(event.level())
                                         }));

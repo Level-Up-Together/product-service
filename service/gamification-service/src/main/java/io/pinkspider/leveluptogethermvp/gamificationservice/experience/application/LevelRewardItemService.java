@@ -60,6 +60,7 @@ public class LevelRewardItemService {
                             granted.getNameEn(),
                             granted.getNameAr(),
                             granted.getNameJa(),
+                            granted.getNameZh(),
                             SIGNUP_LEVEL));
             return true;
         } catch (RuntimeException e) {

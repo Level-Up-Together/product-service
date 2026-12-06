@@ -244,7 +244,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 
 ### 3.10 언어별 사용자 수 — 4개 밖 언어 수요 (LUT-900, `statsservice/language`)
 
-화면 언어(ko·en·ja·ar)를 더할지 정하려고 기기·브라우저 언어별 사용자를 센다(LUT-896 결정: 수요를 잰 뒤 더한다). `users.preferred_locale` 은 4개 중 하나만 저장해서 쓸 수 없다. 어드민 KPI 화면이 읽는다.
+화면 언어(ko·en·ja·ar)를 더할지 정하려고 기기·브라우저 언어별 사용자를 센다(LUT-896 결정: 수요를 잰 뒤 더한다). LUT-918 부터 중국어(간체)가 화면 언어다 — 기록 값은 예전과 같은 `zh-CN` 이고 `ui_language` 가 true 로 바뀐다(번체 `zh-TW` 는 false). `users.preferred_locale` 은 4개 중 하나만 저장해서 쓸 수 없다. 어드민 KPI 화면이 읽는다.
 
 - **원천** `user_daily_language`(§2.2·§2.3) — 인증된 요청의 언어(§2.1). 비로그인 방문(탑 방문객·랜딩)은 범위 밖(필요하면 GA4).
 - **조회** `LanguageStatsService` — 스냅샷 없이 요청 때 집계한다. 기간은 KST `from`~`to`(양끝 포함, 최대 400일 — 넘으면 400 `100101`, 잘라서 다른 기간을 답하지 않는다), from>to 는 바꾼다.

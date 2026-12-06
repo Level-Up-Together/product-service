@@ -55,6 +55,7 @@ public class MyPageResponse {
         private String nameEn;
         private String nameAr;
         private String nameJa;
+        private String nameZh;
         private String displayName;
         private String rarity;
         private String colorCode;

@@ -276,16 +276,26 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 
 ### 메시지 번역 (MessageSource)
 
-`app/src/main/resources/i18n/` 하위에 `errors_{ko,en,ja,ar}.properties`, `notifications_{ko,en,ja,ar}.properties`,
-`messages_{ko,en,ja,ar}.properties`. `MessageConfig`가 `ReloadableResourceBundleMessageSource` Bean 등록 (UTF-8,
+`app/src/main/resources/i18n/` 하위에 `errors_{ko,en,ja,ar,zh}.properties`, `notifications_{ko,en,ja,ar,zh}.properties`,
+`messages_{ko,en,ja,ar,zh}.properties`(zh = 중국어 간체, LUT-918). `MessageConfig`가 `ReloadableResourceBundleMessageSource` Bean 등록 (UTF-8,
 `useCodeAsDefaultMessage=true`). `LocaleInterceptor`가 `Accept-Language` 헤더를 `LocaleContextHolder`로 설정(LUT-895 부터
 `X-Content-Language` 도 `ContentLocaleContextHolder` 에 — 사용자 글 번역 전용, 아래 "기기·브라우저 언어" 절).
 
 **4개 언어 어긋남 정리 (LUT-899)** — 일본어를 나중에 더할 때 빠뜨린 곳들:
-- **문구 번들은 언어마다 키가 같아야 한다** — 한 언어에 키가 없으면 다른 언어로 떨어지지 않고 **키 이름이 그대로** 나간다(`setFallbackToSystemLocale(false)`·기본 언어 없음). `errors_ar` 6개·`messages_ar` 1개가 빠져 있었다. app `I18nBundleKeyParityTest` 가 errors·notifications·messages 의 ko·en·ja·ar 키 집합을 비교한다 — **키를 더할 때 4개 파일 모두에**. ar 파일은 `\uXXXX` 이스케이프(백슬래시 하나 — `I18nUnicodeEscapeTest`).
+- **문구 번들은 언어마다 키가 같아야 한다** — 한 언어에 키가 없으면 다른 언어로 떨어지지 않고 **키 이름이 그대로** 나간다(`setFallbackToSystemLocale(false)`·기본 언어 없음). `errors_ar` 6개·`messages_ar` 1개가 빠져 있었다. app `I18nBundleKeyParityTest` 가 errors·notifications·messages 의 ko·en·ja·ar·zh 키 집합을 비교한다 — **키를 더할 때 5개 파일 모두에**. ja·ar·zh 파일은 `\uXXXX` 이스케이프(백슬래시 하나 — `I18nUnicodeEscapeTest`).
 - **공통 코드 일본어**: `common_code.code_title_ja`(칸은 예전부터 있었고 값이 없었다 → meta Flyway `V1_2_0_002` 가 dev 45행 기준 id·code_name 일치 행을 채움, 운영에만 있는 코드는 비어 한국어로 나온다) + platform `CommonCodeDto.codeTitleJa`(`getLocalizedTitle` 이 ja·`ja-JP` 처리, 비면 한국어). 공통 코드 Redis 키는 `CommonCodeRedisConfig` 가 **기동마다 DB 전체로 덮어쓰므로** 배포 뒤 따로 지울 필요 없다.
 - **이벤트 API `Accept-Language` 기본값**: `EventController` 가 `defaultValue = "ko"` 였다 → `SupportedLocale.extractLanguageCode`(헤더 없음·4개 밖 = en, 목록이면 첫 언어)로 전역 규칙과 같게.
-- **어드민 이름 검색은 4개 언어 이름을 본다**: 칭호(`TitleRepository` 2개)·이벤트·상점 아이템·다이아 묶음·아이템 구매이력(`DiamondHistoryRepository` 2개) — 예전엔 ko·en 만. 검증은 app `AdminNameSearchQueryIntegrationTest`(H2). 업적·미션·미션 템플릿·카테고리·시즌·칭호/아이템 부여 이력은 원래 한국어만 보던 검색이라 그대로다.
+- **어드민 이름 검색은 5개 언어 이름을 본다**(zh 는 LUT-918): 칭호(`TitleRepository` 2개)·이벤트·상점 아이템·다이아 묶음·아이템 구매이력(`DiamondHistoryRepository` 2개) — 예전엔 ko·en 만. 검증은 app `AdminNameSearchQueryIntegrationTest`(H2). 업적·미션·미션 템플릿·카테고리·시즌·칭호/아이템 부여 이력은 원래 한국어만 보던 검색이라 그대로다.
+
+**5번째 기본 언어 — 중국어(간체) `zh` (LUT-918)**: 언어 코드는 `zh` 하나이고 **간체**다. 번체(`zh-TW`·`zh-HK`·`zh-MO`·`zh-Hant`)는 기본 언어가 아니다 — 지금처럼 화면은 영어, 사용자 글만 `X-Content-Language: zh-TW` 로 번체 번역.
+- **간체·번체 판정은 한 곳** platform kernel `ChineseScriptUtils.isTraditional(tag)`(product 에서는 `SupportedLocale.isTraditionalChinese`) — 문자(`Hant`·`Hans`)가 지역(TW·HK·MO)보다 우선, 둘 다 없으면 간체. `extractLanguageCode` 는 `zh`·`zh-CN`·`zh-SG`·`zh-Hans` → `zh`, 번체 → 기본값 `en`. `ContentLocaleResolver`(헤더 정규화)·`Mission.localizedColumnCode`·platform `CommonCodeDto` 가 모두 이 함수를 쓴다.
+- **번역 대상 코드는 `zh-CN`**: 화면 언어 `zh` 는 Google 목록(`GOOGLE_LANGUAGES`)에 없다 → `ContentLocaleResolver.resolve`(= `ContentLocaleContextHolder.targetLocale`)가 `translationTarget` 으로 `zh-CN` 을 돌려준다. 헤더로 오던 간체 독자와 번역 캐시를 함께 쓰고, 응답 `translation.target_locale`·언어 통계 기록 값도 `zh-CN`(`ui_language` 표시는 `isUiLanguageTarget`). **번역 대상에 `SupportedLocale` 코드를 직접 넘기지 말 것** — `isTranslatable("zh")` 는 false 라 오류 없이 "번역 안 됨"이 된다. 글 삭제 때 지우는 Redis 키도 `zh-CN`.
+- **다국어 칸**: `*_ja` 가 있던 모든 엔티티·요청·응답 DTO 옆에 `*_zh`(JSON `title_zh`·`name_zh`·`description_zh`·`text_zh`·`code_title_zh` …). Flyway gamification `V1_2_0_003`·meta `V1_2_0_003`·mission `V1_2_0_002`·tower `V1_2_0_003` — 전부 NULL 허용, 값은 LUT-922 가 채운다. `LocaleUtils.getLocalizedText` 5개 언어 오버로드(비면 다른 언어처럼 대표 값 = 한국어, 위젯 문장만 en → ko).
+- **zh 는 어디서나 선택 값**(구 어드민·구 앱 호환): 탑 층·NPC 이름·대사처럼 4개 언어가 `@NotBlank` 인 요청에서도 zh 는 없어도 되고 DB 칸도 NULL 허용, 입력 폼의 "버튼·동의 문구 4개 언어 필수" 검사(`150408`)에도 넣지 않았다. 길이 검사(`TowerNpcTextRule`)는 zh 도 본다. 임베디드 `TowerNpcLine` 은 표 세 개(`tower_npc_line`·`tower_npc_locked_line`·`tower_floor_guide_line`)에 `text_zh` 가 있다.
+- `Mission.hasLocalizedText`·`hasLocalizedTitle`: 대상이 `zh`·`zh-CN` 이면 zh 칸을 본다. `zh-TW` 는 false(번체 독자에게는 번역한다).
+- platform kernel: `CommonCodeDto.codeTitleZh`, 이름을 언어별로 싣는 파사드 DTO 4개(`UserTitleDto`·`UserItemDto`·`SeasonRankRewardDto`·`SeasonRewardItemDto`)·이벤트 8개에 zh 값. **예전 생성자는 남겼다**(zh = null) — 새 발행처는 zh 까지 받는 생성자를 쓴다.
+- 그 밖: 문구 번들 `*_zh.properties`, 설정 언어 `preferred_locale = 'zh'`(`SupportedLocale.isSupported`), 기본 타임존 `Asia/Shanghai`, 예약 닉네임 "访客"·"訪客", 시즌 보상 표기 "第2~5名"·"综合", 어드민 이름 검색.
+- `ContentLanguageDetector` 는 바꾸지 않았다 — 한자만 있는 글은 지금처럼 "모름"(한자만으로는 중국어·일본어를 가를 수 없다) → Google 감지값(`zh-CN`·`zh-TW`)으로 같은 언어 건너뛰기를 판단한다(주 언어 비교).
 
 ### 콘텐츠 번역 (Google Translation API)
 
@@ -327,7 +337,7 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   - **운영 스위치 `app.translation.messages.enabled`(기본 true, 이 레포 `application-prod.yml` 에서 false)**: 채팅·DM 내용이 Google 로 나가므로 개인정보 처리방침의 번역 위탁 항목을 확인하기 전에는 운영에서 끈다(티켓 "확인 필요"). 꺼져 있으면 권한·메시지 확인은 그대로 하고 모든 항목을 `is_translated: false` 로 돌려준다(Google 호출 없음). 켤 때는 config-repository `product-service-prod.yml` 에 `true` 를 넣는다(원격 설정이 로컬 yml 보다 우선).
   - JPQL·콜백은 app `TranslationTargetIntegrationTest`(H2).
 
-**기기·브라우저 언어로 번역 — 4개 밖 언어** (LUT-895, `global/translation/ContentLocaleResolver`·`ContentLocaleContextHolder`):
+**기기·브라우저 언어로 번역 — 4개 밖 언어** (LUT-895, `global/translation/ContentLocaleResolver`·`ContentLocaleContextHolder` — LUT-918 부터 기본 언어는 중국어 간체 `zh` 를 더한 5개다. 아래 "4개" 는 그때 표현이고 지금은 "기본 언어 밖"으로 읽는다, 번체 중국어는 여전히 밖):
 화면 문구는 ko·en·ja·ar 4개라 그 밖 언어(스페인어 등) 사용자는 화면이 영어다. 웹·앱은 **기기·브라우저 언어가 4개 밖일 때만** `X-Content-Language: <BCP-47>`
 (예 `es`·`es-MX`·`zh-TW`)를 붙이고, 서버는 **사용자 글 번역 대상 언어만** 그 언어로 바꾼다 — 4개 언어 사용자는 보내지 않는다(화면 언어를 직접 고른 사람의 선택 = Accept-Language 를 지킨다).
 화면 문구·오류 메시지·카테고리명·칭호(MessageSource·`LocaleUtils`)는 그대로 `Accept-Language`. 응답 모양은 같고 `translation.target_locale` 에 실제 대상 언어가 들어간다.
@@ -354,7 +364,7 @@ MessageSource로 다국어 메시지 생성.
 
 ### 금칙어 (Profanity)
 
-`ProfanityWord.locale` 컬럼으로 언어별(`ko`/`en`/`ar`/`ja`) 관리. Unique `(locale, word)`. 통합 검사 + locale별 검사 모두 지원.
+`ProfanityWord.locale` 컬럼으로 언어별(`ko`/`en`/`ar`/`ja`/`zh`) 관리(값 검증 없음 — 어드민이 넣는 값 그대로). Unique `(locale, word)`. 통합 검사 + locale별 검사 모두 지원.
 
 ## Event-Driven 패턴
 

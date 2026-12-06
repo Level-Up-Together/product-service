@@ -22,11 +22,11 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 /**
  * LUT-899: 문구 번들의 언어별 키 집합이 같아야 한다. {@code errors_ar} 에 키 6개, {@code messages_ar} 에 키 1개가 빠져 아랍어
  * 사용자에게 키 이름이 그대로 보일 수 있었다({@code MessageConfig} 가 {@code useCodeAsDefaultMessage=true} 이고 다른 언어로
- * 떨어지지 않는다). 지원 언어 4개(ko·en·ja·ar) 파일이 모두 있고, 그 밖의 언어 파일을 더해도 같은 키를 갖는지 본다.
+ * 떨어지지 않는다). 지원 언어 5개(ko·en·ja·ar + LUT-918 zh) 파일이 모두 있고, 그 밖의 언어 파일을 더해도 같은 키를 갖는지 본다.
  */
 class I18nBundleKeyParityTest {
 
-    private static final List<String> SUPPORTED = List.of("ko", "en", "ja", "ar");
+    private static final List<String> SUPPORTED = List.of("ko", "en", "ja", "ar", "zh");
 
     @ParameterizedTest(name = "{0}_*.properties 의 키 집합이 언어마다 같다")
     @ValueSource(strings = {"errors", "notifications", "messages"})

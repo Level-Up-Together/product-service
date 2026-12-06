@@ -70,6 +70,7 @@ class TowerFloorControllerTest {
                                 "여행자의 쉼터",
                                 "Travelers' Rest",
                                 "旅人の休息所",
+                                null,
                                 "استراحة المسافرين",
                                 null,
                                 false,
@@ -119,15 +120,18 @@ class TowerFloorControllerTest {
                                                         "어서 와, 처음이지?",
                                                         "Welcome, first time?",
                                                         "ようこそ、初めて？",
+                                                        null,
                                                         "أهلًا، أول مرة؟"),
                                                 new TowerNpcLineDto(
                                                         "미션을 시작하면 자리에 앉아요",
                                                         "Start a mission to take a seat",
                                                         "ミッションを始めると席に着くよ",
+                                                        null,
                                                         "ابدأ مهمة لتجلس")),
                                         true,
                                         "미션 시작하기",
                                         "Start a mission",
+                                        null,
                                         null,
                                         null),
                                 "https://cdn/stairs1.png"),
@@ -137,6 +141,7 @@ class TowerFloorControllerTest {
                                 "등나무 정원",
                                 "Wisteria Garden",
                                 "藤の庭",
+                                null,
                                 "حديقة الوستارية",
                                 5,
                                 true,
@@ -196,6 +201,10 @@ class TowerFloorControllerTest {
                                                 .description("층 이름(en)"),
                                         fieldWithPath("value.floors[].name_ja")
                                                 .description("층 이름(ja)"),
+                                        fieldWithPath("value.floors[].name_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("층 이름(ja)")
+                                                .optional(),
                                         fieldWithPath("value.floors[].name_ar")
                                                 .description("층 이름(ar)"),
                                         fieldWithPath("value.floors[].entry_level")
@@ -385,6 +394,10 @@ class TowerFloorControllerTest {
                                                 .type(JsonFieldType.STRING)
                                                 .description("안내 문장 (일본어)")
                                                 .optional(),
+                                        fieldWithPath("value.floors[].guide.lines[].text_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("안내 문장 (중국어(간체))")
+                                                .optional(),
                                         fieldWithPath("value.floors[].guide.lines[].text_ar")
                                                 .type(JsonFieldType.STRING)
                                                 .description("안내 문장 (아랍어)")
@@ -406,6 +419,11 @@ class TowerFloorControllerTest {
                                                         "value.floors[].guide.mission_button_label_ja")
                                                 .type(JsonFieldType.STRING)
                                                 .description("버튼 문구 (일본어)")
+                                                .optional(),
+                                        fieldWithPath(
+                                                        "value.floors[].guide.mission_button_label_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("버튼 문구 (중국어(간체))")
                                                 .optional(),
                                         fieldWithPath(
                                                         "value.floors[].guide.mission_button_label_ar")

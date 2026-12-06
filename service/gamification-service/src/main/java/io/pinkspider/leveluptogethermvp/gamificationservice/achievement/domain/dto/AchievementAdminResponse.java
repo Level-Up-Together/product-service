@@ -21,10 +21,12 @@ public class AchievementAdminResponse {
     private String nameEn;
     private String nameAr;
     private String nameJa;
+    private String nameZh;
     private String description;
     private String descriptionEn;
     private String descriptionAr;
     private String descriptionJa;
+    private String descriptionZh;
     private Long categoryId;
     private String categoryCode;
     private String categoryName;
@@ -59,10 +61,12 @@ public class AchievementAdminResponse {
                 .nameEn(entity.getNameEn())
                 .nameAr(entity.getNameAr())
                 .nameJa(entity.getNameJa())
+                .nameZh(entity.getNameZh())
                 .description(entity.getDescription())
                 .descriptionEn(entity.getDescriptionEn())
                 .descriptionAr(entity.getDescriptionAr())
                 .descriptionJa(entity.getDescriptionJa())
+                .descriptionZh(entity.getDescriptionZh())
                 .categoryId(entity.getCategory() != null ? entity.getCategory().getId() : null)
                 .categoryCode(entity.getCategoryCode())
                 .categoryName(entity.getCategory() != null ? entity.getCategory().getName() : null)

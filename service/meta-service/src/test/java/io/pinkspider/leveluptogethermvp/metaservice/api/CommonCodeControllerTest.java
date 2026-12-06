@@ -106,6 +106,13 @@ class CommonCodeControllerTest extends BaseTestController {
                                                                         .description(
                                                                                 "공통코드 타이틀 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].code_title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "공통코드 타이틀"
+                                                                                    + " (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("공통코드 설명"),
@@ -184,6 +191,12 @@ class CommonCodeControllerTest extends BaseTestController {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "공통코드 타이틀 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath("value.code_title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "공통코드 타이틀"
+                                                                                    + " (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)

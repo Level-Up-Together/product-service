@@ -58,6 +58,7 @@ class ShopGiftRevokeServiceTest {
                         .nameEn("Starlight Wings")
                         .nameAr("أجنحة")
                         .nameJa("星の翼")
+                        .nameZh("星の翼")
                         .itemType(ShopItemType.BASIC)
                         .rarity(TitleRarity.RARE)
                         .price(30)

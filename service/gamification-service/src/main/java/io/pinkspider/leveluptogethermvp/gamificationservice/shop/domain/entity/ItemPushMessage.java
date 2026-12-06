@@ -69,6 +69,10 @@ public class ItemPushMessage extends LocalDateTimeBaseEntity {
     @Comment("일본어 문구")
     private String messageJa;
 
+    @Column(name = "message_zh", length = 500)
+    @Comment("중국어(간체) 문구")
+    private String messageZh;
+
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(name = "trigger_type", nullable = false, length = 30)
@@ -92,6 +96,7 @@ public class ItemPushMessage extends LocalDateTimeBaseEntity {
             String messageEn,
             String messageAr,
             String messageJa,
+            String messageZh,
             ItemPushTriggerType triggerType,
             Boolean enabled,
             Long createdBy) {
@@ -101,6 +106,7 @@ public class ItemPushMessage extends LocalDateTimeBaseEntity {
                 .messageEn(messageEn)
                 .messageAr(messageAr)
                 .messageJa(messageJa)
+                .messageZh(messageZh)
                 .triggerType(triggerType == null ? ItemPushTriggerType.ANY : triggerType)
                 .enabled(enabled == null || enabled)
                 .createdBy(createdBy)
@@ -112,11 +118,13 @@ public class ItemPushMessage extends LocalDateTimeBaseEntity {
             String messageEn,
             String messageAr,
             String messageJa,
+            String messageZh,
             ItemPushTriggerType triggerType) {
         this.message = message;
         this.messageEn = messageEn;
         this.messageAr = messageAr;
         this.messageJa = messageJa;
+        this.messageZh = messageZh;
         this.triggerType = triggerType == null ? ItemPushTriggerType.ANY : triggerType;
     }
 

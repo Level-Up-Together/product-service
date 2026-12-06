@@ -39,6 +39,7 @@ class MissionSourceLocaleTest {
                         .titleEn("Drink water")
                         .descriptionAr("اشرب الماء")
                         .titleJa(" ")
+                        .titleZh(" ")
                         .build();
 
         assertThat(system.hasLocalizedText("en")).isTrue();
@@ -58,6 +59,7 @@ class MissionSourceLocaleTest {
                         .title("아침 달리기")
                         .descriptionEn("Run")
                         .descriptionJa("走る")
+                        .descriptionZh("走る")
                         .titleAr("")
                         .build();
         assertThat(user.hasLocalizedText("en")).isTrue();
@@ -74,7 +76,9 @@ class MissionSourceLocaleTest {
                         .titleEn("Drink water")
                         .titleAr("اشرب الماء")
                         .descriptionJa("水を飲む")
+                        .descriptionZh("水を飲む")
                         .titleJa(" ")
+                        .titleZh(" ")
                         .build();
 
         assertThat(system.hasLocalizedTitle("en")).isTrue();
@@ -90,5 +94,39 @@ class MissionSourceLocaleTest {
         assertThat(japanese.hasLocalizedTitle("ja")).isTrue();
         assertThat(japanese.hasLocalizedTitle("en")).isFalse();
         assertThat(japanese.hasLocalizedTitle("ar")).isFalse();
+    }
+
+    @Test
+    @DisplayName("LUT-918: 중국어 칸은 간체 — zh·zh-CN 독자는 채운 칸을 원문으로, 번체(zh-TW) 독자는 번역 대상")
+    void chineseLocalizedColumns() {
+        Mission system =
+                Mission.builder()
+                        .title("물 마시기")
+                        .titleZh("喝水")
+                        .description("하루 8잔")
+                        .descriptionZh("每天八杯")
+                        .build();
+
+        assertThat(system.hasLocalizedText("zh")).isTrue();
+        assertThat(system.hasLocalizedText("zh-CN")).isTrue(); // 번역 대상 코드
+        assertThat(system.hasLocalizedText("zh-CN,zh;q=0.9")).isTrue();
+        assertThat(system.hasLocalizedTitle("zh")).isTrue();
+        assertThat(system.hasLocalizedTitle("zh-CN")).isTrue();
+        assertThat(system.hasLocalizedText("zh-TW")).isFalse();
+        assertThat(system.hasLocalizedText("zh-Hant")).isFalse();
+        assertThat(system.hasLocalizedTitle("zh-TW")).isFalse();
+        assertThat(system.hasLocalizedText("ja")).isFalse();
+        assertThat(system.getLocalizedTitle("zh")).isEqualTo("喝水");
+        assertThat(system.getLocalizedDescription("zh-CN")).isEqualTo("每天八杯");
+        assertThat(system.getLocalizedTitle("zh-TW")).isEqualTo("물 마시기"); // 영어 값이 없어 대표 값
+
+        Mission descriptionOnly =
+                Mission.builder().title("물 마시기").titleZh(" ").descriptionZh("每天八杯").build();
+        assertThat(descriptionOnly.hasLocalizedText("zh")).isTrue();
+        assertThat(descriptionOnly.hasLocalizedTitle("zh")).isFalse();
+
+        Mission user = Mission.builder().title("아침 달리기").build();
+        assertThat(user.hasLocalizedText("zh")).isFalse();
+        assertThat(user.hasLocalizedTitle("zh")).isFalse();
     }
 }

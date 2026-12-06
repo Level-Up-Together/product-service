@@ -11,7 +11,7 @@ class RecommendedMissionTest {
 
     private static RecommendedMission timer() {
         return RecommendedMission.create(
-                "5분 독서", "Read", " ", null, 5L, MissionExecutionMode.TIMED, 5, "📖", true, 3);
+                "5분 독서", "Read", " ", null, null, 5L, MissionExecutionMode.TIMED, 5, "📖", true, 3);
     }
 
     @Test
@@ -30,7 +30,17 @@ class RecommendedMissionTest {
     @DisplayName("체크 미션은 목표 시간을 저장하지 않는다")
     void simpleDropsMinutes() {
         RecommendedMission m = timer();
-        m.update("책상 정리", null, null, null, null, MissionExecutionMode.SIMPLE, 10, "🧹", false);
+        m.update(
+                "책상 정리",
+                null,
+                null,
+                null,
+                null,
+                null,
+                MissionExecutionMode.SIMPLE,
+                10,
+                "🧹",
+                false);
         assertThat(m.getTargetMinutes()).isNull();
         assertThat(m.getExecutionMode()).isEqualTo(MissionExecutionMode.SIMPLE);
         assertThat(m.isActive()).isFalse();

@@ -84,6 +84,11 @@ public class Mission extends LocalDateTimeBaseEntity {
     @Comment("미션 제목 (일본어)")
     private String titleJa;
 
+    @Size(max = 200)
+    @Column(name = "title_zh", length = 200)
+    @Comment("미션 제목 (중국어(간체))")
+    private String titleZh;
+
     @Column(name = "description", columnDefinition = "TEXT")
     @Comment("미션 설명")
     private String description;
@@ -99,6 +104,10 @@ public class Mission extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", columnDefinition = "TEXT")
     @Comment("미션 설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "description_zh", columnDefinition = "TEXT")
+    @Comment("미션 설명 (중국어(간체))")
+    private String descriptionZh;
 
     @Column(name = "source_locale", length = 10)
     @Comment("원문 언어 (LUT-894, 제목+설명의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
@@ -366,13 +375,13 @@ public class Mission extends LocalDateTimeBaseEntity {
 
     /** locale에 따라 미션 제목을 반환합니다. */
     public String getLocalizedTitle(String locale) {
-        return LocaleUtils.getLocalizedText(title, titleEn, titleAr, titleJa, locale);
+        return LocaleUtils.getLocalizedText(title, titleEn, titleAr, titleJa, titleZh, locale);
     }
 
     /** locale에 따라 미션 설명을 반환합니다. */
     public String getLocalizedDescription(String locale) {
         return LocaleUtils.getLocalizedText(
-                description, descriptionEn, descriptionAr, descriptionJa, locale);
+                description, descriptionEn, descriptionAr, descriptionJa, descriptionZh, locale);
     }
 
     /**
@@ -388,6 +397,7 @@ public class Mission extends LocalDateTimeBaseEntity {
             case "en" -> isPresent(titleEn) || isPresent(descriptionEn);
             case "ar" -> isPresent(titleAr) || isPresent(descriptionAr);
             case "ja" -> isPresent(titleJa) || isPresent(descriptionJa);
+            case "zh" -> isPresent(titleZh) || isPresent(descriptionZh);
             default -> false;
         };
     }
@@ -401,18 +411,25 @@ public class Mission extends LocalDateTimeBaseEntity {
             case "en" -> isPresent(titleEn);
             case "ar" -> isPresent(titleAr);
             case "ja" -> isPresent(titleJa);
+            case "zh" -> isPresent(titleZh);
             default -> false;
         };
     }
 
     /**
-     * 다국어 컬럼 언어 — 비었으면 기본 언어(영어, Accept-Language 없음과 같다), Accept-Language 목록이면 첫 언어, 4개 밖 언어는 빈 값
+     * 다국어 컬럼 언어 — 비었으면 기본 언어(영어, Accept-Language 없음과 같다), Accept-Language 목록이면 첫 언어, 기본 언어 밖은 빈 값.
+     * LUT-918: 중국어 칸은 간체다 — {@code zh}·{@code zh-CN} 은 {@code zh}, 번체({@code zh-TW} 등)는 빈 값(번체
+     * 독자에게는 번역한다)
      */
     private static String localizedColumnCode(String locale) {
         if (locale == null || locale.isBlank()) {
             return SupportedLocale.DEFAULT.getCode();
         }
-        String primary = ContentLanguageDetector.primaryLanguage(locale.split(",", 2)[0]);
+        String firstTag = locale.split(",", 2)[0];
+        if (SupportedLocale.isTraditionalChinese(firstTag)) {
+            return "";
+        }
+        String primary = ContentLanguageDetector.primaryLanguage(firstTag);
         return SupportedLocale.fromCode(primary).map(SupportedLocale::getCode).orElse("");
     }
 

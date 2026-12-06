@@ -55,10 +55,12 @@ public class DiamondBundleAdminService {
                         .nameEn(request.getNameEn())
                         .nameAr(request.getNameAr())
                         .nameJa(request.getNameJa())
+                        .nameZh(request.getNameZh())
                         .description(request.getDescription())
                         .descriptionEn(request.getDescriptionEn())
                         .descriptionAr(request.getDescriptionAr())
                         .descriptionJa(request.getDescriptionJa())
+                        .descriptionZh(request.getDescriptionZh())
                         .diamondCount(request.getDiamondCount())
                         .storeProductId(request.getStoreProductId())
                         .imageUrl(request.getImageUrl())
@@ -92,10 +94,12 @@ public class DiamondBundleAdminService {
         bundle.setNameEn(request.getNameEn());
         bundle.setNameAr(request.getNameAr());
         bundle.setNameJa(request.getNameJa());
+        bundle.setNameZh(request.getNameZh());
         bundle.setDescription(request.getDescription());
         bundle.setDescriptionEn(request.getDescriptionEn());
         bundle.setDescriptionAr(request.getDescriptionAr());
         bundle.setDescriptionJa(request.getDescriptionJa());
+        bundle.setDescriptionZh(request.getDescriptionZh());
         bundle.setDiamondCount(request.getDiamondCount());
         bundle.setStoreProductId(request.getStoreProductId());
         bundle.setImageUrl(request.getImageUrl());

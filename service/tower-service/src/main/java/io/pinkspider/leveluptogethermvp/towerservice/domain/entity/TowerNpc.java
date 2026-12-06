@@ -57,6 +57,9 @@ public class TowerNpc extends LocalDateTimeBaseEntity {
     @Column(name = "name_ja", nullable = false, length = 30)
     private String nameJa;
 
+    @Column(name = "name_zh", length = 30)
+    private String nameZh;
+
     @Column(name = "name_ar", nullable = false, length = 30)
     private String nameAr;
 
@@ -71,6 +74,9 @@ public class TowerNpc extends LocalDateTimeBaseEntity {
 
     @Column(name = "status_text_ja", length = 30)
     private String statusTextJa;
+
+    @Column(name = "status_text_zh", length = 30)
+    private String statusTextZh;
 
     @Column(name = "status_text_ar", length = 30)
     private String statusTextAr;
@@ -228,11 +234,13 @@ public class TowerNpc extends LocalDateTimeBaseEntity {
         this.name = source.name;
         this.nameEn = source.nameEn;
         this.nameJa = source.nameJa;
+        this.nameZh = source.nameZh;
         this.nameAr = source.nameAr;
         this.profileImageUrl = source.profileImageUrl;
         this.statusText = source.statusText;
         this.statusTextEn = source.statusTextEn;
         this.statusTextJa = source.statusTextJa;
+        this.statusTextZh = source.statusTextZh;
         this.statusTextAr = source.statusTextAr;
         this.seatX = source.seatX;
         this.seatY = source.seatY;

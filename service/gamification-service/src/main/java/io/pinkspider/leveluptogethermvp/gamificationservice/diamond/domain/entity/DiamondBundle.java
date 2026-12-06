@@ -55,6 +55,10 @@ public class DiamondBundle extends LocalDateTimeBaseEntity {
     @Comment("상품명 (일본어)")
     private String nameJa;
 
+    @Column(name = "name_zh", length = 50)
+    @Comment("상품명 (중국어(간체))")
+    private String nameZh;
+
     @Column(name = "description", length = 2000)
     @Comment("상품 설명")
     private String description;
@@ -70,6 +74,10 @@ public class DiamondBundle extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", length = 2000)
     @Comment("상품 설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "description_zh", length = 2000)
+    @Comment("상품 설명 (중국어(간체))")
+    private String descriptionZh;
 
     @NotNull
     @Column(name = "diamond_count", nullable = false)

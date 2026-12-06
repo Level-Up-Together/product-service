@@ -34,10 +34,12 @@ public class MissionResponse {
     private String titleEn;
     private String titleAr;
     private String titleJa;
+    private String titleZh;
     private String description;
     private String descriptionEn;
     private String descriptionAr;
     private String descriptionJa;
+    private String descriptionZh;
     private MissionStatus status;
     private MissionVisibility visibility;
     private MissionType type;
@@ -138,10 +140,12 @@ public class MissionResponse {
                 .titleEn(mission.getTitleEn())
                 .titleAr(mission.getTitleAr())
                 .titleJa(mission.getTitleJa())
+                .titleZh(mission.getTitleZh())
                 .description(mission.getLocalizedDescription(locale))
                 .descriptionEn(mission.getDescriptionEn())
                 .descriptionAr(mission.getDescriptionAr())
                 .descriptionJa(mission.getDescriptionJa())
+                .descriptionZh(mission.getDescriptionZh())
                 .status(mission.getStatus())
                 .visibility(mission.getVisibility())
                 .type(mission.getType())

@@ -68,6 +68,9 @@ public class TowerFloorGuide extends LocalDateTimeBaseEntity {
     @Column(name = "mission_button_label_ja", length = 30)
     private String missionButtonLabelJa;
 
+    @Column(name = "mission_button_label_zh", length = 30)
+    private String missionButtonLabelZh;
+
     @Column(name = "mission_button_label_ar", length = 30)
     private String missionButtonLabelAr;
 
@@ -97,6 +100,7 @@ public class TowerFloorGuide extends LocalDateTimeBaseEntity {
         this.missionButtonLabel = source.missionButtonLabel;
         this.missionButtonLabelEn = source.missionButtonLabelEn;
         this.missionButtonLabelJa = source.missionButtonLabelJa;
+        this.missionButtonLabelZh = source.missionButtonLabelZh;
         this.missionButtonLabelAr = source.missionButtonLabelAr;
         this.lines.clear();
         this.lines.addAll(source.lines);

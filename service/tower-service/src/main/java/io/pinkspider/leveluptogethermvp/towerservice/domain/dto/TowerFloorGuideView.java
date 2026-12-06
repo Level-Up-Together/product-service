@@ -18,6 +18,7 @@ public record TowerFloorGuideView(
         String missionButtonLabel,
         String missionButtonLabelEn,
         String missionButtonLabelJa,
+        String missionButtonLabelZh,
         String missionButtonLabelAr) {
 
     public static TowerFloorGuideView from(TowerFloorGuide g) {
@@ -29,6 +30,7 @@ public record TowerFloorGuideView(
                 g.getMissionButtonLabel(),
                 g.getMissionButtonLabelEn(),
                 g.getMissionButtonLabelJa(),
+                g.getMissionButtonLabelZh(),
                 g.getMissionButtonLabelAr());
     }
 }

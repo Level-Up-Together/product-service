@@ -337,6 +337,14 @@ class BffSeasonControllerTest {
                                                                                     + " LUT-414)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rank_rewards[].rank_range_display_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "순위 범위 표시명"
+                                                                                    + " (중국어(간체),"
+                                                                                    + " LUT-414)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rank_rewards[].category_id")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("카테고리 ID")
@@ -368,6 +376,13 @@ class BffSeasonControllerTest {
                                                                                     + " LUT-414)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rank_rewards[].category_name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "카테고리명 (중국어(간체),"
+                                                                                    + " LUT-414)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rank_rewards[].ranking_type_display")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("랭킹 유형 표시명"),
@@ -390,6 +405,14 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "랭킹 유형 표시명 (일본어,"
+                                                                                    + " LUT-414)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.rank_rewards[].ranking_type_display_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "랭킹 유형 표시명"
+                                                                                    + " (중국어(간체),"
                                                                                     + " LUT-414)")
                                                                         .optional(),
                                                                 fieldWithPath(
@@ -423,6 +446,13 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "보상 칭호명 (일본어,"
+                                                                                    + " LUT-420)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.rank_rewards[].title_name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "보상 칭호명 (중국어(간체),"
                                                                                     + " LUT-420)")
                                                                         .optional(),
                                                                 fieldWithPath(
@@ -473,6 +503,12 @@ class BffSeasonControllerTest {
                                                                         .description("아이템명 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rank_rewards[].item.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "아이템명 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rank_rewards[].item.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("아이템 설명 (한국어)")
@@ -491,6 +527,12 @@ class BffSeasonControllerTest {
                                                                                 "value.rank_rewards[].item.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("아이템 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.rank_rewards[].item.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "아이템 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.rank_rewards[].item.rarity")
@@ -695,6 +737,12 @@ class BffSeasonControllerTest {
                                                                         .description("카테고리명 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.categories[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "카테고리명 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.categories[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("카테고리 설명")
@@ -715,6 +763,12 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "카테고리 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.categories[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "카테고리 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.categories[].icon")
@@ -873,6 +927,14 @@ class BffSeasonControllerTest {
                                                                                     + " LUT-414)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rank_rewards[].rank_range_display_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "순위 범위 표시명"
+                                                                                    + " (중국어(간체),"
+                                                                                    + " LUT-414)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rank_rewards[].category_id")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("카테고리 ID")
@@ -904,6 +966,13 @@ class BffSeasonControllerTest {
                                                                                     + " LUT-414)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rank_rewards[].category_name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "카테고리명 (중국어(간체),"
+                                                                                    + " LUT-414)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rank_rewards[].ranking_type_display")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("랭킹 유형 표시명"),
@@ -926,6 +995,14 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "랭킹 유형 표시명 (일본어,"
+                                                                                    + " LUT-414)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.rank_rewards[].ranking_type_display_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "랭킹 유형 표시명"
+                                                                                    + " (중국어(간체),"
                                                                                     + " LUT-414)")
                                                                         .optional(),
                                                                 fieldWithPath(
@@ -959,6 +1036,13 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "보상 칭호명 (일본어,"
+                                                                                    + " LUT-420)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.rank_rewards[].title_name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "보상 칭호명 (중국어(간체),"
                                                                                     + " LUT-420)")
                                                                         .optional(),
                                                                 fieldWithPath(
@@ -1009,6 +1093,12 @@ class BffSeasonControllerTest {
                                                                         .description("아이템명 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rank_rewards[].item.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "아이템명 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rank_rewards[].item.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("아이템 설명 (한국어)")
@@ -1027,6 +1117,12 @@ class BffSeasonControllerTest {
                                                                                 "value.rank_rewards[].item.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("아이템 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.rank_rewards[].item.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "아이템 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.rank_rewards[].item.rarity")
@@ -1225,6 +1321,12 @@ class BffSeasonControllerTest {
                                                                         .description("카테고리명 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.categories[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "카테고리명 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.categories[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("카테고리 설명")
@@ -1245,6 +1347,12 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
                                                                                 "카테고리 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.categories[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "카테고리 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.categories[].icon")

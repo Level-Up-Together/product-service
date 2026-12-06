@@ -102,6 +102,24 @@ class LanguageStatsServiceTest {
     }
 
     @Test
+    @DisplayName("LUT-918: 중국어(간체) 사용자는 zh-CN 으로 기록된다 — 화면 언어로 표시하고, 번체(zh-TW)는 화면 언어가 아니다")
+    void chineseSimplifiedIsUiLanguage() {
+        stub(
+                D1,
+                D1,
+                3,
+                List.of(new LanguageUserCount("zh-CN", 2), new LanguageUserCount("zh-TW", 1)),
+                List.of(),
+                D1);
+
+        LanguageStatsResponse response = service.languages(D1, D1);
+
+        assertThat(response.languages())
+                .extracting(LanguageUsers::language, LanguageUsers::uiLanguage)
+                .containsExactly(tuple("zh-CN", true), tuple("zh-TW", false));
+    }
+
+    @Test
     @DisplayName("daily 는 기간의 모든 날짜 × languages 의 모든 언어 — 기록 없는 날은 0, 언어 순서는 languages 와 같다")
     void dailyIsDense() {
         stub(

@@ -51,6 +51,11 @@ public class CommonCode {
     @Column(name = "code_title_ja", length = 50)
     private String codeTitleJa;
 
+    @Size(max = 50)
+    @Comment("중국어(간체) 제목")
+    @Column(name = "code_title_zh", length = 50)
+    private String codeTitleZh;
+
     @Size(max = 64)
     @Column(name = "description", length = 64)
     private String description;

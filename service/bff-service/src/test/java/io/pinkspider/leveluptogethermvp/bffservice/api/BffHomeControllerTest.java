@@ -202,6 +202,7 @@ class BffHomeControllerTest {
                 .content("테스트 공지사항 내용입니다.")
                 .contentEn("Test notice content.")
                 .contentJa("テスト お知らせの内容です。")
+                .contentZh("テスト お知らせの内容です。")
                 .contentAr("محتوى الإشعار التجريبي.")
                 .noticeType(NoticeType.GENERAL)
                 .noticeTypeName("일반")
@@ -687,6 +688,15 @@ class BffHomeControllerTest {
                                                                                     + " 제목)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.notices[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "제목 (중국어(간체),"
+                                                                                    + " LUT-128 —"
+                                                                                    + " 미입력 시 한글"
+                                                                                    + " 제목)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.notices[].content_en")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
@@ -699,6 +709,13 @@ class BffHomeControllerTest {
                                                                         .description(
                                                                                 "내용 (일본어, 미입력 시 한글"
                                                                                         + " 폴백)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.notices[].content_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "내용 (중국어(간체), 미입력 시"
+                                                                                        + " 한글 폴백)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.notices[].content_ar")
@@ -2353,6 +2370,12 @@ class BffHomeControllerTest {
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.my_missions[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.my_missions[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -2371,6 +2394,12 @@ class BffHomeControllerTest {
                                                                                 "value.my_missions[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.my_missions[].status")

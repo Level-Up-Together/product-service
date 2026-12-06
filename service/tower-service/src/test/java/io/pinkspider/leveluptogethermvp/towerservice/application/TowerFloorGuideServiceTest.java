@@ -53,13 +53,13 @@ class TowerFloorGuideServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 5, 9, 0);
 
     private static TowerNpcLineDto line(String ko) {
-        return new TowerNpcLineDto(ko, "Hi", "やあ", "مرحبا");
+        return new TowerNpcLineDto(ko, "Hi", "やあ", null, "مرحبا");
     }
 
     private static TowerFloorGuideAdminRequest request(
             boolean enabled, Long npcId, List<TowerNpcLineDto> lines, Boolean reshow) {
         return new TowerFloorGuideAdminRequest(
-                enabled, npcId, lines, true, " 미션 시작 ", "Start", " ", null, reshow);
+                enabled, npcId, lines, true, " 미션 시작 ", "Start", " ", null, null, reshow);
     }
 
     private static TowerFloorGuide guide(Long floorId, Long npcId, boolean enabled, int version) {
@@ -146,7 +146,9 @@ class TowerFloorGuideServiceTest {
                     request(
                             true,
                             3L,
-                            List.of(new TowerNpcLineDto(texts[0], texts[1], texts[2], texts[3])),
+                            List.of(
+                                    new TowerNpcLineDto(
+                                            texts[0], texts[1], texts[2], null, texts[3])),
                             null),
                     TowerFloorGuideException.LINE_TOO_LONG);
         }

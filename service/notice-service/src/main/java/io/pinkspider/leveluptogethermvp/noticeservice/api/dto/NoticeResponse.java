@@ -24,10 +24,12 @@ public class NoticeResponse {
 
     private String titleAr;
     private String titleJa;
+    private String titleZh;
     private String content;
     private String contentEn;
     private String contentAr;
     private String contentJa;
+    private String contentZh;
     private NoticeType noticeType;
     private String noticeTypeName;
     private Integer priority;

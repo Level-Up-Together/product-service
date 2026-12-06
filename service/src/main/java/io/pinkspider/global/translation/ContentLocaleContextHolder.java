@@ -36,9 +36,9 @@ public final class ContentLocaleContextHolder {
 
     /**
      * 사용자 글 번역 대상 언어 — 이 요청의 유효한 {@value ContentLocaleResolver#HEADER}, 없으면 {@code Accept-Language}
-     * 의 4개 언어 중 하나(모르면 영어).
+     * 의 기본 언어 5개 중 하나(모르면 영어, 화면 언어 중국어(간체)는 {@code zh-CN} — LUT-918).
      *
-     * @param acceptLanguage {@code Accept-Language} 헤더 값 또는 이미 고른 4개 언어 코드
+     * @param acceptLanguage {@code Accept-Language} 헤더 값 또는 이미 고른 기본 언어 코드
      */
     public static String targetLocale(String acceptLanguage) {
         return ContentLocaleResolver.resolve(REQUESTED.get(), acceptLanguage);

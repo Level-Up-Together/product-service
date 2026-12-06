@@ -33,6 +33,7 @@ class NoticeServiceTest {
                 .content("테스트 공지사항 내용입니다.")
                 .contentEn("Test notice content.")
                 .contentJa("テスト お知らせの内容です。")
+                .contentZh("テスト お知らせの内容です。")
                 .contentAr("محتوى الإشعار التجريبي.")
                 .noticeType(type)
                 .noticeTypeName(type.getDescription())

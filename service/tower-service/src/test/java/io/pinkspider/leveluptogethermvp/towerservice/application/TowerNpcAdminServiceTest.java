@@ -155,15 +155,19 @@ class TowerNpcAdminServiceTest {
                             base.name(),
                             base.nameEn(),
                             base.nameJa(),
+                            base.nameZh(),
                             base.nameAr(),
                             IMG,
                             null,
                             null,
                             null,
                             null,
+                            null,
                             1,
                             1,
-                            List.of(new TowerNpcLineDto(texts[0], texts[1], texts[2], texts[3])),
+                            List.of(
+                                    new TowerNpcLineDto(
+                                            texts[0], texts[1], texts[2], null, texts[3])),
                             false,
                             2,
                             null,
@@ -256,11 +260,13 @@ class TowerNpcAdminServiceTest {
                 b.name(),
                 b.nameEn(),
                 b.nameJa(),
+                b.nameZh(),
                 b.nameAr(),
                 b.profileImageUrl(),
                 b.statusText(),
                 b.statusTextEn(),
                 b.statusTextJa(),
+                b.statusTextZh(),
                 b.statusTextAr(),
                 b.seatX(),
                 b.seatY(),
@@ -283,11 +289,13 @@ class TowerNpcAdminServiceTest {
                 b.name(),
                 b.nameEn(),
                 b.nameJa(),
+                b.nameZh(),
                 b.nameAr(),
                 b.profileImageUrl(),
                 b.statusText(),
                 b.statusTextEn(),
                 b.statusTextJa(),
+                b.statusTextZh(),
                 b.statusTextAr(),
                 b.seatX(),
                 b.seatY(),
@@ -311,11 +319,13 @@ class TowerNpcAdminServiceTest {
                 b.name(),
                 b.nameEn(),
                 b.nameJa(),
+                b.nameZh(),
                 b.nameAr(),
                 b.profileImageUrl(),
                 b.statusText(),
                 b.statusTextEn(),
                 b.statusTextJa(),
+                b.statusTextZh(),
                 b.statusTextAr(),
                 b.seatX(),
                 b.seatY(),
@@ -340,11 +350,13 @@ class TowerNpcAdminServiceTest {
                 b.name(),
                 b.nameEn(),
                 b.nameJa(),
+                b.nameZh(),
                 b.nameAr(),
                 b.profileImageUrl(),
                 b.statusText(),
                 b.statusTextEn(),
                 b.statusTextJa(),
+                b.statusTextZh(),
                 b.statusTextAr(),
                 b.seatX(),
                 b.seatY(),
@@ -369,11 +381,13 @@ class TowerNpcAdminServiceTest {
                 b.name(),
                 b.nameEn(),
                 b.nameJa(),
+                b.nameZh(),
                 b.nameAr(),
                 b.profileImageUrl(),
                 b.statusText(),
                 b.statusTextEn(),
                 b.statusTextJa(),
+                b.statusTextZh(),
                 b.statusTextAr(),
                 b.seatX(),
                 b.seatY(),
@@ -400,7 +414,7 @@ class TowerNpcAdminServiceTest {
         when(maskChecker.isInsideImage(anyString(), anyInt(), anyInt())).thenReturn(true);
         when(npcRepository.save(any(TowerNpc.class))).thenAnswer(inv -> inv.getArgument(0));
         TowerNpcAdminRequest base = npcRequest(IMG, 1, 1, "안녕");
-        TowerNpcLineDto whisper = new TowerNpcLineDto("✧ ♪ ✧", "✧ ♪ ✧", "✧ ♪ ✧", "✧ ♪ ✧");
+        TowerNpcLineDto whisper = new TowerNpcLineDto("✧ ♪ ✧", "✧ ♪ ✧", "✧ ♪ ✧", null, "✧ ♪ ✧");
 
         // 등록 — 기본은 꺼짐
         TowerNpcAdminResponse plain = service.create(10L, base);
@@ -445,10 +459,12 @@ class TowerNpcAdminServiceTest {
         // 대체 대사 길이 — 대사와 같은 규칙
         String tooLong = "가".repeat(161);
         assertCode(
-                withSubscriber(base, true, List.of(new TowerNpcLineDto(tooLong, "a", "a", "a"))),
+                withSubscriber(
+                        base, true, List.of(new TowerNpcLineDto(tooLong, "a", "a", null, "a"))),
                 TowerNpcException.LINE_TOO_LONG);
         assertCode(
-                withSubscriber(base, true, List.of(new TowerNpcLineDto("a", "a", "a", tooLong))),
+                withSubscriber(
+                        base, true, List.of(new TowerNpcLineDto("a", "a", "a", null, tooLong))),
                 TowerNpcException.LINE_TOO_LONG);
     }
 
@@ -631,6 +647,7 @@ class TowerNpcAdminServiceTest {
                 " 상점 가기 ",
                 "Go to shop",
                 null,
+                null,
                 " ",
                 null,
                 null);
@@ -733,6 +750,7 @@ class TowerNpcAdminServiceTest {
                         null,
                         null,
                         null,
+                        null,
                         java.time.LocalDate.of(2026, 12, 2),
                         java.time.LocalDate.of(2026, 12, 1));
         assertCode(withCard(base, reversed), TowerNpcException.CARD_PERIOD_INVALID);
@@ -790,6 +808,7 @@ class TowerNpcAdminServiceTest {
     private static TowerNpcFormDto form(
             boolean enabled,
             String labelJa,
+            String labelZh,
             boolean email,
             String consentKo,
             TowerNpcFormDisplayMode mode,
@@ -801,16 +820,19 @@ class TowerNpcAdminServiceTest {
                 null,
                 null,
                 null,
+                null,
                 100,
                 "저장",
                 "Save",
                 labelJa,
+                labelZh,
                 "حفظ",
                 false,
                 email,
                 consentKo,
                 email ? "I agree" : null,
                 email ? "同意" : null,
+                null,
                 email ? "أوافق" : null,
                 mode,
                 mask);
@@ -868,9 +890,9 @@ class TowerNpcAdminServiceTest {
 
         for (TowerNpcFormDto invalid :
                 List.of(
-                        form(true, " ", false, null, TowerNpcFormDisplayMode.NONE, null),
-                        form(true, "保存", true, null, TowerNpcFormDisplayMode.NONE, null),
-                        form(true, "保存", false, null, TowerNpcFormDisplayMode.TAG, null))) {
+                        form(true, " ", null, false, null, TowerNpcFormDisplayMode.NONE, null),
+                        form(true, "保存", null, true, null, TowerNpcFormDisplayMode.NONE, null),
+                        form(true, "保存", null, false, null, TowerNpcFormDisplayMode.TAG, null))) {
             assertThatThrownBy(() -> service.create(10L, withForm(base, invalid)))
                     .isInstanceOf(TowerNpcException.class)
                     .extracting("code")
@@ -887,6 +909,7 @@ class TowerNpcAdminServiceTest {
                                                 form(
                                                         true,
                                                         "保存",
+                                                        null,
                                                         false,
                                                         null,
                                                         TowerNpcFormDisplayMode.TAG,
@@ -906,6 +929,7 @@ class TowerNpcAdminServiceTest {
                                                 form(
                                                         true,
                                                         "保存",
+                                                        null,
                                                         false,
                                                         null,
                                                         TowerNpcFormDisplayMode.FLOAT,
@@ -919,10 +943,14 @@ class TowerNpcAdminServiceTest {
         when(formRepository.save(any(TowerNpcForm.class))).thenAnswer(inv -> inv.getArgument(0));
         service.create(
                 10L,
-                withForm(base, form(false, " ", true, null, TowerNpcFormDisplayMode.TAG, null)));
+                withForm(
+                        base,
+                        form(false, " ", null, true, null, TowerNpcFormDisplayMode.TAG, null)));
         service.create(
                 10L,
-                withForm(base, form(true, "保存", false, null, TowerNpcFormDisplayMode.NONE, null)));
+                withForm(
+                        base,
+                        form(true, "保存", null, false, null, TowerNpcFormDisplayMode.NONE, null)));
         verify(formRepository, times(2)).save(any());
         verify(maskChecker, times(2)).sameAspectRatio(any(), any());
     }
@@ -950,7 +978,14 @@ class TowerNpcAdminServiceTest {
                         5L,
                         withForm(
                                 base,
-                                form(true, "保存", false, null, TowerNpcFormDisplayMode.FLOAT, SKY)));
+                                form(
+                                        true,
+                                        "保存",
+                                        null,
+                                        false,
+                                        null,
+                                        TowerNpcFormDisplayMode.FLOAT,
+                                        SKY)));
         assertThat(form.getDisplayMode()).isEqualTo(TowerNpcFormDisplayMode.FLOAT);
         assertThat(updated.form().displayMaskUrl()).isEqualTo(SKY);
         @SuppressWarnings("unchecked")
@@ -971,7 +1006,14 @@ class TowerNpcAdminServiceTest {
                         6L,
                         withForm(
                                 base,
-                                form(true, "保存", false, null, TowerNpcFormDisplayMode.NONE, null)));
+                                form(
+                                        true,
+                                        "保存",
+                                        null,
+                                        false,
+                                        null,
+                                        TowerNpcFormDisplayMode.NONE,
+                                        null)));
         assertThat(created.form()).isNotNull();
         assertThat(created.form().formEnabled()).isTrue();
         verify(formRepository).save(any());
@@ -1016,11 +1058,13 @@ class TowerNpcAdminServiceTest {
                 b.name(),
                 b.nameEn(),
                 b.nameJa(),
+                b.nameZh(),
                 b.nameAr(),
                 b.profileImageUrl(),
                 b.statusText(),
                 b.statusTextEn(),
                 b.statusTextJa(),
+                b.statusTextZh(),
                 b.statusTextAr(),
                 b.seatX(),
                 b.seatY(),

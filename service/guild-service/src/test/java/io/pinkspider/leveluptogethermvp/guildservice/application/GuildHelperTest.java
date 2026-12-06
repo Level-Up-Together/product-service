@@ -49,6 +49,7 @@ class GuildHelperTest {
                         .name("운동")
                         .nameEn("Exercise")
                         .nameJa("運動")
+                        .nameZh("運動")
                         .icon("icon.png")
                         .build();
     }

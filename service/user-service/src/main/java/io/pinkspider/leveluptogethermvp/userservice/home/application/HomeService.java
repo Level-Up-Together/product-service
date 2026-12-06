@@ -487,6 +487,7 @@ public class HomeService {
                 userTitle.titleNameEn(),
                 userTitle.titleNameAr(),
                 userTitle.titleNameJa(),
+                userTitle.titleNameZh(),
                 locale);
     }
 
