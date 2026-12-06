@@ -458,6 +458,41 @@ class GuildQueryServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-915: 길드 ID 로 이름 번역을 돌려준다 — 지금 길드 이름과 함께, 없는 길드·번역 없는 길드는 뺀다")
+        void translateGuildNames_returnsNameWithTranslation() {
+            Guild other =
+                    Guild.builder().name("朝活クラブ").masterId("master-a").sourceLocale("ja").build();
+            setId(other, 12L);
+            Guild noTranslation = Guild.builder().name("독서 모임").masterId("master-b").build();
+            setId(noTranslation, 30L);
+            io.pinkspider.global.translation.dto.TranslationInfo translated =
+                    io.pinkspider.global.translation.dto.TranslationInfo.translated(
+                            "아침 활동 클럽", null, "ja", "ko");
+            when(guildRepository.findAllById(List.of(12L, 30L, 99L)))
+                    .thenReturn(List.of(other, noTranslation));
+            when(guildTranslator.translateNames(List.of(other, noTranslation), testUserId, "ko"))
+                    .thenReturn(java.util.Map.of(12L, translated));
+
+            var result =
+                    guildQueryService.translateGuildNames(List.of(12L, 30L, 99L), testUserId, "ko");
+
+            assertThat(result).containsOnlyKeys(12L);
+            assertThat(result.get(12L).name()).isEqualTo("朝活クラブ");
+            assertThat(result.get(12L).translation()).isSameAs(translated);
+        }
+
+        @Test
+        @DisplayName("LUT-915: 길드 ID 가 없으면 조회도 번역도 하지 않는다")
+        void translateGuildNames_empty() {
+            assertThat(guildQueryService.translateGuildNames(List.of(), testUserId, "ko"))
+                    .isEmpty();
+
+            org.mockito.Mockito.verifyNoInteractions(guildTranslator);
+            org.mockito.Mockito.verify(guildRepository, org.mockito.Mockito.never())
+                    .findAllById(org.mockito.ArgumentMatchers.any());
+        }
+
+        @Test
         @DisplayName("LUT-877: 내가 가입한 길드 ID 를 가입한 순서 그대로 돌려준다")
         void getJoinedGuildIds_keepsJoinOrder() {
             when(guildMemberRepository.findActiveGuildIdsByUserIdOrderByJoined(testUserId))

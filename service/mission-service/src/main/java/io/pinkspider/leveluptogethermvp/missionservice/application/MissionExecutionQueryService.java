@@ -201,10 +201,10 @@ public class MissionExecutionQueryService {
         List<MissionExecutionResponse> responses = new ArrayList<>();
 
         // 일반 미션 Execution 조회 (오늘 + 전날 IN_PROGRESS + 전날 시작-오늘 종료된 COMPLETED)
-        List<MissionExecutionResponse> regularExecutions =
-                toResponsesWithImages(
-                        executionRepository.findByUserIdAndTodayOrYesterdayInProgress(
-                                userId, today, yesterday, todayStartUtc, tomorrowStartUtc));
+        List<MissionExecution> executions =
+                executionRepository.findByUserIdAndTodayOrYesterdayInProgress(
+                        userId, today, yesterday, todayStartUtc, tomorrowStartUtc);
+        List<MissionExecutionResponse> regularExecutions = toResponsesWithImages(executions);
         responses.addAll(regularExecutions);
 
         // 고정 미션 DailyMissionInstance 조회 (동일 기준)
@@ -217,6 +217,12 @@ public class MissionExecutionQueryService {
 
         // QA-152: is_shared_to_feed=true 인데 feed_db 에 매칭 피드가 없는 행은 false 로 보정.
         reconcileSharedToFeedFlag(responses, userId);
+
+        // LUT-915: 남이 만든 미션(길드 미션 등)의 이름 번역 — 제목을 현지화하기 전의 원문 제목으로 짝짓는다
+        List<Mission> missions = new ArrayList<>();
+        executions.forEach(e -> missions.add(e.getParticipant().getMission()));
+        dailyInstances.forEach(i -> missions.add(i.getParticipant().getMission()));
+        translateOthersMissionTitles(responses, missions, userId, locale);
 
         localizeMissionFields(responses, locale);
 
@@ -264,6 +270,13 @@ public class MissionExecutionQueryService {
 
         // QA-152: 동일 안전망 — feed 가 없는 행은 is_shared_to_feed=false 로 보정.
         reconcileSharedToFeedFlag(responses, userId);
+
+        // LUT-915: 남이 만든 미션(길드 미션 등)의 이름 번역
+        translateOthersMissionTitles(
+                responses,
+                completedInstances.stream().map(i -> i.getParticipant().getMission()).toList(),
+                userId,
+                locale);
 
         localizeMissionFields(responses, locale);
 
@@ -774,6 +787,39 @@ public class MissionExecutionQueryService {
         } catch (Exception e) {
             log.warn("캘린더 미션 이름 번역 실패 - 원문만 응답: {}", e.getMessage());
         }
+    }
+
+    /**
+     * LUT-915: 수행 목록에서 <b>내가 만들지 않은 미션</b>(길드 마스터가 만든 길드 미션 등)의 이름 번역을 싣는다. 내 미션만 있으면 번역을 부르지 않는다.
+     * 응답의 제목이 아직 원문일 때(현지화 전) 불러야 한다 — 고정 미션은 인스턴스에 남은 제목이 지금 제목과 같을 때만 싣는다({@link
+     * #applyTitleTranslations}).
+     *
+     * @param missions 응답을 만든 수행·인스턴스의 미션 (응답과 미션 ID 로 짝짓는다)
+     */
+    private void translateOthersMissionTitles(
+            List<MissionExecutionResponse> responses,
+            List<Mission> missions,
+            String userId,
+            String locale) {
+        Map<Long, Mission> others = new HashMap<>();
+        for (Mission mission : missions) {
+            if (!userId.equals(mission.getCreatorId())) {
+                others.putIfAbsent(mission.getId(), mission);
+            }
+        }
+        if (others.isEmpty()) {
+            return;
+        }
+        List<TitleTranslationTarget> targets = new ArrayList<>();
+        for (MissionExecutionResponse response : responses) {
+            Mission mission = others.get(response.getMissionId());
+            if (mission != null) {
+                targets.add(
+                        new TitleTranslationTarget(
+                                mission, response.getMissionTitle(), response::setTranslation));
+            }
+        }
+        applyTitleTranslations(targets, userId, locale);
     }
 
     /** LUT-434: 미션 유형 문자열 — 값이 없으면(레거시) null (프론트는 기존 색상 유지) */

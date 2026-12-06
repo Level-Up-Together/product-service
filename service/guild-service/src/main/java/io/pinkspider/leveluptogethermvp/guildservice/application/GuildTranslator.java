@@ -56,6 +56,21 @@ public class GuildTranslator {
     /** 길드 ID → 번역 (내가 마스터인 길드는 원문) */
     public Map<Long, TranslationInfo> translate(
             Collection<Guild> guilds, String viewerId, String acceptLanguage) {
+        return translate(guilds, viewerId, acceptLanguage, false);
+    }
+
+    /**
+     * LUT-915: 길드 ID → <b>이름만</b> 번역 — 나의 미션의 길드 묶음 머리처럼 길드 이름만 보여 주는 곳. 소개는 Google 에 보내지 않고, 번역
+     * 캐시는 {@link #translate} 가 쓰는 제목 행을 함께 쓴다(같은 길드·같은 필드·같은 원문 해시). 결과의 {@code content} 는 없다. 내가
+     * 마스터인 길드는 원문.
+     */
+    public Map<Long, TranslationInfo> translateNames(
+            Collection<Guild> guilds, String viewerId, String acceptLanguage) {
+        return translate(guilds, viewerId, acceptLanguage, true);
+    }
+
+    private Map<Long, TranslationInfo> translate(
+            Collection<Guild> guilds, String viewerId, String acceptLanguage, boolean nameOnly) {
         String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         List<TranslationService.BatchItem> items = new ArrayList<>();
         Map<Long, TranslationInfo> mine = new HashMap<>();
@@ -67,7 +82,7 @@ public class GuildTranslator {
                         new TranslationService.BatchItem(
                                 guild.getId(),
                                 guild.getName(),
-                                guild.getDescription(),
+                                nameOnly ? null : guild.getDescription(),
                                 guild.getSourceLocale()));
             }
         }

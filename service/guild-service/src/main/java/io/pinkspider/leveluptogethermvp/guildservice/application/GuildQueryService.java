@@ -9,7 +9,9 @@ import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.feign.admin.AdminInternalFeignClient;
 import io.pinkspider.global.translation.TitleNameUtils;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildNameTranslation;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildMember;
@@ -22,7 +24,9 @@ import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildMemberR
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildRepository;
 import io.pinkspider.leveluptogethermvp.supportservice.report.application.ReportService;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -280,6 +284,28 @@ public class GuildQueryService {
     /** LUT-877: 내가 가입한 길드 ID, 가입한 순서(먼저 가입한 길드가 앞) — 나의 미션의 길드별 묶음 순서 */
     public List<Long> getJoinedGuildIds(String userId) {
         return guildMemberRepository.findActiveGuildIdsByUserIdOrderByJoined(userId);
+    }
+
+    /**
+     * LUT-915: 길드 ID → 길드 이름 번역 — 나의 미션의 길드 묶음 머리·길드 이름 태그용. 이름만 번역하고({@link
+     * GuildTranslator#translateNames}) 내가 마스터인 길드는 원문이다. 없는 길드는 결과에 없다.
+     */
+    public Map<Long, GuildNameTranslation> translateGuildNames(
+            Collection<Long> guildIds, String viewerId, String locale) {
+        if (guildIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Guild> guilds = guildRepository.findAllById(guildIds);
+        Map<Long, TranslationInfo> translations =
+                guildTranslator.translateNames(guilds, viewerId, locale);
+        Map<Long, GuildNameTranslation> result = new HashMap<>();
+        for (Guild guild : guilds) {
+            TranslationInfo translation = translations.get(guild.getId());
+            if (translation != null) {
+                result.put(guild.getId(), new GuildNameTranslation(guild.getName(), translation));
+            }
+        }
+        return result;
     }
 
     public List<GuildResponse> getMyGuilds(String userId) {

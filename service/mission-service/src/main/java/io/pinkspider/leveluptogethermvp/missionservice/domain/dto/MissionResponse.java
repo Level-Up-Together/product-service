@@ -114,6 +114,14 @@ public class MissionResponse {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private TranslationInfo translation;
 
+    /**
+     * LUT-915: 길드 이름({@code guild_name}) 번역 — {@code title} = 번역된 길드 이름({@code content} 없음). 오늘의 미션
+     * BFF({@code /bff/mission/today})만 채운다. 내가 마스터인 길드·같은 언어는 {@code is_translated: false}, 길드 이름이
+     * 바뀌어 미션에 남은 이름과 다르면 싣지 않는다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo guildTranslation;
+
     public static MissionResponse from(Mission mission) {
         return from(mission, (String) null);
     }

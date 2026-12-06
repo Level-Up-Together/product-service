@@ -1403,6 +1403,89 @@ class MissionExecutionQueryServiceTest {
     class GetTodayExecutionsTest {
 
         @Test
+        @DisplayName("LUT-915: 오늘 수행 목록에서 남이 만든 미션(길드 미션)만 이름 번역이 붙고 길드 ID 가 실린다")
+        @SuppressWarnings("unchecked")
+        void getTodayExecutions_translatesOthersMissionTitles() {
+            Mission guildMission =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .guildId("12")
+                            .guildName("朝活クラブ")
+                            .missionInterval(MissionInterval.DAILY)
+                            .expPerCompletion(50)
+                            .build();
+            setId(guildMission, 500L);
+            MissionParticipant guildParticipant =
+                    MissionParticipant.builder()
+                            .mission(guildMission)
+                            .userId(testUserId)
+                            .status(ParticipantStatus.IN_PROGRESS)
+                            .build();
+            setId(guildParticipant, 500L);
+            MissionExecution guildExecution =
+                    MissionExecution.builder()
+                            .participant(guildParticipant)
+                            .executionDate(today())
+                            .status(ExecutionStatus.PENDING)
+                            .build();
+            setId(guildExecution, 11L);
+            // 고정 길드 미션 인스턴스 — 이름을 바꾸기 전 스냅샷이라 번역을 싣지 않는다
+            DailyMissionInstance renamed =
+                    DailyMissionInstance.builder()
+                            .participant(guildParticipant)
+                            .instanceDate(today())
+                            .missionTitle("朝の散歩")
+                            .build();
+            setId(renamed, 21L);
+            MissionExecution mine = createCompletedExecution(12L, today(), 50, 30);
+
+            when(participantRepository.findPinnedMissionParticipants(testUserId))
+                    .thenReturn(List.of());
+            when(executionRepository.findByUserIdAndTodayOrYesterdayInProgress(
+                            eq(testUserId),
+                            any(LocalDate.class),
+                            any(LocalDate.class),
+                            any(LocalDateTime.class),
+                            any(LocalDateTime.class)))
+                    .thenReturn(List.of(guildExecution, mine));
+            when(dailyMissionInstanceRepository.findByUserIdAndTodayOrYesterdayInProgress(
+                            eq(testUserId),
+                            any(LocalDate.class),
+                            any(LocalDate.class),
+                            any(LocalDateTime.class),
+                            any(LocalDateTime.class)))
+                    .thenReturn(List.of(renamed));
+            TranslationInfo translated = TranslationInfo.translated("아침 달리기", null, "ja", "ko");
+            when(missionTranslator.translateTitles(any(), eq(testUserId), eq("ko")))
+                    .thenReturn(Map.of(500L, translated));
+
+            List<MissionExecutionResponse> responses =
+                    executionService.getTodayExecutions(testUserId, "ko");
+
+            MissionExecutionResponse guildResponse =
+                    responses.stream().filter(r -> r.getId().equals(11L)).findFirst().orElseThrow();
+            assertThat(guildResponse.getTranslation()).isSameAs(translated);
+            assertThat(guildResponse.getGuildId()).isEqualTo("12");
+            assertThat(guildResponse.getGuildName()).isEqualTo("朝活クラブ");
+            MissionExecutionResponse renamedResponse =
+                    responses.stream().filter(r -> r.getId().equals(21L)).findFirst().orElseThrow();
+            assertThat(renamedResponse.getMissionTitle()).isEqualTo("朝の散歩");
+            assertThat(renamedResponse.getTranslation()).isNull();
+            assertThat(renamedResponse.getGuildId()).isEqualTo("12");
+            MissionExecutionResponse mineResponse =
+                    responses.stream().filter(r -> r.getId().equals(12L)).findFirst().orElseThrow();
+            assertThat(mineResponse.getTranslation()).isNull();
+            assertThat(mineResponse.getGuildId()).isNull();
+            ArgumentCaptor<Collection<Mission>> sent = ArgumentCaptor.forClass(Collection.class);
+            verify(missionTranslator).translateTitles(sent.capture(), eq(testUserId), eq("ko"));
+            assertThat(sent.getValue()).extracting(Mission::getId).containsExactly(500L);
+        }
+
+        @Test
         @DisplayName("오늘 수행 목록을 정상적으로 조회한다")
         void getTodayExecutions_success() {
             // given
@@ -2057,6 +2140,60 @@ class MissionExecutionQueryServiceTest {
     @Nested
     @DisplayName("완료된 고정 미션 인스턴스 조회 테스트")
     class GetCompletedPinnedInstancesForTodayTest {
+
+        @Test
+        @DisplayName("LUT-915: 오늘 완료한 고정 길드 미션(남이 만든 미션)은 이름 번역이 붙는다 — 내 미션만 있으면 번역을 부르지 않는다")
+        void getCompletedPinnedInstancesForToday_translatesOthersMissionTitles() {
+            Mission guildMission =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .guildId("12")
+                            .guildName("朝活クラブ")
+                            .missionInterval(MissionInterval.DAILY)
+                            .isPinned(true)
+                            .expPerCompletion(10)
+                            .build();
+            setId(guildMission, 500L);
+            MissionParticipant guildParticipant =
+                    MissionParticipant.builder()
+                            .mission(guildMission)
+                            .userId(testUserId)
+                            .status(ParticipantStatus.ACCEPTED)
+                            .build();
+            setId(guildParticipant, 500L);
+            DailyMissionInstance completed =
+                    DailyMissionInstance.createFrom(guildParticipant, today());
+            setId(completed, 200L);
+            TestReflectionUtils.setField(completed, "status", ExecutionStatus.COMPLETED);
+            DailyMissionInstance mine = DailyMissionInstance.createFrom(testParticipant, today());
+            setId(mine, 201L);
+            TestReflectionUtils.setField(mine, "status", ExecutionStatus.COMPLETED);
+            TranslationInfo translated = TranslationInfo.translated("아침 달리기", null, "ja", "ko");
+            when(missionTranslator.translateTitles(any(), eq(testUserId), eq("ko")))
+                    .thenReturn(Map.of(500L, translated));
+
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedDate(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of(completed, mine));
+            List<MissionExecutionResponse> responses =
+                    executionService.getCompletedPinnedInstancesForToday(testUserId, "ko");
+
+            assertThat(responses.get(0).getTranslation()).isSameAs(translated);
+            assertThat(responses.get(0).getGuildId()).isEqualTo("12");
+            assertThat(responses.get(1).getTranslation()).isNull();
+
+            // 내 미션만 있으면 번역을 부르지 않는다
+            org.mockito.Mockito.clearInvocations(missionTranslator);
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedDate(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of(mine));
+            executionService.getCompletedPinnedInstancesForToday(testUserId, "ko");
+            verify(missionTranslator, never()).translateTitles(any(), any(), any());
+        }
 
         @Test
         @DisplayName("오늘 완료된 고정 미션 인스턴스 목록을 조회한다")
