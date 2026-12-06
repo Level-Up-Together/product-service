@@ -263,6 +263,100 @@ class UserStatsTest {
         }
 
         @Test
+        @DisplayName("LUT-923: 이력으로 다시 셀 때도 놓친 날을 방어권으로 잇는다 — 3일 + 방어 1일 + 실천 = 4일 · 비구독자는 1일")
+        void rebuild_usesShieldsForGapsInHistory() {
+            java.util.List<LocalDate> history =
+                    java.util.List.of(d1, d1.plusDays(1), d1.plusDays(2), d1.plusDays(4));
+
+            UserStats subscriber = UserStats.builder().userId("u").build();
+            subscriber.rebuildPracticeStreak(history, day -> true);
+            assertThat(subscriber.getPracticeStreak()).isEqualTo(4);
+            assertThat(subscriber.getMaxPracticeStreak()).isEqualTo(4);
+            assertThat(subscriber.getLastPracticeDate()).isEqualTo(d1.plusDays(4));
+            assertThat(subscriber.getPracticeShieldMonth()).isEqualTo("2026-11");
+            assertThat(subscriber.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(subscriber.getLastPracticeShieldDate()).isEqualTo(d1.plusDays(3));
+
+            UserStats free = UserStats.builder().userId("u").build();
+            free.rebuildPracticeStreak(history);
+            assertThat(free.getPracticeStreak()).isEqualTo(1);
+            assertThat(free.getMaxPracticeStreak()).isEqualTo(3);
+            assertThat(free.getPracticeShieldsUsed()).isZero();
+            assertThat(free.getLastPracticeShieldDate()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-923: 24일 연속 → 구독 시작 → 하루 놓침 → 다음 날 실천 = 25일, 그 달 방어권 1개 사용 (운영에서 끊겼던 모양)")
+        void rebuild_trialSubscriberMissedOneDay() {
+            LocalDate first = LocalDate.of(2026, 11, 11);
+            java.util.List<LocalDate> history = new java.util.ArrayList<>();
+            for (int i = 0; i < 24; i++) {
+                history.add(first.plusDays(i)); // 11/11 ~ 12/04
+            }
+            history.add(LocalDate.of(2026, 12, 6)); // 12/05 를 놓쳤다
+            LocalDate subscribedFrom = LocalDate.of(2026, 12, 1);
+
+            UserStats stats = UserStats.builder().userId("u").build();
+            stats.rebuildPracticeStreak(history, day -> !day.isBefore(subscribedFrom));
+
+            assertThat(stats.getPracticeStreak()).isEqualTo(25);
+            assertThat(stats.getMaxPracticeStreak()).isEqualTo(25);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(LocalDate.of(2026, 12, 6));
+            assertThat(stats.getPracticeShieldMonth()).isEqualTo("2026-12");
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(stats.getLastPracticeShieldDate()).isEqualTo(LocalDate.of(2026, 12, 5));
+            // 12/06 의 실천을 취소하면 그 직전(24일, 방어권 사용 전)으로 돌아간다
+            assertThat(stats.undoPractice(LocalDate.of(2026, 12, 6))).isTrue();
+            assertThat(stats.getPracticeStreak()).isEqualTo(24);
+            assertThat(stats.getPracticeShieldsUsed()).isZero();
+        }
+
+        @Test
+        @DisplayName("LUT-923: 다시 셀 때도 한 달 2개·연속 2일 한도를 지킨다 · 구독 전에 놓친 날은 잇지 않는다")
+        void rebuild_keepsShieldLimits() {
+            // 11/1, (11/2 방어), 11/3, (11/4 방어), 11/5, (11/6 — 그달 방어권 없음), 11/7
+            UserStats monthly = UserStats.builder().userId("u").build();
+            monthly.rebuildPracticeStreak(
+                    java.util.List.of(d1, d1.plusDays(2), d1.plusDays(4), d1.plusDays(6)),
+                    day -> true);
+            assertThat(monthly.getPracticeStreak()).isEqualTo(1);
+            assertThat(monthly.getMaxPracticeStreak()).isEqualTo(3);
+            assertThat(monthly.getPracticeShieldsUsed()).isEqualTo(2);
+
+            // 3일 연속으로 놓치면 방어권이 있어도 끊긴다
+            UserStats threeMissed = UserStats.builder().userId("u").build();
+            threeMissed.rebuildPracticeStreak(java.util.List.of(d1, d1.plusDays(4)), day -> true);
+            assertThat(threeMissed.getPracticeStreak()).isEqualTo(1);
+            assertThat(threeMissed.getPracticeShieldsUsed()).isZero();
+
+            // 놓친 날(11/2)이 구독 시작(11/3) 전이면 잇지 않는다
+            UserStats beforeSubscription = UserStats.builder().userId("u").build();
+            LocalDate subscribedFrom = d1.plusDays(2);
+            beforeSubscription.rebuildPracticeStreak(
+                    java.util.List.of(d1, d1.plusDays(2)), day -> !day.isBefore(subscribedFrom));
+            assertThat(beforeSubscription.getPracticeStreak()).isEqualTo(1);
+            assertThat(beforeSubscription.getPracticeShieldsUsed()).isZero();
+        }
+
+        @Test
+        @DisplayName("LUT-923: 다시 세면 저장돼 있던 현재값·방어권 사용은 이력 기준으로 바뀌고 최장은 줄지 않는다")
+        void rebuild_replacesStoredValues() {
+            UserStats stats = practiced3Days();
+            stats.recordPractice(d1.plusDays(4), day -> true); // 방어권 1개 사용, 4일
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    stats, "maxPracticeStreak", 9);
+
+            stats.rebuildPracticeStreak(java.util.List.of(d1.plusDays(10), d1.plusDays(11)));
+
+            assertThat(stats.getPracticeStreak()).isEqualTo(2);
+            assertThat(stats.getMaxPracticeStreak()).isEqualTo(9);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(d1.plusDays(11));
+            assertThat(stats.getPracticeShieldMonth()).isNull();
+            assertThat(stats.getPracticeShieldsUsed()).isZero();
+            assertThat(stats.getLastPracticeShieldDate()).isNull();
+        }
+
+        @Test
         @DisplayName("오늘 기준 보기: 놓친 날(어제까지)을 방어할 수 있으면 현재값 유지 + 남은 방어권(저장은 안 함) · 구독이 끝났으면 남은 0")
         void viewAsOf() {
             UserStats stats = practiced3Days(); // 마지막 11/3

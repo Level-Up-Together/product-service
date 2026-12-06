@@ -430,17 +430,23 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
         userStatsService.recordMissionCompletion(userId, isGuildMission);
     }
 
+    // LUT-923: 아래 세 메서드는 user_stats 를 바꾼다 — 쓰기 트랜잭션을 여기서 선언해야 한다. 빠지면 이 클래스의 읽기 전용
+    // 트랜잭션이 먼저 열리고 안쪽 서비스의 쓰기 선언은 거기에 합류만 해서, 바꾼 값이 flush 되지 않고 조용히 사라진다.
     @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
     public void recordMissionPractice(String userId, java.time.LocalDateTime completedAtUtc) {
         userStatsService.recordMissionPractice(userId, completedAtUtc);
     }
 
     @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
     public void undoMissionPractice(String userId, java.time.LocalDateTime completedAtUtc) {
         userStatsService.undoMissionPractice(userId, completedAtUtc);
     }
 
+    /** 조회지만 쓴다 — 마지막 실천일이 없는 유저는 완료 이력으로 다시 세어 저장한다 */
     @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
     public PracticeStreakDto getPracticeStreak(String userId) {
         return userStatsService.getPracticeStreak(userId);
     }

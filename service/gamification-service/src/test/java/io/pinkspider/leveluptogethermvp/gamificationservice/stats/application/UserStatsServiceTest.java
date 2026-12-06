@@ -859,6 +859,115 @@ class UserStatsServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-923: 첫 조회의 재계산도 구독자의 놓친 날을 방어권으로 잇는다 — 3일 + 방어 1일 + 오늘 = 4일")
+        void getPracticeStreak_rebuildUsesShieldForSubscriber() {
+            java.time.ZoneId zone = java.time.ZoneId.of(ZONE);
+            java.time.LocalDate today = java.time.LocalDate.now(zone);
+            UserStats stats = statsWithPractice(0, 0, null);
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            java.time.LocalDateTime now = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+            when(userSubscriptionRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(subscription(now.minusDays(30), now.plusDays(30))));
+            when(missionQueryFacade.findMissionCompletedLocalDates(
+                            eq(List.of(TEST_USER_ID)), any(), any(), eq(ZONE)))
+                    .thenReturn(
+                            Map.of(
+                                    TEST_USER_ID,
+                                    Set.of(
+                                            today.minusDays(4),
+                                            today.minusDays(3),
+                                            today.minusDays(2),
+                                            today)));
+
+            PracticeStreakDto result = userStatsService.getPracticeStreak(TEST_USER_ID);
+
+            assertThat(result.currentDays()).isEqualTo(4);
+            assertThat(result.maxDays()).isEqualTo(4);
+            assertThat(result.lastShieldDate()).isEqualTo(today.minusDays(1));
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(stats.getLastPracticeShieldDate()).isEqualTo(today.minusDays(1));
+        }
+
+        @Test
+        @DisplayName("LUT-923: 조회한 적 없는 기존 유저의 완료는 이력부터 채운 뒤 반영한다 — 3일 이력 + 오늘 = 4일(1 로 덮어쓰지 않는다)")
+        void recordMissionPractice_rebuildsFromHistoryWhenNull() {
+            UserStats stats = statsWithPractice(0, 0, null);
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            when(missionQueryFacade.findMissionCompletedLocalDates(
+                            eq(List.of(TEST_USER_ID)), any(), any(), eq(ZONE)))
+                    .thenReturn(
+                            Map.of(
+                                    TEST_USER_ID,
+                                    Set.of(
+                                            java.time.LocalDate.of(2026, 11, 1),
+                                            java.time.LocalDate.of(2026, 11, 2),
+                                            java.time.LocalDate.of(2026, 11, 3))));
+
+            // KST 11/04 10:00 완료
+            userStatsService.recordMissionPractice(
+                    TEST_USER_ID, java.time.LocalDateTime.of(2026, 11, 4, 1, 0));
+
+            assertThat(stats.getPracticeStreak()).isEqualTo(4);
+            assertThat(stats.getMaxPracticeStreak()).isEqualTo(4);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(java.time.LocalDate.of(2026, 11, 4));
+        }
+
+        @Test
+        @DisplayName("LUT-923: 이력에 방금 완료한 날이 이미 들어 있어도 두 번 세지 않는다")
+        void recordMissionPractice_historyAlreadyHasToday() {
+            UserStats stats = statsWithPractice(0, 0, null);
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            when(missionQueryFacade.findMissionCompletedLocalDates(
+                            eq(List.of(TEST_USER_ID)), any(), any(), eq(ZONE)))
+                    .thenReturn(
+                            Map.of(
+                                    TEST_USER_ID,
+                                    Set.of(
+                                            java.time.LocalDate.of(2026, 11, 3),
+                                            java.time.LocalDate.of(2026, 11, 4))));
+
+            userStatsService.recordMissionPractice(
+                    TEST_USER_ID, java.time.LocalDateTime.of(2026, 11, 4, 1, 0));
+
+            assertThat(stats.getPracticeStreak()).isEqualTo(2);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(java.time.LocalDate.of(2026, 11, 4));
+        }
+
+        @Test
+        @DisplayName("LUT-923: 이력을 못 읽으면 완료를 반영하지 않고 비워 둔다 — 1 로 저장하면 예전 연속을 다시 셀 기회가 사라진다")
+        void recordMissionPractice_rebuildFailure_leavesNull() {
+            UserStats stats = statsWithPractice(0, 0, null);
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+            when(missionQueryFacade.findMissionCompletedLocalDates(any(), any(), any(), any()))
+                    .thenThrow(new RuntimeException("mission_db down"));
+
+            userStatsService.recordMissionPractice(
+                    TEST_USER_ID, java.time.LocalDateTime.of(2026, 11, 4, 1, 0));
+
+            assertThat(stats.getLastPracticeDate()).isNull();
+            assertThat(stats.getPracticeStreak()).isZero();
+        }
+
+        @Test
+        @DisplayName("LUT-923: 마지막 실천일이 있으면 완료 반영 때 이력을 다시 읽지 않는다")
+        void recordMissionPractice_noRebuildWhenLastPracticeKnown() {
+            UserStats stats = statsWithPractice(3, 3, java.time.LocalDate.of(2026, 11, 3));
+            when(userStatsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(stats));
+            when(userQueryFacade.getPreferredTimezone(TEST_USER_ID)).thenReturn(ZONE);
+
+            userStatsService.recordMissionPractice(
+                    TEST_USER_ID, java.time.LocalDateTime.of(2026, 11, 4, 1, 0));
+
+            assertThat(stats.getPracticeStreak()).isEqualTo(4);
+            verify(missionQueryFacade, never())
+                    .findMissionCompletedLocalDates(any(), any(), any(), any());
+        }
+
+        @Test
         @DisplayName("재계산이 실패해도 예외 없이 0 을 돌려준다(다음 조회 때 재시도)")
         void getPracticeStreak_rebuildFailureReturnsZero() {
             UserStats stats = statsWithPractice(0, 0, null);
