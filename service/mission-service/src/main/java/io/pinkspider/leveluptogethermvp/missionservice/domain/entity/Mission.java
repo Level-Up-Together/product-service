@@ -393,6 +393,19 @@ public class Mission extends LocalDateTimeBaseEntity {
     }
 
     /**
+     * LUT-914: 어드민이 이 언어의 <b>제목</b>을 따로 채웠는가 — 제목만 보여 주는 곳(캘린더 블록)의 번역 판단. 설명만 채운 미션은 제목이 대표 컬럼 그대로
+     * 나가므로 false 다. 언어 규칙은 {@link #hasLocalizedText} 와 같다(ko·4개 밖 언어는 false).
+     */
+    public boolean hasLocalizedTitle(String locale) {
+        return switch (localizedColumnCode(locale)) {
+            case "en" -> isPresent(titleEn);
+            case "ar" -> isPresent(titleAr);
+            case "ja" -> isPresent(titleJa);
+            default -> false;
+        };
+    }
+
+    /**
      * 다국어 컬럼 언어 — 비었으면 기본 언어(영어, Accept-Language 없음과 같다), Accept-Language 목록이면 첫 언어, 4개 밖 언어는 빈 값
      */
     private static String localizedColumnCode(String locale) {

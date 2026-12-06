@@ -64,4 +64,31 @@ class MissionSourceLocaleTest {
         assertThat(user.hasLocalizedText("ja")).isTrue();
         assertThat(user.hasLocalizedText("ar")).isFalse();
     }
+
+    @Test
+    @DisplayName("LUT-914: 제목만 볼 때는 그 언어 제목을 채웠을 때만 true — 설명만 채운 미션은 제목이 대표 컬럼이라 false")
+    void hasLocalizedTitle() {
+        Mission system =
+                Mission.builder()
+                        .title("물 마시기")
+                        .titleEn("Drink water")
+                        .titleAr("اشرب الماء")
+                        .descriptionJa("水を飲む")
+                        .titleJa(" ")
+                        .build();
+
+        assertThat(system.hasLocalizedTitle("en")).isTrue();
+        assertThat(system.hasLocalizedTitle("en-US,en;q=0.9")).isTrue();
+        assertThat(system.hasLocalizedTitle("ar")).isTrue();
+        assertThat(system.hasLocalizedTitle("ja")).isFalse(); // 설명만 있고 제목은 공백
+        assertThat(system.hasLocalizedText("ja")).isTrue(); // 제목+설명 기준과 다른 점
+        assertThat(system.hasLocalizedTitle("ko")).isFalse();
+        assertThat(system.hasLocalizedTitle(null)).isTrue(); // 기본 언어(영어)
+        assertThat(system.hasLocalizedTitle("es")).isFalse(); // 4개 밖 언어는 번역 대상
+
+        Mission japanese = Mission.builder().title("朝のランニング").titleJa("朝のランニング").build();
+        assertThat(japanese.hasLocalizedTitle("ja")).isTrue();
+        assertThat(japanese.hasLocalizedTitle("en")).isFalse();
+        assertThat(japanese.hasLocalizedTitle("ar")).isFalse();
+    }
 }
