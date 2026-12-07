@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.guildservice.infrastructure;
 
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.policy.GuildOrderKey;
@@ -9,9 +10,11 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public interface GuildRepository extends JpaRepository<Guild, Long> {
@@ -134,4 +137,20 @@ public interface GuildRepository extends JpaRepository<Guild, Long> {
                     + "ORDER BY CAST(g.createdAt AS date)")
     List<Object[]> countDailyNewGuilds(
             @Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
+
+    /** LUT-894 백필: 원문 언어가 비어 있는 길드를 ID 순으로 (이름·소개만, 비활성 길드 포함) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(g.id, g.name,"
+                    + " g.description) FROM Guild g WHERE g.sourceLocale IS NULL AND g.id >"
+                    + " :afterId ORDER BY g.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-894 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "guildTransactionManager")
+    @Query(
+            "UPDATE Guild g SET g.sourceLocale = :sourceLocale WHERE g.id IN :ids AND"
+                    + " g.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }

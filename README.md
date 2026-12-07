@@ -415,6 +415,7 @@ erDiagram
 
     stats_db {
         user_daily_activity PK
+        user_daily_language "LUT-900"
         daily_kpi_snapshot
         cohort_retention
         cohort_revenue
@@ -634,7 +635,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - DM 열람 중 푸시 억제 — presence(Redis TTL 60초) 기반, 보고 있는 대화방의 알림 미생성 (LUT-263)
 - 앱 아이콘 뱃지 동기화 — 읽음 처리 시 badge-only silent push + 웹→앱 badgeSync 브릿지 (LUT-291)
 - 디바이스 토큰 관리 (1유저 1활성 디바이스) — `/api/v1/device-tokens` (POST 등록 / DELETE 현재 기기 / DELETE `/all` / GET / POST `/badge/reset` / POST `/test-push` 테스트 발송), 알림 조회/읽음/삭제
-- 알림 타입은 platform kernel `NotificationType`(35종 — 아이템 `ITEM_PURCHASED`·`SEASON_REWARD_ITEM`·`ITEM_GRANTED`, `SUBSCRIPTION_STIPEND`,
+- 알림 타입은 platform kernel `NotificationType`(38종 — 아이템 `ITEM_PURCHASED`·`SEASON_REWARD_ITEM`·`ITEM_GRANTED`, `SUBSCRIPTION_STIPEND`,
   `MISSION_AUTO_END_WARNING_FIRST/FINAL`·`MISSION_AUTO_ENDED`, `GUILD_CREATION_ELIGIBLE`, 장착 아이템 푸시 `EQUIPPED_ITEM_PUSH`, 어드민 자유 문구 `ADMIN_PUSH` 포함)에 정의
 - **어드민 푸시 발송** (LUT-508) — 어드민이 제목·본문·이동 링크를 직접 써서 전체 활성 유저 또는 일부 유저에게 발송.
   `POST /api/internal/push-campaigns`가 `admin_push_campaign` 이력(PENDING)을 커밋하면 `AdminPushCampaignDispatcher`가 비동기로 유저별
@@ -676,6 +677,8 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 
 - **유저 일별 활동 — DAU 신호** (LUT-598) — `UserActivityInterceptor`가 인증된 요청마다 Redis `active:{KST날짜}` 집합에 기록(비동기, 실패해도 요청 무영향),
   00:20 KST `UserActivityFlushScheduler`가 그제·어제분을 `user_daily_activity`에 멱등 적재
+- **언어별 사용자 수 — 4개 밖 언어 수요** (LUT-900) — 같은 요청의 언어(유효한 `X-Content-Language` 정규화 값, 없으면 화면 언어)를
+  `active:lang:{KST날짜}:{언어}`에 기록, 활동 flush 와 함께 `user_daily_language`에 적재. 조회 `GET /api/internal/kpi/languages`
 - **KPI 일별 스냅샷 · 코호트** (LUT-601) — 00:40 KST `KpiSnapshotScheduler`가 어제·그제 `daily_kpi_snapshot` + `cohort_retention`·`cohort_revenue` 재계산(멱등).
   원천은 다른 서비스 Repository 대신 각 DB 에 읽기 전용 SQL(`*SourceReader`, ADR-008). 소급은 `POST /api/internal/kpi/rebuild`
 - **Micrometer 게이지** (LUT-605) — 최신 스냅샷을 `lut_kpi_*`로 `/showmethemoney/prometheus`에 노출 (`KpiMetricsExporter`)
@@ -801,9 +804,9 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | feed (feed_db)                 | `feeds`, `feed-comments`                                                                        |
 | meta (meta_db)                 | `user-level-configs`, `guild-level-configs`, `attendance-reward-configs`, `mission-categories`, `profanity-words` |
 | gamification (gamification_db) | `achievements`, `achievement-categories`, `titles`, `title-grants`, `check-logic-types`, `events`, `seasons`, `seasons/{seasonId}/rank-rewards`, `experience-history`, `mvp-history` |
-| gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템, LUT-657), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사, LUT-516/528/573), `shop-purchases`(LUT-328), `item-grants`(LUT-472), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`, `subscription-payments`(+ `POST /reconcile`, LUT-617) |
+| gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템, LUT-657), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사, LUT-516/528/573), `shop-purchases`(LUT-328), `item-grants`(LUT-472), `shop-gifts`(선물 내역·선물 제한, LUT-887), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`, LUT-887), `subscription-payments`(+ `POST /reconcile`, LUT-617) |
 | notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력, LUT-508)                                                  |
-| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush, LUT-598), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild, LUT-601) |
+| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush, LUT-598), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild, LUT-601), `kpi/languages`(언어별 사용자 수, LUT-900) |
 | tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK` 배경·마스크 업로드, LUT-629/635), `tower/settings`(탑 전체 동시 접속 상한, LUT-635) |
 
 ## 관련 프로젝트

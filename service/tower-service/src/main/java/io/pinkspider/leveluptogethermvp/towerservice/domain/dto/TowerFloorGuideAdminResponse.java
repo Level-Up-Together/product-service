@@ -17,6 +17,7 @@ public record TowerFloorGuideAdminResponse(
         String missionButtonLabel,
         String missionButtonLabelEn,
         String missionButtonLabelJa,
+        String missionButtonLabelZh,
         String missionButtonLabelAr,
         Integer version,
         LocalDateTime modifiedAt) {
@@ -31,6 +32,7 @@ public record TowerFloorGuideAdminResponse(
                 g.getMissionButtonLabel(),
                 g.getMissionButtonLabelEn(),
                 g.getMissionButtonLabelJa(),
+                g.getMissionButtonLabelZh(),
                 g.getMissionButtonLabelAr(),
                 g.getVersion(),
                 g.getModifiedAt());
@@ -38,6 +40,6 @@ public record TowerFloorGuideAdminResponse(
 
     public static TowerFloorGuideAdminResponse empty(Long floorId) {
         return new TowerFloorGuideAdminResponse(
-                floorId, false, null, List.of(), false, null, null, null, null, 0, null);
+                floorId, false, null, List.of(), false, null, null, null, null, null, 0, null);
     }
 }

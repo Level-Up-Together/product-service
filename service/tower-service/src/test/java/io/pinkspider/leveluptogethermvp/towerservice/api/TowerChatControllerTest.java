@@ -69,7 +69,8 @@ class TowerChatControllerTest {
                 "안녕 **야",
                 true,
                 LocalDateTime.of(2026, 11, 4, 13, 0),
-                null);
+                null,
+                "KR");
     }
 
     private static String[] messageFields(String prefix) {
@@ -133,6 +134,12 @@ class TowerChatControllerTest {
                                                 .optional(),
                                         fieldWithPath("value.nickname")
                                                 .description("닉네임 (로그인)")
+                                                .optional(),
+                                        fieldWithPath("value.country_code")
+                                                .type(JsonFieldType.STRING)
+                                                .description(
+                                                        "LUT-905: 보낸 사람 닉네임 옆 국기 — 국기 표시를 켠 로그인 유저만"
+                                                                + " ISO alpha-2, 방문객·숨김은 null")
                                                 .optional(),
                                         fieldWithPath("value.content").description("가린 뒤 문장"),
                                         fieldWithPath("value.masked").description("금칙어를 가렸는가"),
@@ -282,6 +289,13 @@ class TowerChatControllerTest {
                                                 .optional(),
                                         fieldWithPath("value.messages[].nickname")
                                                 .description("닉네임")
+                                                .optional(),
+                                        fieldWithPath("value.messages[].country_code")
+                                                .type(JsonFieldType.STRING)
+                                                .description(
+                                                        "LUT-905: 보낸 사람 닉네임 옆 국기 — 국기 표시를 켠 로그인 유저만"
+                                                            + " ISO alpha-2(조회 때의 공개 국가), 방문객·숨김은"
+                                                            + " null")
                                                 .optional(),
                                         fieldWithPath("value.messages[].content")
                                                 .description("가린 뒤 문장"),

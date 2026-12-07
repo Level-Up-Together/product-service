@@ -10,10 +10,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ExpSourceType;
+import io.pinkspider.global.enums.LikeTargetType;
 import io.pinkspider.global.enums.TitlePosition;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.facade.dto.DetailedTitleInfoDto;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
+import io.pinkspider.global.facade.dto.GivenLikeBackfillItem;
+import io.pinkspider.global.facade.dto.GivenLikeProgressDto;
 import io.pinkspider.global.facade.dto.SeasonDto;
 import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
 import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
@@ -50,6 +53,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.season.domain.entity
 import io.pinkspider.leveluptogethermvp.gamificationservice.season.domain.entity.SeasonRankReward;
 import io.pinkspider.leveluptogethermvp.gamificationservice.season.domain.enums.SeasonStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.season.infrastructure.SeasonRankRewardRepository;
+import io.pinkspider.leveluptogethermvp.gamificationservice.stats.application.LikeGivenService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.stats.application.UserStatsService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -107,6 +111,8 @@ class GamificationQueryFacadeServiceTest {
                     .EventRepository
             eventRepository;
 
+    @Mock private LikeGivenService likeGivenService;
+
     // @Lazy 파라미터가 있어 @InjectMocks 대신 수동 생성
     private GamificationQueryFacadeService facadeService;
 
@@ -128,7 +134,8 @@ class GamificationQueryFacadeServiceTest {
                         diamondService,
                         missionCategoryService,
                         subscriptionService,
-                        eventRepository);
+                        eventRepository,
+                        likeGivenService);
     }
 
     // ========== 테스트 픽스처 헬퍼 ==========
@@ -624,6 +631,42 @@ class GamificationQueryFacadeServiceTest {
     // ========== 스탯 조회 테스트 ==========
 
     @Nested
+    @DisplayName("좋아요 주기 (LUT-890)")
+    class GivenLikeTest {
+
+        @Test
+        @DisplayName("recordLikeGiven 은 대상 종류·ID 를 그대로 넘기고 진행도를 돌려준다")
+        void recordLikeGiven() {
+            GivenLikeProgressDto progress = new GivenLikeProgressDto(true, 47, 50, 3, false);
+            when(likeGivenService.record(TEST_USER_ID, LikeTargetType.COMMENT, 9L))
+                    .thenReturn(progress);
+
+            assertThat(facadeService.recordLikeGiven(TEST_USER_ID, LikeTargetType.COMMENT, 9L))
+                    .isSameAs(progress);
+        }
+
+        @Test
+        @DisplayName("getGivenLikeProgress 는 세지 않는 조회로 넘긴다")
+        void getGivenLikeProgress() {
+            GivenLikeProgressDto progress = new GivenLikeProgressDto(false, 47, 50, 3, false);
+            when(likeGivenService.getProgress(TEST_USER_ID)).thenReturn(progress);
+
+            assertThat(facadeService.getGivenLikeProgress(TEST_USER_ID)).isSameAs(progress);
+        }
+
+        @Test
+        @DisplayName("백필 두 메서드는 기록 넣기·누적 수 맞추기로 넘기고 건수를 돌려준다")
+        void backfill() {
+            List<GivenLikeBackfillItem> likes = List.of(new GivenLikeBackfillItem("u1", 1L));
+            when(likeGivenService.backfill(LikeTargetType.FEED, likes)).thenReturn(1);
+            when(likeGivenService.syncTotals(List.of("u1"))).thenReturn(1);
+
+            assertThat(facadeService.backfillGivenLikes(LikeTargetType.FEED, likes)).isEqualTo(1);
+            assertThat(facadeService.syncGivenLikeTotals(List.of("u1"))).isEqualTo(1);
+        }
+    }
+
+    @Nested
     @DisplayName("getOrCreateUserStats 테스트")
     class GetOrCreateUserStatsTest {
 
@@ -1046,6 +1089,18 @@ class GamificationQueryFacadeServiceTest {
             when(userStatsService.getPracticeStreak(TEST_USER_ID)).thenReturn(dto);
             assertThat(facadeService.getPracticeStreak(TEST_USER_ID)).isSameAs(dto);
         }
+
+        @Test
+        @DisplayName("LUT-924: findPracticeShieldDates 는 UserStatsService 의 값을 그대로 돌려준다")
+        void findPracticeShieldDates_delegates() {
+            java.time.LocalDate from = java.time.LocalDate.of(2026, 12, 1);
+            java.time.LocalDate to = java.time.LocalDate.of(2026, 12, 31);
+            java.util.List<java.time.LocalDate> days =
+                    java.util.List.of(java.time.LocalDate.of(2026, 12, 5));
+            when(userStatsService.findPracticeShieldDates(TEST_USER_ID, from, to)).thenReturn(days);
+            assertThat(facadeService.findPracticeShieldDates(TEST_USER_ID, from, to))
+                    .isSameAs(days);
+        }
     }
 
     @Nested
@@ -1116,19 +1171,20 @@ class GamificationQueryFacadeServiceTest {
 
             SeasonMvpPlayerResponse player =
                     SeasonMvpPlayerResponse.of(
-                            "player-1",
-                            "플레이어1",
-                            null,
-                            10,
-                            "신입 수련생",
-                            TitleRarity.COMMON,
-                            "신입",
-                            TitleRarity.COMMON,
-                            "수련생",
-                            TitleRarity.COMMON,
-                            1000L,
-                            1,
-                            List.of(new EquippedItemRarityDto("HEAD", TitleRarity.EPIC)));
+                                    "player-1",
+                                    "플레이어1",
+                                    null,
+                                    10,
+                                    "신입 수련생",
+                                    TitleRarity.COMMON,
+                                    "신입",
+                                    TitleRarity.COMMON,
+                                    "수련생",
+                                    TitleRarity.COMMON,
+                                    1000L,
+                                    1,
+                                    List.of(new EquippedItemRarityDto("HEAD", TitleRarity.EPIC)))
+                            .withCountryCode("KR");
             SeasonMvpGuildResponse guild =
                     SeasonMvpGuildResponse.of(100L, "챔피언 길드", null, 5, 30, 5000L, 1);
             SeasonMvpData mvpData =
@@ -1145,6 +1201,7 @@ class GamificationQueryFacadeServiceTest {
             assertThat(dto.currentSeason().title()).isEqualTo("2024 시즌 1");
             assertThat(dto.seasonMvpPlayers()).hasSize(1);
             assertThat(dto.seasonMvpPlayers().get(0).userId()).isEqualTo("player-1");
+            assertThat(dto.seasonMvpPlayers().get(0).countryCode()).isEqualTo("KR"); // LUT-905
             assertThat(dto.seasonMvpGuilds()).hasSize(1);
             assertThat(dto.seasonMvpGuilds().get(0).guildId()).isEqualTo(100L);
             verify(seasonRankingService).getSeasonMvpData("ko");
@@ -1305,6 +1362,7 @@ class GamificationQueryFacadeServiceTest {
                             .nameEn("Champion")
                             .nameAr("بطل")
                             .nameJa("チャンピオン")
+                            .nameZh("チャンピオン")
                             .rarity(TitleRarity.LEGENDARY)
                             .build();
             setId(title, 10L);
@@ -1381,10 +1439,12 @@ class GamificationQueryFacadeServiceTest {
             assertThat(dto.rankRangeDisplay()).isEqualTo("2~10위");
             assertThat(dto.rankRangeDisplayEn()).isEqualTo("Rank 2-10");
             assertThat(dto.rankRangeDisplayJa()).isEqualTo("2~10位");
+            assertThat(dto.rankRangeDisplayZh()).isEqualTo("第2~10名"); // LUT-918
             assertThat(dto.rankRangeDisplayAr()).isEqualTo("المراكز 2-10");
             assertThat(dto.rankingTypeDisplay()).isEqualTo("전체");
             assertThat(dto.rankingTypeDisplayEn()).isEqualTo("Overall");
             assertThat(dto.rankingTypeDisplayJa()).isEqualTo("総合");
+            assertThat(dto.rankingTypeDisplayZh()).isEqualTo("综合"); // LUT-918
             assertThat(dto.rankingTypeDisplayAr()).isEqualTo("الإجمالي");
             // 전체 랭킹은 카테고리 조회를 하지 않는다
             verify(missionCategoryService, org.mockito.Mockito.never()).getCategory(anyLong());
@@ -1415,6 +1475,7 @@ class GamificationQueryFacadeServiceTest {
                             .nameEn("Workout")
                             .nameAr("تمرين")
                             .nameJa("運動")
+                            .nameZh("運動")
                             .build();
 
             when(seasonRankRewardRepository.findBySeasonIdOrderBySortOrder(1L))
@@ -1492,10 +1553,12 @@ class GamificationQueryFacadeServiceTest {
                             .nameEn("Golden Wings")
                             .nameAr("أجنحة ذهبية")
                             .nameJa("黄金の翼")
+                            .nameZh("黄金の翼")
                             .description("시즌 한정 보상")
                             .descriptionEn("Season reward")
                             .descriptionAr("مكافأة موسمية")
                             .descriptionJa("シーズン報酬")
+                            .descriptionZh("シーズン報酬")
                             .rarity(TitleRarity.LEGENDARY)
                             .imageUrl("https://example.com/item.png")
                             .build();
@@ -1547,19 +1610,20 @@ class GamificationQueryFacadeServiceTest {
             Season season = createSeason(1L, "시즌 1");
             SeasonMvpPlayerResponse player =
                     SeasonMvpPlayerResponse.of(
-                            "player-1",
-                            "플레이어1",
-                            null,
-                            10,
-                            "신입 수련생",
-                            TitleRarity.COMMON,
-                            "신입",
-                            TitleRarity.COMMON,
-                            "수련생",
-                            TitleRarity.COMMON,
-                            1000L,
-                            1,
-                            List.of(new EquippedItemRarityDto("BASIC", TitleRarity.RARE)));
+                                    "player-1",
+                                    "플레이어1",
+                                    null,
+                                    10,
+                                    "신입 수련생",
+                                    TitleRarity.COMMON,
+                                    "신입",
+                                    TitleRarity.COMMON,
+                                    "수련생",
+                                    TitleRarity.COMMON,
+                                    1000L,
+                                    1,
+                                    List.of(new EquippedItemRarityDto("BASIC", TitleRarity.RARE)))
+                            .withCountryCode("JP");
 
             when(seasonRankingService.getSeasonById(1L)).thenReturn(Optional.of(season));
             when(seasonRankingService.getSeasonPlayerRankings(
@@ -1577,6 +1641,7 @@ class GamificationQueryFacadeServiceTest {
             assertThat(result.get(0).equippedItemRarities()).hasSize(1);
             assertThat(result.get(0).equippedItemRarities().get(0).itemType()).isEqualTo("BASIC");
             assertThat(result.get(0).rank()).isEqualTo(1);
+            assertThat(result.get(0).countryCode()).isEqualTo("JP"); // LUT-905
             verify(seasonRankingService)
                     .getSeasonPlayerRankings(eq(season), eq(null), eq(10), eq("ko"));
         }

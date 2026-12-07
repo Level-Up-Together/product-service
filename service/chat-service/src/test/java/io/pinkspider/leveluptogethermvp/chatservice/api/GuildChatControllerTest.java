@@ -154,6 +154,16 @@ class GuildChatControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("발신자 닉네임")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value.message_type")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("메시지 타입"),
@@ -271,6 +281,16 @@ class GuildChatControllerTest {
                                                                                 "value.content[].sender_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("발신자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].message_type")
@@ -480,6 +500,16 @@ class GuildChatControllerTest {
                                                                         .description("발신자 닉네임")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value[].sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value[].message_type")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("메시지 타입"),
@@ -583,6 +613,16 @@ class GuildChatControllerTest {
                                                                                 "value[].sender_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("발신자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].message_type")
@@ -717,6 +757,16 @@ class GuildChatControllerTest {
                                                                                 "value.content[].sender_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("발신자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].message_type")
@@ -950,6 +1000,16 @@ class GuildChatControllerTest {
                                                                                 "value.content[].sender_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("발신자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].sender_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 보낸 사람 닉네임"
+                                                                                    + " 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 유저만"
+                                                                                    + " ISO alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].message_type")
@@ -1385,6 +1445,16 @@ class GuildChatControllerTest {
                                                                 fieldWithPath("value.user_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("사용자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 참여자 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value.joined_at")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("참여 시간"),
@@ -1542,6 +1612,16 @@ class GuildChatControllerTest {
                                                                                 "value[].user_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("사용자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value[].user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 참여자 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].joined_at")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("참여 시간"),

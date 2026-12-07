@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.feedservice.application;
 
 import io.pinkspider.global.api.ApiStatus;
+import io.pinkspider.global.enums.LikeTargetType;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.event.FeedCommentDeletedEvent;
 import io.pinkspider.global.event.FeedCommentEvent;
@@ -12,6 +13,7 @@ import io.pinkspider.global.exception.CustomException;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.DetailedTitleInfoDto;
+import io.pinkspider.global.facade.dto.GivenLikeProgressDto;
 import io.pinkspider.global.facade.dto.TitleInfoDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
@@ -24,6 +26,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentUpdateRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedLikeResponse;
+import io.pinkspider.leveluptogethermvp.feedservice.api.dto.GivenLikeResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeed;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeedImage;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedComment;
@@ -87,6 +90,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userNickname)
                         .userProfileImageUrl(userProfileImageUrl)
+                        .userCountryCode(getPublicCountryCodeSafe(userId))
                         .userLevel(userLevel != null ? userLevel : 1)
                         .userTitle(userTitle)
                         .userTitleRarity(userTitleRarity)
@@ -140,6 +144,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userProfile.nickname())
                         .userProfileImageUrl(userProfile.picture())
+                        .userCountryCode(userProfile.countryCode())
                         .userTitle(titleInfo.name())
                         .userTitleRarity(titleInfo.rarity())
                         .userTitleColorCode(titleInfo.colorCode())
@@ -216,7 +221,40 @@ public class FeedCommandService {
                                     return true;
                                 });
 
-        return new FeedLikeResponse(isLiked, feed.getLikeCount());
+        // LUT-890: 좋아요 주기 업적 — 켰을 때만 센다(내 피드는 위에서 이미 거절). 취소는 세지 않고 지금 진행도만 싣는다
+        GivenLikeResponse givenLike =
+                givenLikeProgress(userId, isLiked, LikeTargetType.FEED, feedId);
+
+        return new FeedLikeResponse(isLiked, feed.getLikeCount(), givenLike);
+    }
+
+    /**
+     * LUT-890: 좋아요 응답에 실을 "좋아요 주기" 진행도. {@code count} 면 이 대상을 처음 누른 것인지 게이미피케이션이 판정해 +1 하고,
+     * 아니면(취소·내 댓글) 지금 값만 읽는다. 좋아요 행을 저장한 뒤에 부른다.
+     *
+     * <p>게이미피케이션 쪽이 실패해도 <b>좋아요 자체는 성공</b>해야 한다 — 예외를 잡고 null 을 싣는다(웹은 없거나 null 이면 아무것도 안 한다). 파사드는
+     * gamification 트랜잭션이라 거기서 난 예외가 이 feed 트랜잭션을 되돌리지 않는다.
+     */
+    private GivenLikeResponse givenLikeProgress(
+            String userId, boolean count, LikeTargetType targetType, Long targetId) {
+        try {
+            GivenLikeProgressDto progress =
+                    count
+                            ? gamificationQueryFacadeService.recordLikeGiven(
+                                    userId, targetType, targetId)
+                            : gamificationQueryFacadeService.getGivenLikeProgress(userId);
+            return progress == null ? null : GivenLikeResponse.from(progress);
+        } catch (Exception e) {
+            log.warn(
+                    "좋아요 주기 반영 실패 — 좋아요는 그대로 성공: userId={}, targetType={}, targetId={},"
+                            + " count={}, error={}",
+                    userId,
+                    targetType,
+                    targetId,
+                    count,
+                    e.getMessage());
+            return null;
+        }
     }
 
     /** 댓글/대댓글 작성. parentId가 있으면 대댓글로 등록되며 1-depth 제한이 강제된다. */
@@ -275,6 +313,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userProfile.nickname())
                         .userProfileImageUrl(userProfile.picture())
+                        .userCountryCode(userProfile.countryCode())
                         .userLevel(userProfile.level())
                         .content(request.getContent())
                         .parent(parent)
@@ -397,7 +436,7 @@ public class FeedCommandService {
         }
     }
 
-    /** 댓글 좋아요 토글. 좋아요가 새로 추가될 때만 알림 발행 (취소 시 알림 없음, 본인 자기 좋아요 금지). */
+    /** 댓글 좋아요 토글. 좋아요가 새로 추가될 때만 알림 발행 (취소 시 알림 없음, 내 댓글에 누른 좋아요는 알림 없음). */
     @Transactional(transactionManager = "feedTransactionManager")
     public FeedCommentLikeResponse toggleCommentLike(Long feedId, Long commentId, String userId) {
         FeedComment comment =
@@ -461,7 +500,13 @@ public class FeedCommandService {
                                 });
 
         int likeCount = feedCommentLikeRepository.countByCommentId(commentId);
-        return new FeedCommentLikeResponse(isLiked, likeCount);
+
+        // LUT-890: 좋아요 주기 업적 — 다른 사람 댓글을 켰을 때만 센다. 내 댓글 좋아요는 막지 않지만(기존 동작) 세지 않는다
+        boolean countsAsGiven = isLiked && !comment.isAuthor(userId);
+        GivenLikeResponse givenLike =
+                givenLikeProgress(userId, countsAsGiven, LikeTargetType.COMMENT, commentId);
+
+        return new FeedCommentLikeResponse(isLiked, likeCount, givenLike);
     }
 
     /** 대댓글 작성 시 알림 발행. - 부모 댓글 작성자 - 같은 부모에 대댓글을 단 다른 유저들 (중복 제거) - replier 본인은 항상 제외 */
@@ -737,6 +782,7 @@ public class FeedCommandService {
                         .userId(userId)
                         .userNickname(userNickname)
                         .userProfileImageUrl(userProfileImageUrl)
+                        .userCountryCode(getPublicCountryCodeSafe(userId))
                         .userLevel(userLevel != null ? userLevel : 1)
                         .userTitle(userTitle)
                         .userTitleRarity(userTitleRarity)
@@ -973,6 +1019,19 @@ public class FeedCommandService {
                 detailedTitle.leftRarity(),
                 detailedTitle.rightTitle(),
                 detailedTitle.rightRarity());
+    }
+
+    /**
+     * LUT-904: 작성자의 공개 국가(국기 표시를 켠 경우에만 코드) — 시스템이 만드는 피드는 호출부가 닉네임·사진만 넘기므로 여기서 읽는다. 국기는 부가 정보라
+     * 조회에 실패해도 피드는 만든다(국기 없음).
+     */
+    private String getPublicCountryCodeSafe(String userId) {
+        try {
+            return userQueryFacadeService.getPublicCountryCode(userId);
+        } catch (Exception e) {
+            log.warn("공개 국가 조회 실패 - 국기 없이 생성: userId={}, error={}", userId, e.getMessage());
+            return null;
+        }
     }
 
     /** 좌/우 칭호 상세 정보를 안전하게 조회 (실패 시 빈 정보 반환) */

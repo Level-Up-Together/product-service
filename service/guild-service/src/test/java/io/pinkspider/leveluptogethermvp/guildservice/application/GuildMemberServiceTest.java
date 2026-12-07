@@ -593,7 +593,8 @@ class GuildMemberServiceTest {
                     .thenReturn(Optional.of(targetMember));
             when(userQueryFacadeService.getUserProfile(testUserId))
                     .thenReturn(
-                            new UserProfileInfo(testUserId, "테스트유저", null, 1, null, null, null));
+                            new UserProfileInfo(
+                                    testUserId, "테스트유저", null, 1, null, null, null, "JP"));
 
             // when
             GuildMemberResponse response =
@@ -602,6 +603,8 @@ class GuildMemberServiceTest {
             // then
             assertThat(targetMember.getRole()).isEqualTo(GuildMemberRole.SUB_MASTER);
             assertThat(response.getRole()).isEqualTo(GuildMemberRole.SUB_MASTER);
+            // LUT-904: 공개 국가(켠 멤버만)
+            assertThat(response.getCountryCode()).isEqualTo("JP");
         }
 
         @Test
@@ -1162,6 +1165,11 @@ class GuildMemberServiceTest {
             when(joinRequestRepository.findPendingRequests(eq(1L), any(Pageable.class)))
                     .thenReturn(
                             new org.springframework.data.domain.PageImpl<>(List.of(joinRequest)));
+            // LUT-905: 신청자 공개 국가(프로필 값)
+            when(userQueryFacadeService.getUserProfile(testUserId))
+                    .thenReturn(
+                            new io.pinkspider.global.facade.dto.UserProfileInfo(
+                                    testUserId, "신청자", null, 1, null, null, null, "KR"));
 
             // when
             org.springframework.data.domain.Page<GuildJoinRequestResponse> result =
@@ -1170,6 +1178,8 @@ class GuildMemberServiceTest {
             // then
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getStatus()).isEqualTo(JoinRequestStatus.PENDING);
+            assertThat(result.getContent().get(0).getRequesterNickname()).isEqualTo("신청자");
+            assertThat(result.getContent().get(0).getRequesterCountryCode()).isEqualTo("KR");
         }
     }
 

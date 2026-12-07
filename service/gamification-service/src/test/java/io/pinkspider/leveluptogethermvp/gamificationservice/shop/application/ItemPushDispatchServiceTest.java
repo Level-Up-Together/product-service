@@ -68,14 +68,14 @@ class ItemPushDispatchServiceTest {
 
     private ItemPushMessage typed(long id, String text, ItemPushTriggerType trigger) {
         ItemPushMessage m =
-                ItemPushMessage.create(headItem, text, null, null, null, trigger, true, 1L);
+                ItemPushMessage.create(headItem, text, null, null, null, null, trigger, true, 1L);
         setId(m, id);
         return m;
     }
 
     private ItemPushMessage disabled(long id, String text, ItemPushTriggerType trigger) {
         ItemPushMessage m =
-                ItemPushMessage.create(headItem, text, null, null, null, trigger, false, 1L);
+                ItemPushMessage.create(headItem, text, null, null, null, null, trigger, false, 1L);
         setId(m, id);
         return m;
     }
@@ -667,6 +667,8 @@ class ItemPushDispatchServiceTest {
             verify(eventPublisher).publishEvent(captor.capture());
             assertThat(captor.getValue().userId()).isEqualTo(USER_ID);
             assertThat(captor.getValue().shopItemId()).isEqualTo(ITEM_ID);
+            // LUT-908: 누르면 인벤토리가 아니라 알림 목록이 열린다
+            assertThat(captor.getValue().actionUrl()).isEqualTo("/mypage/alarm");
         }
 
         @Test

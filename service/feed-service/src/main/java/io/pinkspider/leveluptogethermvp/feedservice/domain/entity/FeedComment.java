@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.feedservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -10,6 +11,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
@@ -64,6 +67,10 @@ public class FeedComment extends LocalDateTimeBaseEntity {
     @Comment("사용자 프로필 이미지 URL")
     private String userProfileImageUrl;
 
+    @Column(name = "user_country_code", length = 2)
+    @Comment("작성자 공개 국가 스냅샷 (LUT-904, 국기 표시를 켠 경우에만 ISO alpha-2, 아니면 NULL)")
+    private String userCountryCode;
+
     @Column(name = "user_level")
     @Comment("사용자 레벨")
     private Integer userLevel;
@@ -72,6 +79,10 @@ public class FeedComment extends LocalDateTimeBaseEntity {
     @Column(name = "content", nullable = false, length = 500)
     @Comment("댓글 내용")
     private String content;
+
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-892, 댓글 내용의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
@@ -109,5 +120,15 @@ public class FeedComment extends LocalDateTimeBaseEntity {
         this.isDeleted = true;
         this.deletedAt = LocalDateTime.now();
         this.content = "[삭제된 댓글입니다]";
+    }
+
+    /** LUT-892: 저장·수정 때 원문 언어를 다시 판정한다. 삭제된 댓글은 내용이 안내 문구로 바뀌므로 다시 판정하지 않는다(번역도 하지 않는다). */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        if (Boolean.TRUE.equals(isDeleted)) {
+            return;
+        }
+        this.sourceLocale = ContentLanguageDetector.detect(content);
     }
 }

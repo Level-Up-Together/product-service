@@ -25,6 +25,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Comment;
 import org.hibernate.annotations.DynamicUpdate;
 
@@ -163,6 +164,21 @@ public class UserStats extends LocalDateTimeBaseEntity {
     @Builder.Default
     private Long totalLikesReceived = 0L;
 
+    /**
+     * LUT-890: 좋아요를 누른 서로 다른 게시물·댓글 수. 취소해도 줄지 않는다.
+     *
+     * <p><b>엔티티로는 쓰지 않는다</b>({@code insertable/updatable = false}, setter 없음) — 값은 {@code
+     * UserStatsRepository.incrementLikesGiven} 의 원자적 UPDATE 만 바꾼다. 이 엔티티에는 {@code @Version} 이 없고
+     * Hibernate 는 UPDATE 때 모든 컬럼을 다시 쓰므로, 쓸 수 있게 두면 같은 유저의 다른 통계 갱신(받은 좋아요·미션 완료 등)이 먼저 읽어 둔 옛 값으로
+     * 이 수를 덮어쓴다. 새 행은 DB 기본값 0 으로 들어간다.
+     */
+    @Column(name = "total_likes_given", nullable = false, insertable = false, updatable = false)
+    @ColumnDefault("0")
+    @Comment("좋아요를 누른 서로 다른 게시물·댓글 수")
+    @Setter(AccessLevel.NONE)
+    @Builder.Default
+    private Long totalLikesGiven = 0L;
+
     @Column(name = "friend_count", nullable = false)
     @Comment("친구 수")
     @Builder.Default
@@ -275,12 +291,30 @@ public class UserStats extends LocalDateTimeBaseEntity {
     }
 
     /**
+     * LUT-924: 연속이 이어져 있는 마지막 날 — 마지막 실천일, 그 뒤로 방어된 날이 있으면 마지막 방어일. 방어권은 마지막 실천 바로 다음 날부터 차례로만 쓰이므로
+     * 마지막 방어일이 마지막 실천일보다 뒤면 그 사이 날은 모두 방어된 날이다. 실천 이력이 없으면 null.
+     */
+    public LocalDate practiceCoveredThrough() {
+        if (lastPracticeDate == null) {
+            return null;
+        }
+        return lastPracticeShieldDate != null && lastPracticeShieldDate.isAfter(lastPracticeDate)
+                ? lastPracticeShieldDate
+                : lastPracticeDate;
+    }
+
+    /**
      * LUT-723: 건너뛴 날이 있으면 구독자 방어권으로 이을 수 있는지 본다 — 놓친 날이 연속 최대 2일이고, 그날마다 구독 중이었고({@code
      * entitledOn}), 그 달 방어권이 남아 있으면 방어권을 쓰고 +1(방어된 날은 일수에 더하지 않는다). 아니면 1 부터.
+     *
+     * <p>LUT-924: 놓친 날은 보통 하루가 끝난 뒤 배치({@link #shieldMissedDays})가 먼저 덮는다. 여기서는 아직 덮이지 않은 날만
+     * 덮는다(배치보다 실천이 먼저 온 경우). 이미 방어된 날에 늦게 도착한 완료는 무시한다 — 그날은 방어권으로 이어진 날로 남는다.
+     *
+     * @return 이번에 새로 방어권으로 덮은 날(없으면 빈 목록)
      */
-    public void recordPractice(LocalDate practiceDate, Predicate<LocalDate> entitledOn) {
+    public List<LocalDate> recordPractice(LocalDate practiceDate, Predicate<LocalDate> entitledOn) {
         if (practiceDate == null) {
-            return;
+            return List.of();
         }
         String before =
                 encodeUndo(
@@ -291,17 +325,20 @@ public class UserStats extends LocalDateTimeBaseEntity {
                         practiceShieldMonth,
                         practiceShieldsUsed,
                         lastPracticeShieldDate);
-        if (lastPracticeDate == null) {
+        List<LocalDate> shielded = List.of();
+        LocalDate covered = practiceCoveredThrough();
+        if (covered == null) {
             this.practiceStreak = 1;
-        } else if (lastPracticeDate.equals(practiceDate)
-                || practiceDate.isBefore(lastPracticeDate)) {
-            return;
-        } else if (lastPracticeDate.plusDays(1).equals(practiceDate)) {
+        } else if (!practiceDate.isAfter(covered)) {
+            // 같은 날 중복 · 과거 날짜(지연 도착) · 이미 방어된 날
+            return List.of();
+        } else if (covered.plusDays(1).equals(practiceDate)) {
             this.practiceStreak++;
         } else {
             Optional<ShieldPlan> plan = planShields(practiceDate, entitledOn);
             if (plan.isPresent()) {
                 applyShields(plan.get());
+                shielded = plan.get().days();
                 this.practiceStreak++;
             } else {
                 this.practiceStreak = 1;
@@ -313,6 +350,22 @@ public class UserStats extends LocalDateTimeBaseEntity {
         this.lastPracticeDate = practiceDate;
         // LUT-860: 그날의 첫 실천만 여기까지 온다 — 취소 때 되돌릴 직전 값(방어권 사용 포함)을 남긴다
         this.practiceUndoState = before;
+        return shielded;
+    }
+
+    /**
+     * LUT-924: 하루가 끝난 뒤 부른다 — {@code today}(유저 로컬) 전날까지의 놓친 날을 방어권으로 덮고 저장할 값을 바꾼다. 규칙은 실천을 반영할 때와
+     * 같다(연속 최대 2일·그날 구독 중·그 달 방어권). 덮을 수 없으면(구독 아님·방어권 없음·3일째) 아무것도 바꾸지 않는다 — 연속은 끊긴 것이다.
+     *
+     * @return 이번에 새로 덮은 날(없으면 빈 목록)
+     */
+    public List<LocalDate> shieldMissedDays(LocalDate today, Predicate<LocalDate> entitledOn) {
+        Optional<ShieldPlan> plan = planShields(today, entitledOn);
+        if (plan.isEmpty() || plan.get().days().isEmpty()) {
+            return List.of();
+        }
+        applyShields(plan.get());
+        return plan.get().days();
     }
 
     /**
@@ -377,11 +430,13 @@ public class UserStats extends LocalDateTimeBaseEntity {
      * LUT-923: 다시 계산할 때도 실천을 하루씩 반영할 때({@link #recordPractice(LocalDate, Predicate)})와 같은 규칙을 쓴다 —
      * 이력 사이의 놓친 날도 그날 구독 중이었으면 방어권으로 잇고, 쓴 방어권을 남긴다. 예전엔 붙어 있는 날만 세어, 구독자가 하루를 놓친 이력은 방어권 없이 끊긴 것으로
      * 계산됐다.
+     *
+     * @return 이력 사이에서 방어권으로 덮은 날(오름차순, 없으면 빈 목록)
      */
-    public void rebuildPracticeStreak(
+    public List<LocalDate> rebuildPracticeStreak(
             Collection<LocalDate> practiceDates, Predicate<LocalDate> entitledOn) {
         if (practiceDates == null || practiceDates.isEmpty()) {
-            return;
+            return List.of();
         }
         List<LocalDate> sorted =
                 practiceDates.stream().filter(Objects::nonNull).distinct().sorted().toList();
@@ -394,9 +449,12 @@ public class UserStats extends LocalDateTimeBaseEntity {
         if (this.maxPracticeStreak == null) {
             this.maxPracticeStreak = 0;
         }
+        // LUT-924: 이력 사이에서 방어권으로 덮은 날을 모아 돌려준다(방어 기록으로 남긴다)
+        List<LocalDate> shielded = new ArrayList<>();
         for (LocalDate date : sorted) {
-            recordPractice(date, entitledOn);
+            shielded.addAll(recordPractice(date, entitledOn));
         }
+        return List.copyOf(shielded);
     }
 
     /** LUT-723: 한 달 방어권 수 */
@@ -414,6 +472,9 @@ public class UserStats extends LocalDateTimeBaseEntity {
     /**
      * LUT-723: 마지막 실천일과 {@code untilExclusive} 사이(둘 다 제외)의 놓친 날을 방어권으로 덮을 수 있으면 그 계획. 놓친 날이 없으면 빈
      * 계획, 덮을 수 없으면 empty. 방어권은 날마다 그 날의 달에서 쓴다(달이 바뀌면 다시 2개).
+     *
+     * <p>LUT-924: 이미 방어된 날({@link #practiceCoveredThrough} 까지)은 다시 세지 않고 그 다음 날부터 계획한다. "연속 최대 2일"은
+     * 마지막 실천 뒤로 놓친 날 전체(이미 방어된 날 포함)로 센다.
      */
     public Optional<ShieldPlan> planShields(
             LocalDate untilExclusive, Predicate<LocalDate> entitledOn) {
@@ -427,7 +488,7 @@ public class UserStats extends LocalDateTimeBaseEntity {
         String month = practiceShieldMonth;
         int used = practiceShieldsUsed == null ? 0 : practiceShieldsUsed;
         List<LocalDate> days = new ArrayList<>();
-        for (LocalDate day = lastPracticeDate.plusDays(1);
+        for (LocalDate day = practiceCoveredThrough().plusDays(1);
                 day.isBefore(untilExclusive);
                 day = day.plusDays(1)) {
             if (!entitledOn.test(day)) {
@@ -467,7 +528,8 @@ public class UserStats extends LocalDateTimeBaseEntity {
         int used = practiceShieldsUsed == null ? 0 : practiceShieldsUsed;
         LocalDate lastShield = lastPracticeShieldDate;
         if (lastPracticeDate != null && today != null) {
-            if (!lastPracticeDate.isBefore(today.minusDays(1))) {
+            // LUT-924: 어제가 이미 방어된 날이어도 연속은 이어져 있다
+            if (!practiceCoveredThrough().isBefore(today.minusDays(1))) {
                 current = practiceStreak;
             } else {
                 Optional<ShieldPlan> plan = planShields(today, entitledOn);

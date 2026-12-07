@@ -340,6 +340,7 @@ class ShopServiceTest {
                             .nameEn("Medic Wings")
                             .nameAr("أجنحة المسعف")
                             .nameJa("メディックの翼")
+                            .nameZh("メディックの翼")
                             .itemType(ShopItemType.BASIC)
                             .rarity(TitleRarity.RARE)
                             .price(300)

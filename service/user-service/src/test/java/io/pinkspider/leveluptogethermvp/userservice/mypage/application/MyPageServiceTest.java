@@ -36,6 +36,9 @@ import io.pinkspider.leveluptogethermvp.userservice.core.application.UserExistsC
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.entity.Friendship;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.enums.FriendshipStatus;
 import io.pinkspider.leveluptogethermvp.userservice.friend.infrastructure.FriendshipRepository;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.application.exception.CountrySettingException;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingRequest;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse.ProfileInfo;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.ProfileUpdateRequest;
@@ -1114,7 +1117,8 @@ class MyPageServiceTest {
         @DisplayName("사용 가능한 닉네임이면 true를 반환한다")
         void isNicknameAvailable_true() {
             // given
-            when(userRepository.existsByNicknameAndIdNot("새닉네임", TEST_USER_ID)).thenReturn(false);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("새닉네임", TEST_USER_ID))
+                    .thenReturn(false);
 
             // when
             boolean result = myPageService.isNicknameAvailable("새닉네임", TEST_USER_ID);
@@ -1127,7 +1131,8 @@ class MyPageServiceTest {
         @DisplayName("이미 사용 중인 닉네임이면 false를 반환한다")
         void isNicknameAvailable_false() {
             // given
-            when(userRepository.existsByNicknameAndIdNot("기존닉네임", TEST_USER_ID)).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("기존닉네임", TEST_USER_ID))
+                    .thenReturn(true);
 
             // when
             boolean result = myPageService.isNicknameAvailable("기존닉네임", TEST_USER_ID);
@@ -1164,10 +1169,10 @@ class MyPageServiceTest {
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String newNickname = "새닉네임";
 
-            when(userRepository.existsByNicknameAndIdNot(newNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(newNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(5);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1178,7 +1183,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
             verify(userProfileCacheService).evictUserProfileCache(TEST_USER_ID);
             verify(eventPublisher).publishEvent(any(UserProfileChangedEvent.class));
         }
@@ -1189,10 +1194,10 @@ class MyPageServiceTest {
             // given
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String englishNickname = "TestUser";
-            when(userRepository.existsByNicknameAndIdNot(englishNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(englishNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1203,7 +1208,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -1212,10 +1217,10 @@ class MyPageServiceTest {
             // given
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String arabicNickname = "محمد";
-            when(userRepository.existsByNicknameAndIdNot(arabicNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(arabicNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1226,7 +1231,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -1235,10 +1240,10 @@ class MyPageServiceTest {
             // given
             Users user = createTestUser(TEST_USER_ID, "테스터");
             String mixedNickname = "테스트User1";
-            when(userRepository.existsByNicknameAndIdNot(mixedNickname, TEST_USER_ID))
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot(mixedNickname, TEST_USER_ID))
                     .thenReturn(false);
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
-            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
             when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
             when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
                     .thenReturn(Collections.emptyList());
@@ -1249,7 +1254,7 @@ class MyPageServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(userRepository).save(any(Users.class));
+            verify(userRepository).saveAndFlush(any(Users.class));
         }
 
         @Test
@@ -1294,12 +1299,55 @@ class MyPageServiceTest {
         @DisplayName("이미 사용 중인 닉네임이면 예외가 발생한다")
         void updateNickname_duplicate_throwsException() {
             // given
-            when(userRepository.existsByNicknameAndIdNot("중복닉네임", TEST_USER_ID)).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("중복닉네임", TEST_USER_ID))
+                    .thenReturn(true);
 
             // when & then
             assertThatThrownBy(() -> myPageService.updateNickname(TEST_USER_ID, "중복닉네임"))
                     .isInstanceOf(CustomException.class)
                     .hasFieldOrPropertyWithValue("code", "NICKNAME_001");
+        }
+
+        @Test
+        @DisplayName("LUT-873: 동시에 들어온 같은 닉네임으로 DB 유니크 인덱스에 걸리면 NICKNAME_001 로 돌려준다")
+        void updateNickname_uniqueIndexViolation_throwsNicknameTaken() {
+            // given — 검사는 통과했지만 저장 순간 다른 요청이 먼저 들어온 경우
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("Kiki", TEST_USER_ID))
+                    .thenReturn(false);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(userRepository.saveAndFlush(any(Users.class)))
+                    .thenThrow(
+                            new org.springframework.dao.DataIntegrityViolationException(
+                                    "could not execute statement",
+                                    new RuntimeException(
+                                            "duplicate key value violates unique constraint"
+                                                    + " \"uk_users_nickname_lower\"")));
+
+            // when & then
+            assertThatThrownBy(() -> myPageService.updateNickname(TEST_USER_ID, "Kiki"))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("code", "NICKNAME_001");
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("LUT-873: 닉네임 인덱스가 아닌 제약 위반은 그대로 던진다")
+        void updateNickname_otherConstraintViolation_rethrown() {
+            // given
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("Kiki", TEST_USER_ID))
+                    .thenReturn(false);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(userRepository.saveAndFlush(any(Users.class)))
+                    .thenThrow(
+                            new org.springframework.dao.DataIntegrityViolationException(
+                                    "could not execute statement",
+                                    new RuntimeException("violates constraint \"users_pkey\"")));
+
+            // when & then
+            assertThatThrownBy(() -> myPageService.updateNickname(TEST_USER_ID, "Kiki"))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         }
     }
 
@@ -2236,22 +2284,23 @@ class MyPageServiceTest {
         @DisplayName("userId가 null이면 전체 중복을 확인한다")
         void isNicknameAvailable_userIdNull_checksAll() {
             // given
-            when(userRepository.existsByNickname("신규닉네임")).thenReturn(false);
+            when(userRepository.existsByNicknameIgnoreCase("신규닉네임")).thenReturn(false);
 
             // when
             boolean result = myPageService.isNicknameAvailable("신규닉네임", null);
 
             // then
             assertThat(result).isTrue();
-            verify(userRepository).existsByNickname("신규닉네임");
-            verify(userRepository, never()).existsByNicknameAndIdNot(anyString(), anyString());
+            verify(userRepository).existsByNicknameIgnoreCase("신규닉네임");
+            verify(userRepository, never())
+                    .existsByNicknameIgnoreCaseAndIdNot(anyString(), anyString());
         }
 
         @Test
         @DisplayName("userId가 null이고 닉네임이 이미 존재하면 false를 반환한다")
         void isNicknameAvailable_userIdNull_alreadyExists() {
             // given
-            when(userRepository.existsByNickname("기존닉네임")).thenReturn(true);
+            when(userRepository.existsByNicknameIgnoreCase("기존닉네임")).thenReturn(true);
 
             // when
             boolean result = myPageService.isNicknameAvailable("기존닉네임", null);
@@ -2944,6 +2993,208 @@ class MyPageServiceTest {
             when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
 
             assertThat(myPageService.needsNicknameSetup(TEST_USER_ID)).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-904: 닉네임 옆 국기 설정")
+    class CountrySettingTest {
+
+        private UserProfileChangedEvent captureProfileEvent() {
+            ArgumentCaptor<UserProfileChangedEvent> captor =
+                    ArgumentCaptor.forClass(UserProfileChangedEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("소문자 국가를 대문자로 저장하고 표시를 켜면 이벤트에 공개 국가를 싣는다")
+        void updateCountry_showFlag_publishesPublicCountry() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(7);
+
+            CountrySettingResponse result =
+                    myPageService.updateCountry(
+                            TEST_USER_ID, new CountrySettingRequest(" kr ", true));
+
+            assertThat(result.countryCode()).isEqualTo("KR");
+            assertThat(result.showCountryFlag()).isTrue();
+            assertThat(user.getCountryCode()).isEqualTo("KR");
+            assertThat(user.isShowCountryFlag()).isTrue();
+            verify(userRepository).save(user);
+            verify(userProfileCacheService).evictUserProfileCache(TEST_USER_ID);
+            UserProfileChangedEvent event = captureProfileEvent();
+            assertThat(event.userId()).isEqualTo(TEST_USER_ID);
+            assertThat(event.nickname()).isEqualTo("테스터");
+            assertThat(event.level()).isEqualTo(7);
+            assertThat(event.countryCode()).isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("국가를 골라도 표시를 끄면 공개 국가는 null — 숨긴 국가는 이벤트로 나가지 않는다")
+        void updateCountry_hidden_publishesNullCountry() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            user.updateCountry("KR", true);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
+
+            CountrySettingResponse result =
+                    myPageService.updateCountry(
+                            TEST_USER_ID, new CountrySettingRequest("JP", false));
+
+            assertThat(result.countryCode()).isEqualTo("JP");
+            assertThat(result.showCountryFlag()).isFalse();
+            assertThat(captureProfileEvent().countryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("표시 여부가 빠지면 false 로 본다")
+        void updateCountry_missingFlag_isFalse() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+
+            CountrySettingResponse result =
+                    myPageService.updateCountry(
+                            TEST_USER_ID, new CountrySettingRequest("SA", null));
+
+            assertThat(result.countryCode()).isEqualTo("SA");
+            assertThat(result.showCountryFlag()).isFalse();
+        }
+
+        @Test
+        @DisplayName("국가를 null 로 보내면 국가를 지우고 표시도 끈다")
+        void updateCountry_null_clears() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            user.updateCountry("KR", true);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+
+            CountrySettingResponse result =
+                    myPageService.updateCountry(
+                            TEST_USER_ID, new CountrySettingRequest(null, false));
+
+            assertThat(result.countryCode()).isNull();
+            assertThat(result.showCountryFlag()).isFalse();
+            assertThat(user.getCountryCode()).isNull();
+            assertThat(captureProfileEvent().countryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("목록에 없는 국가는 030201 로 거절하고 저장하지 않는다")
+        void updateCountry_invalidCode_rejected() {
+            assertThatThrownBy(
+                            () ->
+                                    myPageService.updateCountry(
+                                            TEST_USER_ID, new CountrySettingRequest("XX", true)))
+                    .isInstanceOf(CountrySettingException.class)
+                    .hasFieldOrPropertyWithValue("code", "030201")
+                    .hasMessage("error.country.invalid_code");
+
+            verify(userRepository, never()).save(any(Users.class));
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("국가 없이(빈 값·null) 표시를 켜면 030202 로 거절한다")
+        void updateCountry_flagWithoutCountry_rejected() {
+            for (String code : new String[] {null, "", "  "}) {
+                assertThatThrownBy(
+                                () ->
+                                        myPageService.updateCountry(
+                                                TEST_USER_ID,
+                                                new CountrySettingRequest(code, true)))
+                        .isInstanceOf(CountrySettingException.class)
+                        .hasFieldOrPropertyWithValue("code", "030202")
+                        .hasMessage("error.country.flag_requires_country");
+            }
+            verify(userRepository, never()).findById(anyString());
+        }
+
+        @Test
+        @DisplayName("트랜잭션 안이면 프로필 캐시를 커밋 뒤에 한 번 더 비운다")
+        void updateCountry_evictsAgainAfterCommit() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            org.springframework.transaction.support.TransactionSynchronizationManager
+                    .initSynchronization();
+            try {
+                myPageService.updateCountry(TEST_USER_ID, new CountrySettingRequest("KR", true));
+
+                verify(userProfileCacheService).evictUserProfileCache(TEST_USER_ID);
+                List<org.springframework.transaction.support.TransactionSynchronization> syncs =
+                        org.springframework.transaction.support.TransactionSynchronizationManager
+                                .getSynchronizations();
+                assertThat(syncs).hasSize(1);
+                syncs.forEach(
+                        org.springframework.transaction.support.TransactionSynchronization
+                                ::afterCommit);
+                verify(userProfileCacheService, org.mockito.Mockito.times(2))
+                        .evictUserProfileCache(TEST_USER_ID);
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager
+                        .clearSynchronization();
+            }
+        }
+
+        @Test
+        @DisplayName("공개 프로필: 표시를 켠 경우에만 국가, 끄거나 안 고르면 null")
+        void publicProfile_countryOnlyWhenShown() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            stubPublicProfileDefaults(TEST_USER_ID);
+
+            assertThat(myPageService.getPublicProfile(TEST_USER_ID, "viewer").getCountryCode())
+                    .isNull();
+
+            user.updateCountry("KR", false);
+            assertThat(myPageService.getPublicProfile(TEST_USER_ID, "viewer").getCountryCode())
+                    .isNull();
+            // 본인 조회도 같은 규칙 — 숨긴 국가는 공개 프로필에 없다
+            assertThat(myPageService.getPublicProfile(TEST_USER_ID, TEST_USER_ID).getCountryCode())
+                    .isNull();
+
+            user.updateCountry("KR", true);
+            assertThat(myPageService.getPublicProfile(TEST_USER_ID, "viewer").getCountryCode())
+                    .isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("마이페이지 user_info: 표시를 꺼도 고른 국가와 표시 여부를 그대로 내린다")
+        void myPage_userInfoCarriesOwnSetting() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            user.updateCountry("JP", false);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
+                    .thenReturn(Collections.emptyList());
+            when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
+                    .thenReturn(
+                            new UserExperienceDto(null, TEST_USER_ID, 1, 0, 0, null, null, null));
+            when(gamificationQueryFacadeService.getOrCreateUserStats(TEST_USER_ID))
+                    .thenReturn(createDefaultUserStats(TEST_USER_ID));
+            when(userLevelConfigCacheService.getLevelConfigByLevel(2))
+                    .thenReturn(UserLevelConfig.builder().requiredExp(100).build());
+
+            MyPageResponse result = myPageService.getMyPage(TEST_USER_ID);
+
+            assertThat(result.getUserInfo().getCountryCode()).isEqualTo("JP");
+            assertThat(result.getUserInfo().getShowCountryFlag()).isFalse();
+        }
+
+        @Test
+        @DisplayName("닉네임을 바꿀 때도 지금 공개 국가를 이벤트에 싣는다 (스냅샷이 지워지지 않게)")
+        void updateNickname_carriesPublicCountry() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            user.updateCountry("KR", true);
+            when(userRepository.existsByNicknameIgnoreCaseAndIdNot("새닉네임", TEST_USER_ID))
+                    .thenReturn(false);
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(userRepository.saveAndFlush(any(Users.class))).thenReturn(user);
+            when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
+                    .thenReturn(Collections.emptyList());
+
+            myPageService.updateNickname(TEST_USER_ID, "새닉네임");
+
+            assertThat(captureProfileEvent().countryCode()).isEqualTo("KR");
         }
     }
 }

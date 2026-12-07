@@ -850,6 +850,11 @@ class RankingControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("프로필 이미지 URL")
                     .optional(),
+            fieldWithPath("value.content[].country_code")
+                    .type(JsonFieldType.STRING)
+                    .description(
+                            "닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO 3166-1 alpha-2 국가 코드, 아니면 null (LUT-904)")
+                    .optional(),
             fieldWithPath("value.content[].equipped_title")
                     .type(JsonFieldType.STRING)
                     .description("장착 칭호")
@@ -1096,6 +1101,18 @@ class RankingControllerTest {
                                                                                 "value.content[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].equipped_title")
@@ -1428,6 +1445,18 @@ class RankingControllerTest {
                                                                         .description("프로필 이미지 URL")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].equipped_title")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("장착 칭호")
@@ -1729,6 +1758,17 @@ class RankingControllerTest {
                                                                                 "value.profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath("value.country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.equipped_title")
@@ -2194,6 +2234,11 @@ class RankingControllerTest {
             fieldWithPath("value.profile_image_url")
                     .type(JsonFieldType.STRING)
                     .description("프로필 이미지 URL")
+                    .optional(),
+            fieldWithPath("value.country_code")
+                    .type(JsonFieldType.STRING)
+                    .description(
+                            "닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO 3166-1 alpha-2 국가 코드, 아니면 null (LUT-904)")
                     .optional(),
             fieldWithPath("value.equipped_title")
                     .type(JsonFieldType.STRING)

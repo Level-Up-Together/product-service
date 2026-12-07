@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.towerservice.application;
 
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.leveluptogethermvp.profanity.domain.enums.ProfanitySeverity;
 import io.pinkspider.leveluptogethermvp.towerservice.application.chat.TowerChatGuard;
@@ -140,7 +141,9 @@ public class TowerChatService {
                         moderation.content(),
                         moderation.masked(),
                         now,
-                        TowerVisitorTag.of(me.getVisitorKey()));
+                        TowerVisitorTag.of(me.getVisitorKey()),
+                        // LUT-905: 보낸 사람 국기 — presence 의 공개 국가(방문객·숨김은 presence 에도 null)
+                        presence.map(TowerPresence::countryCode).orElse(null));
         writeLog(
                 me,
                 visitorKey,
@@ -223,7 +226,21 @@ public class TowerChatService {
                                 .toList();
             }
         }
-        return new TowerChatHistoryResponse(instanceId, messages);
+        return new TowerChatHistoryResponse(instanceId, withCurrentCountries(messages));
+    }
+
+    /**
+     * LUT-905: 이력의 보낸 사람 국기를 지금 공개 국가로 다시 채운다 — Redis 이력에는 보낼 때 값이 남아 있어, 그 뒤 국기를 끈 유저의 국가가 이력 TTL
+     * 동안 나가지 않게 한다(로그인 유저 ID 를 모아 쿼리 1번). 방문객 메시지는 늘 null.
+     */
+    private List<TowerChatMessage> withCurrentCountries(List<TowerChatMessage> messages) {
+        if (messages.isEmpty()) {
+            return messages;
+        }
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacade, messages.stream().map(TowerChatMessage::userId).toList());
+        return messages.stream().map(m -> m.withCountryCode(codes.of(m.userId()))).toList();
     }
 
     /** LUT-705: 전송 제한 단위 — 유저 또는 방문객 세션(점유자 ID 는 층 이동·재입장마다 바뀐다) */

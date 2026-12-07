@@ -21,6 +21,7 @@ public record CreateSeasonRankRewardAdminRequest(
         String titleNameEn,
         String titleNameAr,
         String titleNameJa,
+        String titleNameZh,
         TitleRarity titleRarity,
         TitlePosition titlePositionType,
         /* LUT-339: 보상 아이템 (shop_item ID, 선택) — 칭호와 동시 지급 */

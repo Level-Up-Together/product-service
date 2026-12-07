@@ -1465,4 +1465,72 @@ class FriendServiceTest {
             assertThat(result.get(0).getRequesterProfileImageUrl()).isNull();
         }
     }
+
+    @Nested
+    @DisplayName("LUT-905: 친구·요청자·차단 상대 국기")
+    class CountryCodeTest {
+
+        private Users userWithCountry(String userId, String countryCode, boolean show) {
+            Users user = createTestUser(userId, "닉-" + userId);
+            user.updateCountry(countryCode, show);
+            return user;
+        }
+
+        @Test
+        @DisplayName("친구 목록·전체 친구·차단 목록은 국기를 켠 유저만 국가를 싣는다")
+        void friendLists_publicCountryOnly() {
+            Pageable pageable = PageRequest.of(0, 10);
+            Friendship shown =
+                    createTestFriendship(
+                            1L, TEST_USER_ID, FRIEND_USER_ID, FriendshipStatus.ACCEPTED);
+            Friendship hidden =
+                    createTestFriendship(
+                            2L, "hidden-user", TEST_USER_ID, FriendshipStatus.ACCEPTED);
+            Friendship blocked =
+                    createTestFriendship(
+                            3L, TEST_USER_ID, FRIEND_USER_ID, FriendshipStatus.BLOCKED);
+            List<Users> users =
+                    List.of(
+                            userWithCountry(FRIEND_USER_ID, "KR", true),
+                            userWithCountry("hidden-user", "JP", false));
+            when(friendshipRepository.findFriends(TEST_USER_ID, pageable))
+                    .thenReturn(new PageImpl<>(List.of(shown, hidden), pageable, 2));
+            when(friendshipRepository.findAllFriends(TEST_USER_ID))
+                    .thenReturn(List.of(shown, hidden));
+            when(friendshipRepository.findBlockedUsers(TEST_USER_ID)).thenReturn(List.of(blocked));
+            when(userRepository.findAllById(org.mockito.ArgumentMatchers.anyList()))
+                    .thenReturn(users);
+
+            assertThat(friendService.getFriends(TEST_USER_ID, pageable).getContent())
+                    .extracting(FriendResponse::getFriendCountryCode)
+                    .containsExactly("KR", null);
+            assertThat(friendService.getAllFriends(TEST_USER_ID))
+                    .extracting(FriendResponse::getFriendCountryCode)
+                    .containsExactly("KR", null);
+            assertThat(friendService.getBlockedUsers(TEST_USER_ID))
+                    .extracting(FriendResponse::getFriendCountryCode)
+                    .containsExactly("KR");
+        }
+
+        @Test
+        @DisplayName("받은 친구 요청은 요청자의 공개 국가, 없는 유저는 null")
+        void receivedRequests_requesterCountry() {
+            Friendship fromShown =
+                    createTestFriendship(
+                            1L, FRIEND_USER_ID, TEST_USER_ID, FriendshipStatus.PENDING);
+            Friendship fromGone =
+                    createTestFriendship(2L, "gone-user", TEST_USER_ID, FriendshipStatus.PENDING);
+            when(friendshipRepository.findPendingRequestsReceived(TEST_USER_ID))
+                    .thenReturn(List.of(fromShown, fromGone));
+            when(userRepository.findAllById(List.of(FRIEND_USER_ID, "gone-user")))
+                    .thenReturn(List.of(userWithCountry(FRIEND_USER_ID, "SA", true)));
+            when(gamificationQueryFacadeService.getUserLevelMap(
+                            List.of(FRIEND_USER_ID, "gone-user")))
+                    .thenReturn(Map.of());
+
+            assertThat(friendService.getPendingRequestsReceived(TEST_USER_ID))
+                    .extracting(FriendRequestResponse::getRequesterCountryCode)
+                    .containsExactly("SA", null);
+        }
+    }
 }

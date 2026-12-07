@@ -30,6 +30,10 @@ public class ActivityFeedResponse {
     private String userId;
     private String userNickname;
     private String userProfileImageUrl;
+
+    // LUT-904: 작성자 닉네임 옆 국기 — 국기 표시를 켠 작성자만 ISO alpha-2 코드, 아니면 null (작성자 스냅샷, 설정을 바꾸면 지난 글에도 반영)
+    private String countryCode;
+
     private Integer userLevel;
     private String userTitle;
     private TitleRarity userTitleRarity;
@@ -105,6 +109,7 @@ public class ActivityFeedResponse {
                 .userId(feed.getUserId())
                 .userNickname(feed.getUserNickname())
                 .userProfileImageUrl(feed.getUserProfileImageUrl())
+                .countryCode(feed.getUserCountryCode())
                 .userLevel(feed.getUserLevel() != null ? feed.getUserLevel() : 1)
                 .userTitle(feed.getUserTitle())
                 .userTitleRarity(feed.getUserTitleRarity())

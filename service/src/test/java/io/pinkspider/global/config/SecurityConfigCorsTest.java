@@ -84,7 +84,8 @@ class SecurityConfigCorsTest {
                     "x-timezone", // 모든 요청 (fetch-client)
                     "x-signup-token", // OAuth 가입 플로우
                     "x-device-type", // 로그아웃 직접 호출 (LUT-336/587)
-                    "idempotency-key"); // 미션 생성 (LUT-577/578)
+                    "idempotency-key", // 미션 생성 (LUT-577/578)
+                    "x-content-language"); // 4개 밖 기기·브라우저 언어 — 사용자 글 번역 (LUT-895)
 
     @Autowired private WebApplicationContext context;
 
@@ -112,7 +113,8 @@ class SecurityConfigCorsTest {
                 "X-Timezone",
                 "X-Signup-Token",
                 "X-Device-Type",
-                "Idempotency-Key"
+                "Idempotency-Key",
+                "X-Content-Language"
             })
     @DisplayName("클라이언트가 붙이는 커스텀 헤더는 preflight 에서 허용된다")
     void preflight_allowsClientHeaders(String headerName) throws Exception {
@@ -133,6 +135,28 @@ class SecurityConfigCorsTest {
         String sent = "content-type,authorization,x-timezone,idempotency-key";
 
         MvcResult result = preflight(sent);
+        String allowed = result.getResponse().getHeader("Access-Control-Allow-Headers");
+
+        Assertions.assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        Assertions.assertThat(allowed).isNotNull();
+        String lowered = allowed.toLowerCase();
+        for (String header : sent.split(",")) {
+            Assertions.assertThat(lowered).contains(header);
+        }
+    }
+
+    @Test
+    @DisplayName("4개 밖 언어 사용자의 조회·묶음 번역 요청 헤더 조합(X-Content-Language 포함)이 한 번에 허용된다")
+    void preflight_allowsContentLanguageHeaderSet() throws Exception {
+        String sent = "content-type,authorization,x-timezone,x-content-language";
+
+        MvcResult result =
+                mockMvc.perform(
+                                options("/api/v1/translations")
+                                        .header(HttpHeaders.ORIGIN, ORIGIN)
+                                        .header("Access-Control-Request-Method", "POST")
+                                        .header("Access-Control-Request-Headers", sent))
+                        .andReturn();
         String allowed = result.getResponse().getHeader("Access-Control-Allow-Headers");
 
         Assertions.assertThat(result.getResponse().getStatus()).isEqualTo(200);

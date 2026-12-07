@@ -499,6 +499,11 @@ class AchievementControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("칭호 이름 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].display_name")
                                                                         .type(JsonFieldType.STRING)
@@ -522,6 +527,12 @@ class AchievementControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("칭호 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].rarity")
                                                                         .type(JsonFieldType.STRING)
@@ -655,6 +666,11 @@ class AchievementControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("칭호 이름 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "칭호 이름 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value[].display_name")
                                                                         .type(JsonFieldType.STRING)
@@ -678,6 +694,11 @@ class AchievementControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].rarity")
                                                                         .type(JsonFieldType.STRING)
@@ -823,6 +844,7 @@ class AchievementControllerTest {
                         .totalTitlesAcquired(5)
                         .rankingPoints(3500L)
                         .totalLikesReceived(120L)
+                        .totalLikesGiven(47L)
                         .friendCount(25)
                         .build();
 
@@ -905,6 +927,14 @@ class AchievementControllerTest {
                                                                                 "value.total_likes_received")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("받은 총 좋아요 수"),
+                                                                fieldWithPath(
+                                                                                "value.total_likes_given")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "LUT-890 좋아요를 누른 서로"
+                                                                                    + " 다른 게시물·댓글 수"
+                                                                                    + " (취소해도 줄지"
+                                                                                    + " 않는다)"),
                                                                 fieldWithPath("value.friend_count")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("친구 수"))

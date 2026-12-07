@@ -22,6 +22,15 @@ public interface UserRepository extends JpaRepository<Users, String> {
     List<Object[]> findCreatedAtsByIdIn(@Param("ids") java.util.Collection<String> ids);
 
     /**
+     * LUT-905: 공개 국가 묶음 조회 — (userId, countryCode) 쌍. 국기 표시를 켜고 국가가 있는 유저만 나온다({@code
+     * Users.getPublicCountryCode()} 와 같은 조건). 숨긴 유저의 국가는 결과에 없다.
+     */
+    @Query(
+            "SELECT u.id, u.countryCode FROM Users u WHERE u.id IN :ids"
+                    + " AND u.showCountryFlag = true AND u.countryCode IS NOT NULL")
+    List<Object[]> findPublicCountryCodesByIdIn(@Param("ids") java.util.Collection<String> ids);
+
+    /**
      * @deprecated JPA @Convert가 쿼리 파라미터에 적용되지 않아 암호화된 이메일 조회 실패. {@link
      *     #findByEncryptedEmailAndProvider(String, String)} 사용 권장.
      */
@@ -67,14 +76,22 @@ public interface UserRepository extends JpaRepository<Users, String> {
     Optional<Users> findActiveByProviderAndProviderUserId(
             @Param("provider") String provider, @Param("providerUserId") String providerUserId);
 
-    // 닉네임 중복 확인 (자신 제외)
-    boolean existsByNicknameAndIdNot(String nickname, String userId);
+    /**
+     * LUT-873: 닉네임 중복 확인 (자신 제외) — 대소문자를 구분하지 않는다(kiki = Kiki). DB 의 부분 유니크 인덱스 {@code
+     * uk_users_nickname_lower}(Flyway user V1_2_0_001)와 같은 {@code lower()} 비교.
+     */
+    @Query(
+            "SELECT COUNT(u) > 0 FROM Users u WHERE LOWER(u.nickname) = LOWER(:nickname) AND u.id"
+                    + " <> :userId")
+    boolean existsByNicknameIgnoreCaseAndIdNot(
+            @Param("nickname") String nickname, @Param("userId") String userId);
 
     // 사용자 존재 여부 확인 (특정 상태 제외)
     boolean existsByIdAndStatusNot(String id, UserStatus status);
 
-    // 닉네임 존재 여부 확인
-    boolean existsByNickname(String nickname);
+    /** LUT-873: 닉네임 존재 여부 확인 — 대소문자를 구분하지 않는다 */
+    @Query("SELECT COUNT(u) > 0 FROM Users u WHERE LOWER(u.nickname) = LOWER(:nickname)")
+    boolean existsByNicknameIgnoreCase(@Param("nickname") String nickname);
 
     // 닉네임으로 사용자 조회
     Optional<Users> findByNickname(String nickname);

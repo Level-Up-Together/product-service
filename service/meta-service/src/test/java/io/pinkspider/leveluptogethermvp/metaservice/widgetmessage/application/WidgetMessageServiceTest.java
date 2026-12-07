@@ -86,6 +86,7 @@ class WidgetMessageServiceTest {
                 " ",
                 "夜",
                 null,
+                null,
                 active,
                 sortOrder,
                 backgroundImageUrl);

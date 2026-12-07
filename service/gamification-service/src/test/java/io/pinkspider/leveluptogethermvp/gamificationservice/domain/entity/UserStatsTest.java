@@ -194,6 +194,199 @@ class UserStatsTest {
     }
 
     @Nested
+    @DisplayName("LUT-924 방어권을 놓친 날이 끝난 뒤 바로 쓴다 (shieldMissedDays)")
+    class EagerShieldTest {
+        private final LocalDate d1 = LocalDate.of(2026, 11, 1);
+
+        /** 11/1·2·3 을 실천했다 (마지막 실천 11/3, 연속 3일) */
+        private UserStats practiced3Days() {
+            UserStats stats = UserStats.builder().userId("u").build();
+            stats.recordPractice(d1, day -> true);
+            stats.recordPractice(d1.plusDays(1), day -> true);
+            stats.recordPractice(d1.plusDays(2), day -> true);
+            return stats;
+        }
+
+        @Test
+        @DisplayName("연속이 이어진 마지막 날 — 실천 이력이 없으면 null, 방어된 날이 뒤에 있으면 그 날")
+        void coveredThrough() {
+            assertThat(UserStats.builder().userId("u").build().practiceCoveredThrough()).isNull();
+            UserStats stats = practiced3Days();
+            assertThat(stats.practiceCoveredThrough()).isEqualTo(d1.plusDays(2));
+            stats.shieldMissedDays(d1.plusDays(4), day -> true);
+            assertThat(stats.practiceCoveredThrough()).isEqualTo(d1.plusDays(3));
+        }
+
+        @Test
+        @DisplayName("어제(11/4)를 놓쳤으면 방어권 1개로 덮는다 — 연속 일수·마지막 실천일은 그대로, 다시 불러도 한 번만")
+        void shieldsYesterday_once() {
+            UserStats stats = practiced3Days();
+            LocalDate today = d1.plusDays(4); // 11/5
+
+            assertThat(stats.shieldMissedDays(today, day -> true)).containsExactly(d1.plusDays(3));
+            assertThat(stats.getPracticeStreak()).isEqualTo(3);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(d1.plusDays(2));
+            assertThat(stats.getPracticeShieldMonth()).isEqualTo("2026-11");
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(stats.getLastPracticeShieldDate()).isEqualTo(d1.plusDays(3));
+
+            assertThat(stats.shieldMissedDays(today, day -> true)).isEmpty();
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("이틀째도 덮고(2개), 사흘째는 덮지 않는다 — 연속이 끊겨 조회 값이 0 이 된다")
+        void secondDayShielded_thirdDayBreaks() {
+            UserStats stats = practiced3Days();
+            stats.shieldMissedDays(d1.plusDays(4), day -> true); // 11/4 방어
+            assertThat(stats.shieldMissedDays(d1.plusDays(5), day -> true))
+                    .containsExactly(d1.plusDays(4)); // 11/5 방어
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(2);
+            assertThat(stats.practiceViewAsOf(d1.plusDays(5), day -> true, true).currentDays())
+                    .isEqualTo(3);
+
+            assertThat(stats.shieldMissedDays(d1.plusDays(6), day -> true)).isEmpty(); // 11/6 은 3일째
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(2);
+            assertThat(stats.getLastPracticeShieldDate()).isEqualTo(d1.plusDays(4));
+            assertThat(stats.practiceViewAsOf(d1.plusDays(6), day -> true, true).currentDays())
+                    .isZero();
+        }
+
+        @Test
+        @DisplayName("구독자가 아니었거나 그 달 방어권을 다 썼으면 덮지 않는다 — 값이 바뀌지 않는다")
+        void notShieldable_noChange() {
+            UserStats free = practiced3Days();
+            assertThat(free.shieldMissedDays(d1.plusDays(4), day -> false)).isEmpty();
+            assertThat(free.getPracticeShieldsUsed()).isZero();
+            assertThat(free.getLastPracticeShieldDate()).isNull();
+
+            UserStats usedUp = practiced3Days();
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    usedUp, "practiceShieldMonth", "2026-11");
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    usedUp, "practiceShieldsUsed", 2);
+            assertThat(usedUp.shieldMissedDays(d1.plusDays(4), day -> true)).isEmpty();
+            assertThat(usedUp.getPracticeShieldsUsed()).isEqualTo(2);
+
+            // 어제 실천했으면 놓친 날이 없다
+            assertThat(practiced3Days().shieldMissedDays(d1.plusDays(3), day -> true)).isEmpty();
+            // 실천 이력이 없으면 지킬 연속이 없다
+            assertThat(UserStats.builder().userId("u").build().shieldMissedDays(d1, day -> true))
+                    .isEmpty();
+        }
+
+        @Test
+        @DisplayName("달이 바뀌면 다시 2개 — 11/30 방어(11월 2개째) 뒤 12/1 도 12월 방어권으로 덮는다")
+        void newMonthNewShields() {
+            UserStats stats = UserStats.builder().userId("u").build();
+            stats.recordPractice(LocalDate.of(2026, 11, 29), day -> true);
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    stats, "practiceShieldMonth", "2026-11");
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    stats, "practiceShieldsUsed", 1);
+
+            assertThat(stats.shieldMissedDays(LocalDate.of(2026, 12, 1), day -> true))
+                    .containsExactly(LocalDate.of(2026, 11, 30));
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(2);
+            assertThat(stats.shieldMissedDays(LocalDate.of(2026, 12, 2), day -> true))
+                    .containsExactly(LocalDate.of(2026, 12, 1));
+            assertThat(stats.getPracticeShieldMonth()).isEqualTo("2026-12");
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("방어된 다음 날 실천하면 그대로 +1 — 방어권을 한 번 더 쓰지 않는다")
+        void practiceAfterShield_continues() {
+            UserStats stats = practiced3Days();
+            stats.shieldMissedDays(d1.plusDays(4), day -> true); // 11/4 방어
+
+            assertThat(stats.recordPractice(d1.plusDays(4), day -> true)).isEmpty(); // 11/5 실천
+            assertThat(stats.getPracticeStreak()).isEqualTo(4);
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(d1.plusDays(4));
+        }
+
+        @Test
+        @DisplayName("배치가 하루를 놓쳤으면 실천 때 남은 날만 덮는다 — 11/4 는 이미 방어, 11/5 만 새로")
+        void practiceCoversOnlyRemainingDays() {
+            UserStats stats = practiced3Days();
+            stats.shieldMissedDays(d1.plusDays(4), day -> true); // 11/4 방어
+
+            assertThat(stats.recordPractice(d1.plusDays(5), day -> true))
+                    .containsExactly(d1.plusDays(4)); // 11/6 실천 — 11/5 를 덮는다
+            assertThat(stats.getPracticeStreak()).isEqualTo(4);
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("이틀을 방어한 뒤 하루를 더 놓치고 실천하면 1 부터 — 연속 최대 2일은 이미 방어된 날도 센다")
+        void threeMissedDaysAcrossBatchAndPractice() {
+            UserStats stats = practiced3Days();
+            stats.shieldMissedDays(d1.plusDays(4), day -> true); // 11/4
+            stats.shieldMissedDays(d1.plusDays(5), day -> true); // 11/5
+
+            assertThat(stats.recordPractice(d1.plusDays(6), day -> true)).isEmpty(); // 11/7 실천
+            assertThat(stats.getPracticeStreak()).isEqualTo(1);
+            assertThat(stats.getMaxPracticeStreak()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("이미 방어된 날에 늦게 도착한 완료는 무시한다 — 그날은 방어된 날로 남는다")
+        void latePracticeOnShieldedDay_ignored() {
+            UserStats stats = practiced3Days();
+            stats.shieldMissedDays(d1.plusDays(4), day -> true); // 11/4 방어
+
+            assertThat(stats.recordPractice(d1.plusDays(3), day -> true)).isEmpty();
+            assertThat(stats.getPracticeStreak()).isEqualTo(3);
+            assertThat(stats.getLastPracticeDate()).isEqualTo(d1.plusDays(2));
+            assertThat(stats.getLastPracticeShieldDate()).isEqualTo(d1.plusDays(3));
+        }
+
+        @Test
+        @DisplayName("방어한 뒤의 조회는 같은 날을 두 번 세지 않는다 — 현재 3일, 남은 방어권 1개, 마지막 방어일 어제")
+        void viewAfterShield_noDoubleCount() {
+            UserStats stats = practiced3Days();
+            LocalDate today = d1.plusDays(4);
+            stats.shieldMissedDays(today, day -> true);
+
+            assertThat(stats.practiceViewAsOf(today, day -> true, true))
+                    .isEqualTo(new UserStats.PracticeView(3, 1, d1.plusDays(3)));
+        }
+
+        @Test
+        @DisplayName("실천이 한꺼번에 덮은 날과 이력 재계산이 덮은 날을 돌려준다(방어 기록용)")
+        void returnsShieldedDays() {
+            UserStats lazy = practiced3Days();
+            assertThat(lazy.recordPractice(d1.plusDays(5), day -> true))
+                    .containsExactly(d1.plusDays(3), d1.plusDays(4));
+            assertThat(lazy.recordPractice(d1.plusDays(6), day -> true)).isEmpty();
+            assertThat(lazy.recordPractice(null, day -> true)).isEmpty();
+
+            UserStats rebuilt = UserStats.builder().userId("u").build();
+            assertThat(
+                            rebuilt.rebuildPracticeStreak(
+                                    java.util.List.of(
+                                            d1, d1.plusDays(2), d1.plusDays(3), d1.plusDays(5)),
+                                    day -> true))
+                    .containsExactly(d1.plusDays(1), d1.plusDays(4));
+            assertThat(rebuilt.rebuildPracticeStreak(java.util.List.of(), day -> true)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("그날 실천을 취소하면 그 실천이 덮은 방어도 되돌아간다 — 배치가 먼저 덮은 날은 남는다")
+        void undoKeepsBatchShield() {
+            UserStats stats = practiced3Days();
+            stats.shieldMissedDays(d1.plusDays(4), day -> true); // 배치: 11/4 방어
+            stats.recordPractice(d1.plusDays(5), day -> true); // 11/6 실천 — 11/5 를 덮는다
+
+            assertThat(stats.undoPractice(d1.plusDays(5))).isTrue();
+            assertThat(stats.getPracticeStreak()).isEqualTo(3);
+            assertThat(stats.getPracticeShieldsUsed()).isEqualTo(1);
+            assertThat(stats.practiceCoveredThrough()).isEqualTo(d1.plusDays(3));
+        }
+    }
+
+    @Nested
     @DisplayName("LUT-723 구독자 연속 실천 방어권")
     class PracticeShieldTest {
         private final LocalDate d1 = LocalDate.of(2026, 11, 1);

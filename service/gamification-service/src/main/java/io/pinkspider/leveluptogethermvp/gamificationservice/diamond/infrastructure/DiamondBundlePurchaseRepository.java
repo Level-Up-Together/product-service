@@ -3,12 +3,14 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.diamond.infrastruct
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.DiamondPaymentHistoryRow;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.entity.DiamondBundlePurchase;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.enums.DiamondPurchaseStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -21,6 +23,33 @@ public interface DiamondBundlePurchaseRepository
 
     /** LUT-404: 번들 삭제 가드 — 결제 기록(재무 증적)이 있는 번들은 하드 삭제를 거부한다. */
     boolean existsByBundleId(Long bundleId);
+
+    /** LUT-887: 환불 처리용 — 같은 결제 건의 동시 처리(스토어 알림 재전송·운영자 수동)를 행 잠금으로 줄 세운다 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.id = :id")
+    Optional<DiamondBundlePurchase> findByIdForUpdate(@Param("id") Long id);
+
+    /** LUT-887: 환불 처리용 — 스토어 거래 ID(iOS transactionId / Android purchaseToken)로 찾아 잠근다 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+            "SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.storeTransactionId ="
+                    + " :storeTransactionId")
+    Optional<DiamondBundlePurchase> findByStoreTransactionIdForUpdate(
+            @Param("storeTransactionId") String storeTransactionId);
+
+    /**
+     * LUT-887: 선물 보내기용 — 유저의 결제 건 전부를 <b>잠그고</b>({@code FOR UPDATE}) 읽는다. 환불된 건도 포함한다(환불돼도 지급한 핑크는
+     * 회수하지 않으므로 "핑크가 들어온 순서" 에는 그대로 남는다).
+     *
+     * <p>잠그는 이유: 환불 처리({@link #findByIdForUpdate})와 같은 행을 잡아 두 일을 줄 세운다. 환불이 먼저면 보내기는 그 건을 {@code
+     * REFUNDED} 로 읽어 거절하고, 보내기가 먼저면 환불은 커밋된 선물 출처를 보고 회수한다 — 잠그지 않으면 보내기가 {@code PAID} 로 읽은 사이 환불이
+     * "걸린 선물 없음" 으로 끝나 그 선물이 영영 회수되지 않는다. 잠금 순서는 ID 오름차순(같은 유저의 보내기끼리 교착하지 않게).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+            "SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.userId = :userId ORDER BY dbp.id"
+                    + " ASC")
+    List<DiamondBundlePurchase> findByUserIdForUpdate(@Param("userId") String userId);
 
     /**
      * LUT-401: 어드민 결제이력 — 닉네임 필터 없음(기간/플랫폼/상품/상태만). keyword 미입력이거나 닉네임 매칭 결과가 없을 때 사용한다(닉네임 매칭 시엔

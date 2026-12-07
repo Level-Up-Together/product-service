@@ -2,8 +2,10 @@ package io.pinkspider.leveluptogethermvp.notificationservice.application;
 
 import static io.pinkspider.global.test.TestReflectionUtils.setId;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -12,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.NotificationType;
+import io.pinkspider.global.messaging.dto.AppPushMessageDto;
 import io.pinkspider.global.messaging.producer.AppPushMessageProducer;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.NotificationPreferenceRequest;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.NotificationPreferenceResponse;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -37,6 +41,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
@@ -61,6 +67,8 @@ class NotificationServiceTest {
             realtimePublisher;
 
     @Mock private NotificationCreator notificationCreator;
+
+    @Mock private NotificationPushMarkReverter pushMarkReverter;
 
     @InjectMocks private NotificationService notificationService;
 
@@ -289,6 +297,117 @@ class NotificationServiceTest {
     }
 
     @Nested
+    @DisplayName("푸시 적재는 커밋 뒤 (LUT-891)")
+    class EnqueueAfterCommitTest {
+
+        private Notification givenPushableNotification() {
+            NotificationPreference preference = createTestPreference(1L, TEST_USER_ID);
+            Notification savedNotification =
+                    createTestNotification(7L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(preference));
+            when(notificationRepository.save(any(Notification.class)))
+                    .thenReturn(savedNotification);
+            return savedNotification;
+        }
+
+        private void runInSynchronization(Runnable body) {
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                body.run();
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+
+        private void commit() {
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+        }
+
+        @Test
+        @DisplayName("활성 트랜잭션 안에서는 커밋 전에 적재하지 않고, is_pushed 는 커밋에 함께 실리도록 미리 마킹한다")
+        void enqueuesOnlyAfterCommit() {
+            Notification saved = givenPushableNotification();
+
+            runInSynchronization(
+                    () -> {
+                        notificationService.createNotification(
+                                TEST_USER_ID, NotificationType.CONTENT_REPORTED, "테스트", "메시지");
+
+                        // 커밋 전 — 컨슈머가 미읽음 수를 셀 때 이 알림이 아직 안 보일 수 있으니 적재하지 않는다
+                        verify(appPushMessageProducer, never()).sendMessage(any());
+                        assertThat(saved.getIsPushed()).isTrue();
+                        assertThat(saved.getPushedAt()).isNotNull();
+
+                        commit();
+                    });
+
+            ArgumentCaptor<AppPushMessageDto> captor =
+                    ArgumentCaptor.forClass(AppPushMessageDto.class);
+            verify(appPushMessageProducer).sendMessage(captor.capture());
+            assertThat(captor.getValue().getUserId()).isEqualTo(TEST_USER_ID);
+            assertThat(captor.getValue().getNotificationType()).isEqualTo("CONTENT_REPORTED");
+            verify(pushMarkReverter, never()).revert(any());
+        }
+
+        @Test
+        @DisplayName("커밋되지 않으면(롤백) 푸시를 적재하지 않는다")
+        void rollback_doesNotEnqueue() {
+            givenPushableNotification();
+
+            runInSynchronization(
+                    () -> {
+                        notificationService.createNotification(
+                                TEST_USER_ID, NotificationType.CONTENT_REPORTED, "테스트", "메시지");
+                        TransactionSynchronizationManager.getSynchronizations()
+                                .forEach(
+                                        s ->
+                                                s.afterCompletion(
+                                                        TransactionSynchronization
+                                                                .STATUS_ROLLED_BACK));
+                    });
+
+            verify(appPushMessageProducer, never()).sendMessage(any());
+        }
+
+        @Test
+        @DisplayName("커밋 뒤 적재가 실패하면 is_pushed 를 새 트랜잭션에서 되돌린다")
+        void enqueueFailsAfterCommit_revertsMark() {
+            givenPushableNotification();
+            doThrow(new RuntimeException("stream down"))
+                    .when(appPushMessageProducer)
+                    .sendMessage(any());
+
+            runInSynchronization(
+                    () -> {
+                        notificationService.createNotification(
+                                TEST_USER_ID, NotificationType.CONTENT_REPORTED, "테스트", "메시지");
+                        commit();
+                    });
+
+            verify(pushMarkReverter).revert(7L);
+        }
+
+        @Test
+        @DisplayName("되돌리기마저 실패해도 커밋 뒤 콜백은 예외를 던지지 않는다")
+        void revertFails_swallowed() {
+            givenPushableNotification();
+            doThrow(new RuntimeException("stream down"))
+                    .when(appPushMessageProducer)
+                    .sendMessage(any());
+            doThrow(new RuntimeException("db down")).when(pushMarkReverter).revert(7L);
+
+            runInSynchronization(
+                    () -> {
+                        notificationService.createNotification(
+                                TEST_USER_ID, NotificationType.CONTENT_REPORTED, "테스트", "메시지");
+                        assertThatCode(this::commit).doesNotThrowAnyException();
+                    });
+        }
+    }
+
+    @Nested
     @DisplayName("getNotifications 테스트")
     class GetNotificationsTest {
 
@@ -490,12 +609,43 @@ class NotificationServiceTest {
 
             when(notificationRepository.findById(notificationId))
                     .thenReturn(Optional.of(notification));
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(2);
 
             // when
             notificationService.deleteNotification(TEST_USER_ID, notificationId);
 
             // then
             verify(notificationRepository).delete(notification);
+            // LUT-891: 미읽음 알림을 지우면 남은 미읽음 수로 아이콘 숫자를 맞춘다
+            verify(deviceTokenService).syncBadgeCount(TEST_USER_ID, 2);
+        }
+
+        @Test
+        @DisplayName("LUT-891: 읽은 알림을 지우면 미읽음 수가 그대로라 아이콘 숫자를 다시 맞추지 않는다")
+        void deleteNotification_read_noBadgeSync() {
+            Notification notification =
+                    createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
+            notification.markAsRead();
+            when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
+
+            notificationService.deleteNotification(TEST_USER_ID, 1L);
+
+            verify(notificationRepository).delete(notification);
+            verify(notificationRepository, never()).countUnreadByUserId(anyString());
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
+        }
+
+        @Test
+        @DisplayName("LUT-891: 만료된 미읽음 알림은 summary 에 안 잡히므로 지워도 다시 맞추지 않는다")
+        void deleteNotification_expiredUnread_noBadgeSync() {
+            Notification notification =
+                    createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
+            notification.setExpiresAt(LocalDateTime.now().minusDays(1));
+            when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
+
+            notificationService.deleteNotification(TEST_USER_ID, 1L);
+
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
         }
 
         @Test
@@ -566,6 +716,35 @@ class NotificationServiceTest {
 
             // then
             assertThat(result).isZero();
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
+        }
+
+        @Test
+        @DisplayName("LUT-891: 지운 알림 중 미읽음을 가진 유저마다 남은 미읽음 수로 아이콘 숫자를 맞춘다")
+        void deleteByReference_syncsEachUnreadOwner() {
+            when(notificationRepository.findUnreadUserIdsByReference("FRIEND_REQUEST", 100L))
+                    .thenReturn(List.of("user-a", "user-b"));
+            when(notificationRepository.deleteByReference("FRIEND_REQUEST", 100L)).thenReturn(3);
+            when(notificationRepository.countUnreadByUserId("user-a")).thenReturn(0);
+            when(notificationRepository.countUnreadByUserId("user-b")).thenReturn(5);
+
+            int result = notificationService.deleteByReference("FRIEND_REQUEST", 100L);
+
+            assertThat(result).isEqualTo(3);
+            verify(deviceTokenService).syncBadgeCount("user-a", 0);
+            verify(deviceTokenService).syncBadgeCount("user-b", 5);
+        }
+
+        @Test
+        @DisplayName("LUT-891: 지운 알림이 모두 읽은 것이면 아이콘 숫자를 다시 맞추지 않는다")
+        void deleteByReference_onlyReadDeleted_noBadgeSync() {
+            when(notificationRepository.findUnreadUserIdsByReference("FRIEND_REQUEST", 100L))
+                    .thenReturn(List.of());
+            when(notificationRepository.deleteByReference("FRIEND_REQUEST", 100L)).thenReturn(1);
+
+            notificationService.deleteByReference("FRIEND_REQUEST", 100L);
+
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
         }
     }
 
@@ -1599,7 +1778,7 @@ class NotificationServiceTest {
                     messageEn,
                     messageAr,
                     messageJa,
-                    "/mypage/inventory");
+                    "/mypage/alarm");
         }
 
         @Test
@@ -1643,7 +1822,53 @@ class NotificationServiceTest {
             verify(notificationRepository).save(captor.capture());
             assertThat(captor.getValue().getTitle()).isEqualTo("시련의 장미");
             assertThat(captor.getValue().getMessage()).isEqualTo("루미님, 시련의 장미가 부르고 있어요.");
-            assertThat(captor.getValue().getActionUrl()).isEqualTo("/mypage/inventory");
+            // LUT-908: 발송기가 넘긴 링크(알림 목록)가 그대로 저장된다 — kernel 타입의 링크 패턴(인벤토리)을 쓰지 않는다
+            assertThat(captor.getValue().getActionUrl()).isEqualTo("/mypage/alarm");
+        }
+
+        @Test
+        @DisplayName("LUT-918: 수신자 언어가 zh 면 중국어(간체) 아이템명·대사를 쓰고, 중국어 값이 없으면 대표 값(한국어)")
+        void chineseLocale() {
+            NotificationPreference preference = createTestPreference(1L, TEST_USER_ID);
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(preference));
+            io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users user =
+                    io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users
+                            .builder()
+                            .nickname("小明")
+                            .preferredLocale("zh")
+                            .build();
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(notificationRepository.save(any(Notification.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            notificationService.sendEquippedItemPush(
+                    new io.pinkspider.global.event.EquippedItemPushDueEvent(
+                            TEST_USER_ID,
+                            100L,
+                            1L,
+                            "시련의 장미",
+                            "Rose",
+                            "وردة",
+                            "バラ",
+                            "试炼玫瑰",
+                            "{nickname}님, 안녕",
+                            "en",
+                            "ar",
+                            "ja",
+                            "{nickname}，试炼玫瑰在呼唤你。",
+                            "/mypage/alarm"));
+            notificationService.sendEquippedItemPush(
+                    event("{nickname}님, 시련의 장미가 부르고 있어요.", "en", "ar", "ja"));
+
+            org.mockito.ArgumentCaptor<Notification> captor =
+                    org.mockito.ArgumentCaptor.forClass(Notification.class);
+            verify(notificationRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+            assertThat(captor.getAllValues().get(0).getTitle()).isEqualTo("试炼玫瑰");
+            assertThat(captor.getAllValues().get(0).getMessage()).isEqualTo("小明，试炼玫瑰在呼唤你。");
+            assertThat(captor.getAllValues().get(1).getTitle()).isEqualTo("시련의 장미");
+            assertThat(captor.getAllValues().get(1).getMessage())
+                    .isEqualTo("小明님, 시련의 장미가 부르고 있어요.");
         }
     }
 }

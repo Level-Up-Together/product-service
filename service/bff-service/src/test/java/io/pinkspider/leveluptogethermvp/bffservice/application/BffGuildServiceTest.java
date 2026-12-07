@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildListDataResponse;
 import io.pinkspider.leveluptogethermvp.chatservice.application.GuildChatActivityQueryService;
@@ -153,7 +154,7 @@ class BffGuildServiceTest {
             Page<GuildPostListResponse> postPage =
                     new PageImpl<>(List.of(testPostResponse), PageRequest.of(0, 20), 1);
 
-            when(guildQueryService.getGuild(1L, testUserId)).thenReturn(testGuildResponse);
+            when(guildQueryService.getGuild(1L, testUserId, null)).thenReturn(testGuildResponse);
             when(guildQueryService.getGuildMembers(1L, testUserId))
                     .thenReturn(List.of(testMemberResponse));
             when(guildPostService.getPosts(anyLong(), anyString(), any(), any()))
@@ -181,7 +182,7 @@ class BffGuildServiceTest {
             Page<GuildPostListResponse> postPage =
                     new PageImpl<>(List.of(testPostResponse), PageRequest.of(0, 20), 1);
 
-            when(guildQueryService.getGuild(1L, otherUserId)).thenReturn(testGuildResponse);
+            when(guildQueryService.getGuild(1L, otherUserId, null)).thenReturn(testGuildResponse);
             when(guildQueryService.getGuildMembers(1L, otherUserId))
                     .thenReturn(List.of(testMemberResponse));
             when(guildPostService.getPosts(anyLong(), anyString(), any(), any()))
@@ -201,7 +202,7 @@ class BffGuildServiceTest {
         @DisplayName("길드 조회 실패 시 guild가 null")
         void getGuildDetail_guildFetchFailed() {
             // given
-            when(guildQueryService.getGuild(1L, testUserId))
+            when(guildQueryService.getGuild(1L, testUserId, null))
                     .thenThrow(new RuntimeException("조회 실패"));
             when(guildQueryService.getGuildMembers(1L, testUserId))
                     .thenReturn(List.of(testMemberResponse));
@@ -215,6 +216,75 @@ class BffGuildServiceTest {
             // then
             assertThat(response).isNotNull();
             assertThat(response.getGuild()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-894: Accept-Language 를 길드 상세(이름·소개 번역)와 게시글 목록(번역)에 넘긴다")
+        void getGuildDetail_passesLocale() {
+            when(guildQueryService.getGuild(1L, testUserId, "ja")).thenReturn(testGuildResponse);
+            when(guildQueryService.getGuildMembers(1L, testUserId))
+                    .thenReturn(List.of(testMemberResponse));
+            when(guildPostService.getPosts(eq(1L), eq(testUserId), any(), eq("ja")))
+                    .thenReturn(Page.empty());
+
+            GuildDetailDataResponse response =
+                    bffGuildService.getGuildDetail(1L, testUserId, 0, 20, "ja");
+
+            assertThat(response.getGuild()).isSameAs(testGuildResponse);
+            verify(guildPostService).getPosts(eq(1L), eq(testUserId), any(), eq("ja"));
+        }
+
+        @Test
+        @DisplayName("LUT-895: 다른 스레드에서 조회해도 이 요청의 기기·브라우저 언어(X-Content-Language)가 보인다")
+        void getGuildDetail_propagatesContentLanguageToWorkers() throws Exception {
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                BffGuildService threaded =
+                        new BffGuildService(
+                                guildQueryService,
+                                guildPostService,
+                                feedQueryService,
+                                guildChatActivityQueryService,
+                                guildMissionActivityQueryService,
+                                pool,
+                                30,
+                                30);
+                java.util.Map<String, String> seen = new java.util.concurrent.ConcurrentHashMap<>();
+                when(guildQueryService.getGuild(1L, testUserId, "en"))
+                        .thenAnswer(
+                                inv -> {
+                                    seen.put(
+                                            "guild",
+                                            ContentLocaleContextHolder.targetLocale("en")
+                                                    + "@"
+                                                    + Thread.currentThread().getName());
+                                    return testGuildResponse;
+                                });
+                when(guildQueryService.getGuildMembers(1L, testUserId))
+                        .thenReturn(List.of(testMemberResponse));
+                when(guildPostService.getPosts(eq(1L), eq(testUserId), any(), eq("en")))
+                        .thenAnswer(
+                                inv -> {
+                                    seen.put(
+                                            "posts", ContentLocaleContextHolder.targetLocale("en"));
+                                    return Page.empty();
+                                });
+
+                ContentLocaleContextHolder.setFromHeader("es-MX");
+                try {
+                    threaded.getGuildDetail(1L, testUserId, 0, 20, "en");
+                } finally {
+                    ContentLocaleContextHolder.reset();
+                }
+
+                assertThat(seen.get("guild"))
+                        .startsWith("es@")
+                        .doesNotEndWith("@" + Thread.currentThread().getName());
+                assertThat(seen.get("posts")).isEqualTo("es");
+            } finally {
+                pool.shutdownNow();
+            }
         }
     }
 

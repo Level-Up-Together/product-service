@@ -21,6 +21,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.epages.restdocs.apispec.SimpleType;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.missionservice.api.exception.MissionExecutionCancelException;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionExecutionCancelService;
@@ -737,6 +738,13 @@ class MissionExecutionControllerTest {
                                                                 .completedAt(today.atTime(9, 0))
                                                                 .missionType("GUILD")
                                                                 .executionDate(todayStr)
+                                                                .translation(
+                                                                        TranslationInfo.translated(
+                                                                                "30-day workout"
+                                                                                    + " challenge",
+                                                                                null,
+                                                                                "ko",
+                                                                                "en"))
                                                                 .build(),
                                                         DailyMission.builder()
                                                                 .missionId(2L)
@@ -774,6 +782,7 @@ class MissionExecutionControllerTest {
                                                         .milestone(3)
                                                         .build())))
                         .completedDates(List.of(yesterdayStr, todayStr))
+                        .shieldedDates(List.of(today.minusDays(2).toString()))
                         .build();
 
         when(executionQueryService.getMonthlyCalendarData(
@@ -951,12 +960,62 @@ class MissionExecutionControllerTest {
                                                                                     + " 다르다 (LUT-850)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.daily_missions.*[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "미션 이름 번역 (LUT-914)"
+                                                                                    + " — 다른 사람이 만든"
+                                                                                    + " 미션(길드 미션"
+                                                                                    + " 등)에만. 내가 만든"
+                                                                                    + " 미션에는 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 이름"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역 대상 언어 (번역됐을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역 여부 — false 면 원문"
+                                                                                        + " 그대로")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.completed_dates[]")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
                                                                                 "완료된 미션이 있는 날짜 목록"
                                                                                     + " (캘린더"
-                                                                                    + " 하이라이트용)"))
+                                                                                    + " 하이라이트용)"),
+                                                                fieldWithPath(
+                                                                                "value.shielded_dates[]")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "LUT-924: 연속 실천"
+                                                                                    + " 방어권이 쓰인 날짜"
+                                                                                    + " 목록 (yyyy-MM-dd,"
+                                                                                    + " 유저 로컬 날짜,"
+                                                                                    + " 오름차순 — 캘린더가"
+                                                                                    + " 실천한 날과 다른"
+                                                                                    + " 색으로 표시)"))
                                                         .build())));
 
         // then
@@ -978,6 +1037,7 @@ class MissionExecutionControllerTest {
                         .dailyRewards(Map.of())
                         .dailyMissions(Map.of())
                         .completedDates(List.of())
+                        .shieldedDates(List.of())
                         .build();
 
         when(executionQueryService.getMonthlyCalendarData(
@@ -1053,7 +1113,13 @@ class MissionExecutionControllerTest {
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
                                                                                 "완료된 미션이 있는 날짜 목록"
-                                                                                    + " (빈 배열)"))
+                                                                                    + " (빈 배열)"),
+                                                                fieldWithPath(
+                                                                                "value.shielded_dates[]")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "연속 실천 방어권이 쓰인 날짜"
+                                                                                    + " 목록 (빈 배열)"))
                                                         .build())));
 
         // then
@@ -1085,6 +1151,12 @@ class MissionExecutionControllerTest {
                                                         .visibility("PUBLIC")
                                                         .isVisible(true)
                                                         .missionType("GUILD")
+                                                        .translation(
+                                                                TranslationInfo.translated(
+                                                                        "30-day workout challenge",
+                                                                        null,
+                                                                        "ko",
+                                                                        "en"))
                                                         .build(),
                                                 WeeklyCalendarResponse.CalendarMission.builder()
                                                         .expEarned(30)
@@ -1238,6 +1310,46 @@ class MissionExecutionControllerTest {
                                                                                     + " — 길드 색상"
                                                                                     + " 판별용, 비노출 시"
                                                                                     + " 미포함 (LUT-434)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "미션 이름 번역 (LUT-914)"
+                                                                                    + " — 다른 사람의"
+                                                                                    + " 프로필에서 보이는"
+                                                                                    + " 미션에만. 본인"
+                                                                                    + " 프로필·비노출"
+                                                                                    + " 미션에는 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 이름"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역 대상 언어 (번역됐을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.daily_missions.*[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역 여부 — false 면 원문"
+                                                                                        + " 그대로")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.completed_dates[]")

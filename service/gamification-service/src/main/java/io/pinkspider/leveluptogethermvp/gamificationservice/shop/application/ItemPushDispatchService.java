@@ -75,6 +75,13 @@ public class ItemPushDispatchService {
     static final int MORNING_AFTER_MORNING_DAYS = SEND_INTERVAL_DAYS + 1;
 
     /**
+     * 푸시·알림을 눌렀을 때 여는 화면 = 알림 목록(LUT-908). 아이템이 건네는 말은 알림 목록에서 다시 읽는 것이고, 목록에 들어가야 미읽음 표시와 앱 아이콘
+     * 숫자가 정리된다. 예전 값은 인벤토리({@code /mypage/inventory}) — 구매·지급·선물 알림은 지금도 인벤토리다. kernel {@code
+     * NotificationType.EQUIPPED_ITEM_PUSH} 의 링크 패턴은 이 타입에서 쓰이지 않는다(여기서 넘긴 값이 그대로 저장된다).
+     */
+    static final String ACTION_URL = "/mypage/alarm";
+
+    /**
      * 한 유저의 한 슬롯 발송 시도. 하루 1건 → 슬롯 조건 → (INACTIVE) 백오프 → 간격·로테이션 → 대사 선택 후, 발송 대상이면 send_log 를 먼저
      * 선점하고 이벤트를 발행한다.
      *
@@ -226,11 +233,13 @@ public class ItemPushDispatchService {
                         item.getNameEn(),
                         item.getNameAr(),
                         item.getNameJa(),
+                        item.getNameZh(),
                         picked.getMessage(),
                         picked.getMessageEn(),
                         picked.getMessageAr(),
                         picked.getMessageJa(),
-                        "/mypage/inventory"));
+                        picked.getMessageZh(),
+                        ACTION_URL));
         return ItemPushDispatchOutcome.SENT;
     }
 

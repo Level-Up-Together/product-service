@@ -26,10 +26,12 @@ public class MissionTemplateResponse {
     private String titleEn;
     private String titleAr;
     private String titleJa;
+    private String titleZh;
     private String description;
     private String descriptionEn;
     private String descriptionAr;
     private String descriptionJa;
+    private String descriptionZh;
     private MissionVisibility visibility;
     private MissionSource source;
     private MissionParticipationType participationType;
@@ -63,10 +65,12 @@ public class MissionTemplateResponse {
                 .titleEn(template.getTitleEn())
                 .titleAr(template.getTitleAr())
                 .titleJa(template.getTitleJa())
+                .titleZh(template.getTitleZh())
                 .description(template.getLocalizedDescription(locale))
                 .descriptionEn(template.getDescriptionEn())
                 .descriptionAr(template.getDescriptionAr())
                 .descriptionJa(template.getDescriptionJa())
+                .descriptionZh(template.getDescriptionZh())
                 .visibility(template.getVisibility())
                 .source(template.getSource())
                 .participationType(template.getParticipationType())

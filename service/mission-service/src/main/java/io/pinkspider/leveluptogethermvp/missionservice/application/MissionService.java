@@ -61,6 +61,7 @@ public class MissionService {
     private final io.pinkspider.global.facade.UserQueryFacade userQueryFacadeService;
     private final ApplicationEventPublisher eventPublisher;
     private final ReportService reportService;
+    private final MissionTranslator missionTranslator;
 
     @Transactional(transactionManager = "missionTransactionManager")
     public MissionResponse createMission(String creatorId, MissionCreateRequest request) {
@@ -195,10 +196,12 @@ public class MissionService {
                         .titleEn(template.getTitleEn())
                         .titleAr(template.getTitleAr())
                         .titleJa(template.getTitleJa())
+                        .titleZh(template.getTitleZh())
                         .description(template.getDescription())
                         .descriptionEn(template.getDescriptionEn())
                         .descriptionAr(template.getDescriptionAr())
                         .descriptionJa(template.getDescriptionJa())
+                        .descriptionZh(template.getDescriptionZh())
                         .status(MissionStatus.DRAFT)
                         // LUT-257: 미션북에서 추가한 미션은 무조건 공개
                         .visibility(MissionVisibility.PUBLIC)
@@ -272,6 +275,7 @@ public class MissionService {
                         .titleEn(recommended.getTitleEn())
                         .titleAr(recommended.getTitleAr())
                         .titleJa(recommended.getTitleJa())
+                        .titleZh(recommended.getTitleZh())
                         .status(MissionStatus.DRAFT)
                         .visibility(MissionVisibility.PUBLIC)
                         .type(MissionType.PERSONAL)
@@ -305,7 +309,21 @@ public class MissionService {
 
     /** LUT-255: locale에 맞는 title/description/categoryName으로 미션 상세 조회 */
     public MissionResponse getMission(Long missionId, String locale) {
+        return buildMissionDetail(missionId, findMissionById(missionId), locale);
+    }
+
+    /**
+     * LUT-894: 미션 상세 + 번역 — 다른 사람이 만든 미션(길드 미션 등)은 읽는 사람 언어로 번역한 제목·설명을 {@code translation} 에 싣는다.
+     * 내가 만든 미션은 원문.
+     */
+    public MissionResponse getMission(Long missionId, String locale, String viewerId) {
         Mission mission = findMissionById(missionId);
+        MissionResponse response = buildMissionDetail(missionId, mission, locale);
+        missionTranslator.apply(List.of(mission), List.of(response), viewerId, locale);
+        return response;
+    }
+
+    private MissionResponse buildMissionDetail(Long missionId, Mission mission, String locale) {
         int participantCount = (int) participantRepository.countActiveParticipants(missionId);
         MissionResponse response = MissionResponse.from(mission, participantCount, locale);
         localizeMissionCategoryNames(List.of(response), locale);
@@ -344,7 +362,26 @@ public class MissionService {
                                     underReviewMap.getOrDefault(String.valueOf(r.getId()), false)));
         }
 
+        translateOthersMissions(missions, result, userId, locale);
         return result;
+    }
+
+    /**
+     * LUT-915: 내 미션 목록에 섞인 <b>남이 만든 미션</b>(길드 마스터가 만든 길드 미션 등)만 번역을 싣는다 — 내가 만든 미션은 원문이라 번역을 부르지도
+     * 싣지도 않는다. 번역이 실패해도 목록은 원문으로 응답한다(나의 미션은 번역 때문에 비면 안 된다).
+     */
+    private void translateOthersMissions(
+            List<Mission> missions, List<MissionResponse> responses, String userId, String locale) {
+        List<Mission> others =
+                missions.stream().filter(m -> !userId.equals(m.getCreatorId())).toList();
+        if (others.isEmpty()) {
+            return;
+        }
+        try {
+            missionTranslator.apply(others, responses, userId, locale);
+        } catch (Exception e) {
+            log.warn("나의 미션 번역 실패 - 원문만 응답: userId={}, error={}", userId, e.getMessage());
+        }
     }
 
     /**
@@ -437,6 +474,10 @@ public class MissionService {
         List<MissionResponse> result =
                 missions.stream().map(mission -> MissionResponse.from(mission, locale)).toList();
         localizeMissionCategoryNames(result, locale);
+        // LUT-894: 다른 유저의 미션(공개 프로필)만 번역 — 내 목록은 원문
+        if (!isSelf) {
+            missionTranslator.apply(missions, result, currentUserId, locale);
+        }
         return result;
     }
 
@@ -507,6 +548,8 @@ public class MissionService {
         if (userId != null && !missions.isEmpty()) {
             fillMyGuildMissionParticipation(missions, result, guildId, userId);
         }
+        // LUT-894: 마스터가 만든 길드 미션을 길드원 언어로 (내가 만든 미션은 원문)
+        missionTranslator.apply(missions, result, userId, locale);
         return result;
     }
 

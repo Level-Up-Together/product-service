@@ -21,6 +21,10 @@ import org.springframework.stereotype.Service;
  * <p><b>응답 규약</b>: 영구 실패(서명 불량·파싱 불가·미매칭·매핑 없는 상품 120801)는 여기서 삼키고 정상 반환한다 — 스토어가 재전송해도 결과가 같아 재시도가
  * 무의미하기 때문. DB 오류 등 일시 실패만 예외를 전파해 5xx 로 재전송을 받는다. 상태 적용은 전부 수렴형이라 at-least-once 멱등.
  *
+ * <p>LUT-887: 환불 알림이 다이아 묶음(소모성·일회성) 거래의 것이면 다이아 환불로 넘긴다 — Apple 은 {@code REFUND}·{@code REVOKE} 의
+ * 거래가 구독 행에 없고 다이아 결제 건에 있을 때, Google 은 {@code voidedPurchaseNotification.productType = 2}(또는 구독 행이
+ * 없는 환불)일 때. 응답 규약은 같다(일시 실패만 5xx).
+ *
  * <p><b>인증</b>: JWT 없이 열린 경로(permitAll) — Apple 은 signedPayload JWS 서명 검증이 인증이고, Google 은 페이로드를
  * 신뢰하지 않고 purchaseToken 으로 Play API 를 재조회해 위조를 무력화한다.
  */
@@ -32,6 +36,9 @@ public class SubscriptionWebhookService {
     // Google RTDN subscriptionNotification.notificationType
     static final int GOOGLE_TYPE_PRICE_CHANGE_CONFIRMED = 8;
     static final int GOOGLE_TYPE_REVOKED = 12;
+
+    /** Google RTDN voidedPurchaseNotification.productType — 2 = 일회성 상품(다이아 묶음), 1 = 구독 */
+    static final int GOOGLE_PRODUCT_TYPE_ONE_TIME = 2;
 
     private final SubscriptionVerificationService verificationService;
     private final SubscriptionWebhookTxService webhookTxService;
@@ -98,10 +105,21 @@ public class SubscriptionWebhookService {
         // 환불(취소) 알림 — 별도 페이로드로 온다
         JsonNode voided = notification.path("voidedPurchaseNotification");
         if (voided.hasNonNull("purchaseToken")) {
+            String voidedToken = voided.path("purchaseToken").asText();
+            if (voided.path("productType").asInt(-1) == GOOGLE_PRODUCT_TYPE_ONE_TIME) {
+                // LUT-887: 일회성 상품(다이아 묶음) 환불 — 결제 건 환불 표시 + 그 핑크가 쓰인 선물 회수
+                metrics.received("voided-product");
+                if (!webhookTxService.refundGoogleDiamondPurchase(voidedToken)) {
+                    metrics.dropped("voided_product_unmatched");
+                    log.warn("RTDN 일회성 상품 환불 매칭 결제 건 없음 — 스킵");
+                }
+                return;
+            }
             metrics.received("voided");
             // LUT-663: 주문 ID 로 환불액(Orders API)을 찾는다 — 없으면 null
+            // LUT-887: 구독 행이 없으면 다이아 묶음 결제인지도 본다(productType 이 없는 알림 대비)
             webhookTxService.revokeByPurchaseToken(
-                    voided.path("purchaseToken").asText(), voided.path("orderId").asText(null));
+                    voidedToken, voided.path("orderId").asText(null));
             return;
         }
 

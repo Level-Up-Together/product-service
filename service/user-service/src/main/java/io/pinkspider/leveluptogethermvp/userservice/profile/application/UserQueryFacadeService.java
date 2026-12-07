@@ -50,6 +50,33 @@ public class UserQueryFacadeService implements UserQueryFacade {
         return userProfileCacheService.getUserEmail(userId);
     }
 
+    /** LUT-904: 공개 국가 코드 — 프로필 전체(레벨·칭호) 대신 users 한 행만 읽는다 */
+    @Override
+    public String getPublicCountryCode(String userId) {
+        return userProfileCacheService.getPublicCountryCode(userId);
+    }
+
+    /** LUT-905: 공개 국가 묶음 조회 — IN 절을 이 크기로 나눠 묻는다(채팅·글 목록은 한 번에 끝난다) */
+    static final int PUBLIC_COUNTRY_CHUNK_SIZE = 500;
+
+    /** LUT-905: 여러 유저의 공개 국가 — users 를 한 번에 읽는다(캐시 없음, PK IN). 국기를 켠 유저만 담는다. null·중복 ID 는 건너뛴다. */
+    @Override
+    public Map<String, String> getPublicCountryCodes(java.util.Collection<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> ids = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        Map<String, String> byId = new java.util.HashMap<>();
+        for (int from = 0; from < ids.size(); from += PUBLIC_COUNTRY_CHUNK_SIZE) {
+            List<String> chunk =
+                    ids.subList(from, Math.min(from + PUBLIC_COUNTRY_CHUNK_SIZE, ids.size()));
+            for (Object[] row : userRepository.findPublicCountryCodesByIdIn(chunk)) {
+                byId.put((String) row[0], (String) row[1]);
+            }
+        }
+        return byId;
+    }
+
     // ========== 캐시 무효화 ==========
 
     public void evictUserProfileCache(String userId) {

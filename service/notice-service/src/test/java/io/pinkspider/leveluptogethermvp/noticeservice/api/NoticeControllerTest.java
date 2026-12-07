@@ -67,6 +67,7 @@ class NoticeControllerTest {
                 .titleEn("Test notice")
                 .contentEn("Test notice content.")
                 .contentJa("テスト お知らせの内容です。")
+                .contentZh("テスト お知らせの内容です。")
                 .contentAr("محتوى الإشعار التجريبي.")
                 .noticeType(type)
                 .noticeTypeName(type.getDescription())
@@ -153,6 +154,15 @@ class NoticeControllerTest {
                                                                                     + " 한국어 제목으로"
                                                                                     + " 대신)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "제목 (중국어(간체),"
+                                                                                    + " LUT-128 —"
+                                                                                    + " 없으면 null,"
+                                                                                    + " 한국어 제목으로"
+                                                                                    + " 대신)")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].content_en")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
@@ -164,6 +174,13 @@ class NoticeControllerTest {
                                                                         .description(
                                                                                 "공지사항 내용 (일본어, 미입력"
                                                                                     + " 시 한글 폴백)")
+                                                                        .optional(),
+                                                                fieldWithPath("value[].content_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "공지사항 내용 (중국어(간체),"
+                                                                                    + " 미입력 시 한글"
+                                                                                    + " 폴백)")
                                                                         .optional(),
                                                                 fieldWithPath("value[].content_ar")
                                                                         .type(JsonFieldType.STRING)
@@ -310,6 +327,15 @@ class NoticeControllerTest {
                                                                                     + " 한국어 제목으로"
                                                                                     + " 대신)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "제목 (중국어(간체),"
+                                                                                    + " LUT-128 —"
+                                                                                    + " 없으면 null,"
+                                                                                    + " 한국어 제목으로"
+                                                                                    + " 대신)")
+                                                                        .optional(),
                                                                 fieldWithPath("value.content_en")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
@@ -321,6 +347,13 @@ class NoticeControllerTest {
                                                                         .description(
                                                                                 "공지사항 내용 (일본어, 미입력"
                                                                                     + " 시 한글 폴백)")
+                                                                        .optional(),
+                                                                fieldWithPath("value.content_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "공지사항 내용 (중국어(간체),"
+                                                                                    + " 미입력 시 한글"
+                                                                                    + " 폴백)")
                                                                         .optional(),
                                                                 fieldWithPath("value.content_ar")
                                                                         .type(JsonFieldType.STRING)

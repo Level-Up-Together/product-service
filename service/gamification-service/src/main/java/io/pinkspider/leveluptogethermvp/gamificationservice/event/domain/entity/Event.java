@@ -48,6 +48,10 @@ public class Event extends LocalDateTimeBaseEntity {
     @Comment("이벤트명 (일본어)")
     private String nameJa;
 
+    @Column(name = "name_zh", length = 100)
+    @Comment("이벤트명 (중국어(간체))")
+    private String nameZh;
+
     @Column(name = "description", columnDefinition = "TEXT")
     @Comment("설명")
     private String description;
@@ -63,6 +67,10 @@ public class Event extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", columnDefinition = "TEXT")
     @Comment("설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "description_zh", columnDefinition = "TEXT")
+    @Comment("설명 (중국어(간체))")
+    private String descriptionZh;
 
     @Column(name = "image_url", length = 500)
     @Comment("이벤트 이미지 URL")
@@ -112,12 +120,12 @@ public class Event extends LocalDateTimeBaseEntity {
 
     /** locale에 따라 이벤트명을 반환합니다. */
     public String getLocalizedName(String locale) {
-        return LocaleUtils.getLocalizedText(name, nameEn, nameAr, nameJa, locale);
+        return LocaleUtils.getLocalizedText(name, nameEn, nameAr, nameJa, nameZh, locale);
     }
 
     /** locale에 따라 설명을 반환합니다. */
     public String getLocalizedDescription(String locale) {
         return LocaleUtils.getLocalizedText(
-                description, descriptionEn, descriptionAr, descriptionJa, locale);
+                description, descriptionEn, descriptionAr, descriptionJa, descriptionZh, locale);
     }
 }

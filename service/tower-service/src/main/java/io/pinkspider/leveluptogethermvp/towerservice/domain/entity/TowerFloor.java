@@ -62,6 +62,9 @@ public class TowerFloor extends LocalDateTimeBaseEntity {
     @Column(name = "name_ja", nullable = false, length = 100)
     private String nameJa;
 
+    @Column(name = "name_zh", length = 100)
+    private String nameZh;
+
     @Column(name = "name_ar", nullable = false, length = 100)
     private String nameAr;
 
@@ -147,6 +150,7 @@ public class TowerFloor extends LocalDateTimeBaseEntity {
         this.name = source.name;
         this.nameEn = source.nameEn;
         this.nameJa = source.nameJa;
+        this.nameZh = source.nameZh;
         this.nameAr = source.nameAr;
         this.entryLevel = source.entryLevel;
         this.guestAllowed = source.guestAllowed;

@@ -41,6 +41,8 @@ public record DataSourceAdminInfo(
                             new DataFieldInfo("guildJoinCount", "길드 가입 횟수"),
                             new DataFieldInfo("friendCount", "친구 수"),
                             new DataFieldInfo("totalLikesReceived", "받은 좋아요 수"),
+                            // LUT-890: 좋아요를 누른 서로 다른 게시물·댓글 수 (취소해도 줄지 않는다)
+                            new DataFieldInfo("givenLikeCount", "준 좋아요 수"),
                             new DataFieldInfo("totalCommentsReceived", "받은 댓글 수"));
             case USER_EXPERIENCE ->
                     List.of(

@@ -22,6 +22,10 @@ public class GuildJoinRequestResponse {
     private String guildName;
     private String requesterId;
     private String requesterNickname;
+
+    /** LUT-905: 신청한 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null */
+    private String requesterCountryCode;
+
     private String requesterProfileImageUrl;
     private String message;
     private JoinRequestStatus status;
@@ -54,6 +58,12 @@ public class GuildJoinRequestResponse {
     public GuildJoinRequestResponse withRequesterProfile(String nickname, String profileImageUrl) {
         this.requesterNickname = nickname;
         this.requesterProfileImageUrl = profileImageUrl;
+        return this;
+    }
+
+    /** LUT-905: 신청한 사람의 공개 국가(국기 표시를 켠 경우에만) */
+    public GuildJoinRequestResponse withRequesterCountryCode(String countryCode) {
+        this.requesterCountryCode = countryCode;
         return this;
     }
 

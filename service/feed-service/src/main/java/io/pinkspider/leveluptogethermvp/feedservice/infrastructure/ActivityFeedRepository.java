@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.feedservice.infrastructure;
 
 import io.pinkspider.global.enums.TitleRarity;
+import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeed;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.ActivityType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
@@ -282,15 +283,17 @@ public interface ActivityFeedRepository extends JpaRepository<ActivityFeed, Long
 
     // 사용자의 모든 피드의 프로필 스냅샷 업데이트
     // LUT-276: 레벨은 작성 당시 스냅샷을 유지한다 — 닉네임/프로필 사진만 동기화
+    // LUT-904: 공개 국가(국기 표시를 켠 경우에만 코드, 아니면 null)도 같이 — 설정을 바꾸면 지난 글·댓글에도 반영된다
     @Modifying
     @Transactional(transactionManager = "feedTransactionManager")
     @Query(
             "UPDATE ActivityFeed f SET f.userNickname = :nickname, f.userProfileImageUrl ="
-                    + " :profileImageUrl WHERE f.userId = :userId")
+                + " :profileImageUrl, f.userCountryCode = :countryCode WHERE f.userId = :userId")
     int updateUserProfileByUserId(
             @Param("userId") String userId,
             @Param("nickname") String nickname,
-            @Param("profileImageUrl") String profileImageUrl);
+            @Param("profileImageUrl") String profileImageUrl,
+            @Param("countryCode") String countryCode);
 
     // ===== Admin 내부 API용 쿼리 =====
 
@@ -318,4 +321,20 @@ public interface ActivityFeedRepository extends JpaRepository<ActivityFeed, Long
     // Admin 통계: 특정 시간 이후 생성된 피드 카운트
     @Query("SELECT COUNT(f) FROM ActivityFeed f WHERE f.createdAt >= :since")
     long countByCreatedAtSince(@Param("since") LocalDateTime since);
+
+    /** LUT-892 백필: 원문 언어가 비어 있는 피드를 ID 순으로 (제목·설명만) */
+    @Query(
+            "SELECT new io.pinkspider.global.translation.dto.SourceTextRow(f.id, f.title,"
+                    + " f.description) FROM ActivityFeed f WHERE f.sourceLocale IS NULL AND f.id >"
+                    + " :afterId ORDER BY f.id ASC")
+    List<SourceTextRow> findSourceLocaleBackfillRows(
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /** LUT-892 백필: 아직 비어 있는 행에만 원문 언어를 넣는다 (일괄 UPDATE — modified_at 그대로) */
+    @Modifying
+    @Transactional(transactionManager = "feedTransactionManager")
+    @Query(
+            "UPDATE ActivityFeed f SET f.sourceLocale = :sourceLocale WHERE f.id IN :ids AND"
+                    + " f.sourceLocale IS NULL")
+    int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
 }

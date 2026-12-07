@@ -22,6 +22,10 @@ public class LevelRankingResponse {
     private String userId;
     private String nickname;
     private String profileImageUrl;
+
+    // LUT-904: 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2 코드, 아니면 null (프로필 조회 값)
+    @lombok.Setter private String countryCode;
+
     private String equippedTitle;
     private TitleRarity equippedTitleRarity;
     private String equippedTitleColorCode;

@@ -29,7 +29,10 @@ import io.pinkspider.global.event.MissionAutoEndWarningEvent;
 import io.pinkspider.global.event.MissionAutoEndedEvent;
 import io.pinkspider.global.event.MissionCommentEvent;
 import io.pinkspider.global.event.MissionReminderEvent;
+import io.pinkspider.global.event.PracticeShieldUsedEvent;
 import io.pinkspider.global.event.SeasonRewardItemGrantedEvent;
+import io.pinkspider.global.event.ShopGiftReceivedEvent;
+import io.pinkspider.global.event.ShopGiftRevokedEvent;
 import io.pinkspider.global.event.ShopItemPurchasedEvent;
 import io.pinkspider.global.event.SubscriptionStipendGrantedEvent;
 import io.pinkspider.global.event.TitleAcquiredEvent;
@@ -154,6 +157,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -176,6 +180,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -199,6 +204,7 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
     }
@@ -222,8 +228,77 @@ public class NotificationEventListener {
                                                     event.itemNameEn(),
                                                     event.itemNameAr(),
                                                     event.itemNameJa(),
+                                                    event.itemNameZh(),
                                                     locale)
                                         }));
+    }
+
+    /**
+     * LUT-887: 선물 도착 — 받는 사람에게. referenceId = 선물 ID(선물 한 건에 알림 한 건). 문구 인자 {0} 보낸 사람 닉네임 · {1}
+     * 아이템명(수신자 locale) · {2} 한 줄 메시지 꼬리(없으면 빈 문자열).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleShopGiftReceived(ShopGiftReceivedEvent event) {
+        safeHandle(
+                "선물 도착",
+                () ->
+                        notificationService.sendLocalizedNotification(
+                                event.userId(),
+                                NotificationType.GIFT_RECEIVED,
+                                event.giftId(),
+                                null,
+                                locale ->
+                                        new Object[] {
+                                            nullToEmpty(event.senderNickname()),
+                                            nullToEmpty(
+                                                    localizedItemName(
+                                                            event.itemName(),
+                                                            event.itemNameEn(),
+                                                            event.itemNameAr(),
+                                                            event.itemNameJa(),
+                                                            event.itemNameZh(),
+                                                            locale)),
+                                            giftMessageTail(event.message())
+                                        }));
+    }
+
+    /** LUT-887: 선물 회수(원 결제 환불) — 받는 사람에게. referenceId = 선물 ID. 문구 인자 {0} 아이템명(수신자 locale) */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleShopGiftRevoked(ShopGiftRevokedEvent event) {
+        safeHandle(
+                "선물 회수",
+                () ->
+                        notificationService.sendLocalizedNotification(
+                                event.userId(),
+                                NotificationType.GIFT_REVOKED,
+                                event.giftId(),
+                                null,
+                                locale ->
+                                        new Object[] {
+                                            nullToEmpty(
+                                                    localizedItemName(
+                                                            event.itemName(),
+                                                            event.itemNameEn(),
+                                                            event.itemNameAr(),
+                                                            event.itemNameJa(),
+                                                            event.itemNameZh(),
+                                                            locale))
+                                        }));
+    }
+
+    /** 문구 인자가 null 이면 "null" 이 찍히므로 빈 문자열로 (아이템이 그사이 지워졌을 때 등) */
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    /** 선물 메시지를 알림 문장 끝에 붙일 꼬리로 — 없으면 빈 문자열, 있으면 앞 공백 + 큰따옴표로 감싼다(언어와 무관) */
+    static String giftMessageTail(String message) {
+        if (message == null || message.isBlank()) {
+            return "";
+        }
+        return " \u201C" + message.trim() + "\u201D";
     }
 
     /** LUT-516: 장착 아이템 개별 푸시 — 스케줄러가 유저별 발행, 제목=아이템명/본문=어드민 메시지({nickname} 치환) */
@@ -235,8 +310,14 @@ public class NotificationEventListener {
 
     /** 수신자 locale 에 맞는 아이템명 선택 — 미등록 언어는 기본값(ko) 폴백 */
     private String localizedItemName(
-            String name, String nameEn, String nameAr, String nameJa, Locale locale) {
-        return LocaleUtils.getLocalizedText(name, nameEn, nameAr, nameJa, locale.toLanguageTag());
+            String name,
+            String nameEn,
+            String nameAr,
+            String nameJa,
+            String nameZh,
+            Locale locale) {
+        return LocaleUtils.getLocalizedText(
+                name, nameEn, nameAr, nameJa, nameZh, locale.toLanguageTag());
     }
 
     // ==================== 구독 (LUT-489) ====================
@@ -257,6 +338,24 @@ public class NotificationEventListener {
                                 event.stipendEpochDay(),
                                 null,
                                 event.amount()));
+    }
+
+    /**
+     * LUT-924: 연속 실천 방어권 사용 알림 — 방어된 다음 날 아침(유저 로컬)에 방어권 배치가 발행한다. referenceId = 방어된 날의 epochDay 라
+     * 같은 날은 한 번만 저장·발송된다(PRACTICE_SHIELD_USED dedup). 문구 인자 {0} 이번 달 남은 방어권 수.
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handlePracticeShieldUsed(PracticeShieldUsedEvent event) {
+        safeHandle(
+                "방어권 사용",
+                () ->
+                        notificationService.sendNotification(
+                                event.userId(),
+                                NotificationType.PRACTICE_SHIELD_USED,
+                                event.shieldEpochDay(),
+                                null,
+                                event.shieldsRemaining()));
     }
 
     // ==================== 레벨 ====================
@@ -493,6 +592,7 @@ public class NotificationEventListener {
                                                     event.floorNameEn(),
                                                     event.floorNameAr(),
                                                     event.floorNameJa(),
+                                                    event.floorNameZh(),
                                                     locale),
                                             String.valueOf(event.level())
                                         }));

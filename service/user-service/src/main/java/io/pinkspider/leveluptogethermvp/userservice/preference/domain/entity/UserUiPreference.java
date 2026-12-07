@@ -73,6 +73,19 @@ public class UserUiPreference extends LocalDateTimeBaseEntity {
     @lombok.Builder.Default
     private Boolean towerAutoSeatNoticeSeen = false;
 
+    /** LUT-877: 나의 미션에서 접어 둔 길드 묶음 — 빈 목록이 "모두 펼침". 쉼표 구분 문자열 컬럼(비면 NULL). */
+    @Convert(converter = LongListConverter.class)
+    @Column(name = "mission_collapsed_guild_ids", length = 1000)
+    @Comment("나의 미션에서 접어 둔 길드 묶음의 길드 ID (쉼표 구분, 비면 모두 펼침)")
+    @lombok.Builder.Default
+    private List<Long> missionCollapsedGuildIds = new ArrayList<>();
+
+    /** LUT-893: 자동 번역 — 사용자 글의 번역문을 기본으로 보여 줄지 (기본 켬). 화면 표시만 바꾸고 서버는 이 값과 상관없이 번역을 싣는다 */
+    @Column(name = "auto_translate", nullable = false)
+    @Comment("자동 번역 — 사용자 글의 번역문을 기본으로 보여 줄지 (기본 켬)")
+    @lombok.Builder.Default
+    private Boolean autoTranslate = true;
+
     public static UserUiPreference createDefault(String userId) {
         return UserUiPreference.builder().userId(userId).build();
     }

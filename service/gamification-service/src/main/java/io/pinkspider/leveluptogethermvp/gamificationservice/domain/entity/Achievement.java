@@ -61,6 +61,10 @@ public class Achievement extends LocalDateTimeBaseEntity {
     @Comment("업적 이름 (일본어)")
     private String nameJa;
 
+    @Column(name = "name_zh", length = 100)
+    @Comment("업적 이름 (중국어(간체))")
+    private String nameZh;
+
     @Column(name = "description", length = 500)
     @Comment("업적 설명")
     private String description;
@@ -76,6 +80,10 @@ public class Achievement extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", length = 500)
     @Comment("업적 설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "description_zh", length = 500)
+    @Comment("업적 설명 (중국어(간체))")
+    private String descriptionZh;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
@@ -152,13 +160,13 @@ public class Achievement extends LocalDateTimeBaseEntity {
 
     /** locale에 따라 업적명을 반환합니다. */
     public String getLocalizedName(String locale) {
-        return LocaleUtils.getLocalizedText(name, nameEn, nameAr, nameJa, locale);
+        return LocaleUtils.getLocalizedText(name, nameEn, nameAr, nameJa, nameZh, locale);
     }
 
     /** locale에 따라 업적 설명을 반환합니다. */
     public String getLocalizedDescription(String locale) {
         return LocaleUtils.getLocalizedText(
-                description, descriptionEn, descriptionAr, descriptionJa, locale);
+                description, descriptionEn, descriptionAr, descriptionJa, descriptionZh, locale);
     }
 
     /** 카테고리 설정 시 코드도 함께 저장 */

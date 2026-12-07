@@ -28,12 +28,15 @@ public class RtdnMetrics {
         this.registry = registryProvider.getIfAvailable();
     }
 
-    /** RTDN 1건 수신 — kind: test / voided / subscription-{type} / other */
+    /** RTDN 1건 수신 — kind: test / voided / voided-product(LUT-887) / subscription-{type} / other */
     public void received(String kind) {
         increment(RECEIVED, "kind", kind, 1);
     }
 
-    /** RTDN 을 처리하지 않고 버림 — reason: empty / unparseable / not_subscription / refetch_rejected */
+    /**
+     * RTDN 을 처리하지 않고 버림 — reason: empty / unparseable / not_subscription / refetch_rejected /
+     * unknown_product / voided_product_unmatched(LUT-887)
+     */
     public void dropped(String reason) {
         increment(DROPPED, "reason", reason, 1);
     }

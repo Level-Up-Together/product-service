@@ -22,6 +22,7 @@ public record TowerFloorAdminRequest(
         @NotBlank @Size(max = 100) String name,
         @NotBlank @Size(max = 100) String nameEn,
         @NotBlank @Size(max = 100) String nameJa,
+        @Size(max = 100) String nameZh,
         @NotBlank @Size(max = 100) String nameAr,
         /** 비우면 제한 없음 */
         @Min(1) Integer entryLevel,
@@ -59,6 +60,7 @@ public record TowerFloorAdminRequest(
                 .name(name)
                 .nameEn(nameEn)
                 .nameJa(nameJa)
+                .nameZh(nameZh)
                 .nameAr(nameAr)
                 .entryLevel(entryLevel)
                 .guestAllowed(guestAllowed)

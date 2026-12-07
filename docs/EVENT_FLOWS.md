@@ -33,11 +33,15 @@
 | TitleService                 | `TitleEquippedEvent`               | `FeedProjectionEventListener`        | 칭호 장착/해제 시 내 피드 칭호 일괄 업데이트                |
 | TitleService                 | `TitleEquippedEvent`               | `HomeCacheEvictListener`             | `todayPlayers`·`todayPlayersByCategory`·`seasonMvpData` 무효화 (LUT-427) |
 | UserExperienceService·AttendanceService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 커밋 후 업적 체크 — 경험치 `USER_EXPERIENCE`(+카테고리 `USER_CATEGORY_EXPERIENCE`), 출석 `USER_STATS` (QA-178) |
+| LikeGivenService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 좋아요 주기 +1 된 요청만 커밋 후 `USER_STATS` 업적 체크(`givenLikeCount`) — feed 트랜잭션 안에서 불려도 gamification 커밋 뒤, 백필은 발행 안 함 (LUT-890) |
 | SubscriptionStipendTxService | `SubscriptionStipendGrantedEvent`  | `NotificationEventListener`          | 구독 데일리 스티펜드 지급 알림 — referenceId=지급일 epochDay 로 하루 1회 dedup (LUT-489) |
+| PracticeShieldNotifyTxService | `PracticeShieldUsedEvent`         | `NotificationEventListener`          | 연속 실천 방어권 사용 알림 — 방어된 다음 날 아침(유저 로컬)에 방어권 배치가 발행, referenceId=방어된 날 epochDay 로 하루 1회 dedup (LUT-924) |
 | UserItemService·ItemGrantAdminService | `ItemEquippedEvent`       | `HomeCacheEvictListener`             | 아이템 장착/해제(+장착 중 아이템 관리자 회수) 시 MVP·시즌 캐시 무효화 (LUT-427) |
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |
 | SeasonRewardProcessorService | `SeasonRewardItemGrantedEvent`     | `NotificationEventListener`          | 시즌 보상 아이템 알림 `SEASON_REWARD_ITEM` — 신규 지급 시에만 (LUT-410) |
 | ItemGrantAdminService        | `ItemGrantedByAdminEvent`          | `NotificationEventListener`          | 관리자 수동 지급 알림 `ITEM_GRANTED` (LUT-472)        |
+| ShopGiftTxService            | `ShopGiftReceivedEvent`            | `NotificationEventListener`          | 선물 도착 알림 `GIFT_RECEIVED` — 받는 사람에게, referenceId = 선물 ID, 보낸 사람 닉네임·수신자 locale 아이템명·메시지 (LUT-887) |
+| ShopGiftRevokeService        | `ShopGiftRevokedEvent`             | `NotificationEventListener`          | 선물 회수 알림 `GIFT_REVOKED` — 선물에 쓴 핑크의 원 결제 환불로 받는 사람 인벤토리에서 회수 (LUT-887). 장착 중이었으면 `ItemEquippedEvent(false)` 도 낸다 |
 | LevelRewardItemService       | `LevelRewardItemGrantedEvent`      | `NotificationEventListener`          | 레벨 5 도달 성장의 새싹 지급 알림 `ITEM_GRANTED` — 이미 보유면 미발행 (LUT-593) |
 | ItemPushDispatchService      | `EquippedItemPushDueEvent`         | `NotificationEventListener`          | 장착 아이템 푸시 `EQUIPPED_ITEM_PUSH` — 유저별 트랜잭션 커밋 후 발송, 제목=아이템명·본문=대사(`{nickname}` 치환) (LUT-516/573) |
 | UserExperienceService        | `UserLevelUpEvent`                 | `FeedProjectionEventListener`        | 레벨업 피드 생성 — 10단위 마일스톤만                    |
@@ -55,7 +59,9 @@
 | GuildMemberService           | `GuildMemberLeftChatNotifyEvent`   | `ChatEventListener`                  | 채팅방 퇴장 알림 (회원 탈퇴 정리·마스터 승계 포함)            |
 | GuildMemberService           | `GuildMemberKickedChatNotifyEvent` | `ChatEventListener`                  | 채팅방 추방 알림                               |
 | Oauth2Service                | `UserSignedUpEvent`                | `UserSignedUpEventListener`          | 기본 칭호 부여·장착 + 기본 아이템 지급 (LUT-296)         |
-| MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `*ProfileSnapshotEventListener` (x4) | 비정규화 프로필 동기화 — chat·guild 닉네임 / feed 닉네임·이미지 / mission 댓글 닉네임·이미지·레벨 |
+| MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `*ProfileSnapshotEventListener` (x4) | 비정규화 프로필 동기화 — chat·guild 닉네임 / feed 닉네임·이미지·**공개 국가**(LUT-904) / mission 댓글 닉네임·이미지·레벨. 국기 설정(`PUT /api/v1/mypage/country`)도 이 이벤트를 낸다 — 발행하는 쪽은 늘 지금 공개 국가(`countryCode`, 표시를 켠 경우에만 코드)를 싣는다 |
+| MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `TowerAvatarChangeListener.onProfileChanged` | LUT-904: 탑에 있으면 아바타(닉네임·사진·레벨·공개 국가)를 다시 채워 같은 방에 `ENTER`(업서트). `fallbackExecution = true` |
+| MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `HomeCacheEvictListener.handleProfileChanged` | LUT-905: 닉네임·사진·공개 국가가 실리는 홈 MVP(`todayPlayers*`)·시즌 MVP(`seasonMvpData`) 캐시를 비운다. `fallbackExecution = true` |
 | MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
 | MyPageService                | `UserWithdrawnEvent`               | `ChatEventListener`                  | 전 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471) |
 | GuildMemberService·GuildService | `GuildMemberRemovedEvent`       | `ChatEventListener`                  | 해당 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471). 발행 = 탈퇴·추방·회원 탈퇴 정리·길드 해체(마스터, QA-213) |

@@ -2,7 +2,9 @@ package io.pinkspider.leveluptogethermvp.missionservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
 import io.pinkspider.global.enums.MissionStatus;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import io.pinkspider.global.translation.LocaleUtils;
+import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionExecutionMode;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionInterval;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionParticipationType;
@@ -18,6 +20,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -80,6 +84,11 @@ public class Mission extends LocalDateTimeBaseEntity {
     @Comment("미션 제목 (일본어)")
     private String titleJa;
 
+    @Size(max = 200)
+    @Column(name = "title_zh", length = 200)
+    @Comment("미션 제목 (중국어(간체))")
+    private String titleZh;
+
     @Column(name = "description", columnDefinition = "TEXT")
     @Comment("미션 설명")
     private String description;
@@ -95,6 +104,14 @@ public class Mission extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", columnDefinition = "TEXT")
     @Comment("미션 설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "description_zh", columnDefinition = "TEXT")
+    @Comment("미션 설명 (중국어(간체))")
+    private String descriptionZh;
+
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-894, 제목+설명의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -358,12 +375,72 @@ public class Mission extends LocalDateTimeBaseEntity {
 
     /** locale에 따라 미션 제목을 반환합니다. */
     public String getLocalizedTitle(String locale) {
-        return LocaleUtils.getLocalizedText(title, titleEn, titleAr, titleJa, locale);
+        return LocaleUtils.getLocalizedText(title, titleEn, titleAr, titleJa, titleZh, locale);
     }
 
     /** locale에 따라 미션 설명을 반환합니다. */
     public String getLocalizedDescription(String locale) {
         return LocaleUtils.getLocalizedText(
-                description, descriptionEn, descriptionAr, descriptionJa, locale);
+                description, descriptionEn, descriptionAr, descriptionJa, descriptionZh, locale);
+    }
+
+    /**
+     * LUT-894: 어드민이 이 언어의 제목·설명을 따로 채웠는가 (시스템 미션의 title_en 등). 채웠으면 응답 title·description 이 이미 그 언어라
+     * 번역하지 않는다. 대표 컬럼(한국어 기본값)을 쓰는 언어(ko·지원 밖)는 false.
+     *
+     * <p>LUT-895: 4개 밖 언어({@code es} 등 — 기기·브라우저 언어 번역 대상)는 영어로 바꾸지 않고 false — 영어 문구가 있어도 그 독자에겐
+     * 번역해야 한다. ({@code extractLanguageCode} 는 모르는 언어를 영어로 돌려 예전엔 {@code es} 도 title_en 이 있으면 true
+     * 였다)
+     */
+    public boolean hasLocalizedText(String locale) {
+        return switch (localizedColumnCode(locale)) {
+            case "en" -> isPresent(titleEn) || isPresent(descriptionEn);
+            case "ar" -> isPresent(titleAr) || isPresent(descriptionAr);
+            case "ja" -> isPresent(titleJa) || isPresent(descriptionJa);
+            case "zh" -> isPresent(titleZh) || isPresent(descriptionZh);
+            default -> false;
+        };
+    }
+
+    /**
+     * LUT-914: 어드민이 이 언어의 <b>제목</b>을 따로 채웠는가 — 제목만 보여 주는 곳(캘린더 블록)의 번역 판단. 설명만 채운 미션은 제목이 대표 컬럼 그대로
+     * 나가므로 false 다. 언어 규칙은 {@link #hasLocalizedText} 와 같다(ko·4개 밖 언어는 false).
+     */
+    public boolean hasLocalizedTitle(String locale) {
+        return switch (localizedColumnCode(locale)) {
+            case "en" -> isPresent(titleEn);
+            case "ar" -> isPresent(titleAr);
+            case "ja" -> isPresent(titleJa);
+            case "zh" -> isPresent(titleZh);
+            default -> false;
+        };
+    }
+
+    /**
+     * 다국어 컬럼 언어 — 비었으면 기본 언어(영어, Accept-Language 없음과 같다), Accept-Language 목록이면 첫 언어, 기본 언어 밖은 빈 값.
+     * LUT-918: 중국어 칸은 간체다 — {@code zh}·{@code zh-CN} 은 {@code zh}, 번체({@code zh-TW} 등)는 빈 값(번체
+     * 독자에게는 번역한다)
+     */
+    private static String localizedColumnCode(String locale) {
+        if (locale == null || locale.isBlank()) {
+            return SupportedLocale.DEFAULT.getCode();
+        }
+        String firstTag = locale.split(",", 2)[0];
+        if (SupportedLocale.isTraditionalChinese(firstTag)) {
+            return "";
+        }
+        String primary = ContentLanguageDetector.primaryLanguage(firstTag);
+        return SupportedLocale.fromCode(primary).map(SupportedLocale::getCode).orElse("");
+    }
+
+    private static boolean isPresent(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    /** LUT-894: 저장·수정 때 원문 언어를 다시 판정한다 (대표 컬럼 제목+설명, 피드·길드 글과 같은 규칙 — LUT-892). */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        this.sourceLocale = ContentLanguageDetector.detect(title, description);
     }
 }

@@ -21,6 +21,7 @@ public record RecommendedMissionRequest(
         @NotBlank @Size(max = RecommendedMission.TITLE_MAX_LENGTH) String titleKo,
         @Size(max = RecommendedMission.TITLE_MAX_LENGTH) String titleEn,
         @Size(max = RecommendedMission.TITLE_MAX_LENGTH) String titleJa,
+        @Size(max = RecommendedMission.TITLE_MAX_LENGTH) String titleZh,
         @Size(max = RecommendedMission.TITLE_MAX_LENGTH) String titleAr,
         Long categoryId,
         @NotNull MissionExecutionMode executionMode,

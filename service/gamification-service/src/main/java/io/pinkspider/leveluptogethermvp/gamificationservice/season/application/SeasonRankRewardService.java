@@ -195,6 +195,7 @@ public class SeasonRankRewardService {
                         .nameEn(request.nameEn())
                         .nameAr(request.nameAr())
                         .nameJa(request.nameJa())
+                        .nameZh(request.nameZh())
                         .description(request.description())
                         .rarity(request.rarity())
                         .positionType(request.positionType())

@@ -29,12 +29,14 @@ public interface EventRepository extends JpaRepository<Event, Long> {
                     + " ASC")
     List<Event> findActiveOrUpcomingEvents(@Param("now") LocalDateTime now);
 
-    /** 키워드 검색 (Admin) */
+    /** 키워드 검색 (Admin) — 이름은 5개 언어 모두 본다(LUT-899·918, 예전엔 ko·en 만), 설명은 한국어 */
     @Query(
             "SELECT e FROM Event e WHERE (:keyword IS NULL OR :keyword = '' OR LOWER(e.name) LIKE"
-                    + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(e.nameEn) LIKE LOWER(CONCAT('%',"
-                    + " :keyword, '%')) OR LOWER(e.description) LIKE LOWER(CONCAT('%', :keyword,"
-                    + " '%')))")
+                + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(e.nameEn) LIKE LOWER(CONCAT('%',"
+                + " :keyword, '%')) OR LOWER(e.nameJa) LIKE LOWER(CONCAT('%', :keyword, '%')) OR"
+                + " LOWER(e.nameZh) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(e.nameAr) LIKE"
+                + " LOWER(CONCAT('%', :keyword, '%')) OR LOWER(e.description) LIKE"
+                + " LOWER(CONCAT('%', :keyword, '%')))")
     Page<Event> searchByKeyword(@Param("keyword") String keyword, Pageable pageable);
 
     /** 전체 이벤트 페이징 조회 (Admin) */

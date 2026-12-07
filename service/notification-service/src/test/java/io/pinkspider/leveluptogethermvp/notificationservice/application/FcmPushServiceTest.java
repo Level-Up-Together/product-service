@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.notificationservice.application;
 
 import static io.pinkspider.global.test.TestReflectionUtils.setId;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -8,6 +9,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.api.client.json.gson.GsonFactory;
 import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
@@ -17,6 +21,7 @@ import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.PushMessa
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken.DeviceType;
 import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.DeviceTokenRepository;
+import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.NotificationRepository;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,7 +41,30 @@ class FcmPushServiceTest {
 
     @Mock private DeviceTokenRepository deviceTokenRepository;
 
+    @Mock private NotificationRepository notificationRepository;
+
     @InjectMocks private FcmPushService fcmPushService;
+
+    /** FCM 메시지의 iOS aps.badge — Message 는 게터가 없어 FCM 이 보내는 JSON 으로 읽는다. 없으면 null. */
+    static Integer apsBadge(Message message) throws Exception {
+        String json = GsonFactory.getDefaultInstance().toString(message);
+        JsonNode badge = new ObjectMapper().readTree(json).path("apns").path("payload").path("aps");
+        return badge.has("badge") ? badge.get("badge").asInt() : null;
+    }
+
+    private static NotificationRepository.UserUnreadCount unreadRow(String userId, long count) {
+        return new NotificationRepository.UserUnreadCount() {
+            @Override
+            public String getUserId() {
+                return userId;
+            }
+
+            @Override
+            public long getUnreadCount() {
+                return count;
+            }
+        };
+    }
 
     private String testUserId;
     private DeviceToken testDeviceToken;
@@ -70,12 +99,80 @@ class FcmPushServiceTest {
             when(firebaseMessaging.send(any(Message.class)))
                     .thenReturn("projects/test/messages/12345");
 
+            when(notificationRepository.countUnreadByUserId(testUserId)).thenReturn(3);
+
             // when
             fcmPushService.sendToUser(testUserId, testRequest);
 
             // then
             verify(firebaseMessaging).send(any(Message.class));
-            verify(deviceTokenRepository).incrementBadgeCountByUserId(testUserId);
+            // LUT-891: 카운터 +1 이 아니라 미읽음 수로 맞춘다
+            assertThat(testDeviceToken.getBadgeCount()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("LUT-891: iOS aps.badge 는 카운터 +1 이 아니라 알림 미읽음 수(summary unread_count)다")
+        void sendToUser_iosBadgeIsUnreadCount() throws Exception {
+            // given — 카운터는 어긋나 있다(예전 방식이면 5+1=6 이 실렸다)
+            DeviceToken iosToken =
+                    DeviceToken.builder()
+                            .userId(testUserId)
+                            .fcmToken("ios-fcm-token")
+                            .deviceType(DeviceType.IOS)
+                            .isActive(true)
+                            .badgeCount(5)
+                            .build();
+            setId(iosToken, 2L);
+            when(deviceTokenRepository.findByUserIdAndIsActiveTrue(testUserId))
+                    .thenReturn(List.of(iosToken));
+            when(notificationRepository.countUnreadByUserId(testUserId)).thenReturn(2);
+            when(firebaseMessaging.send(any(Message.class))).thenReturn("ok");
+
+            // when
+            fcmPushService.sendToUser(testUserId, testRequest);
+
+            // then
+            ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+            verify(firebaseMessaging).send(captor.capture());
+            assertThat(apsBadge(captor.getValue())).isEqualTo(2);
+            assertThat(iosToken.getBadgeCount()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("LUT-891: 알림 행 없이 나가는 푸시(미읽음 0)는 아이콘 숫자를 올리지 않는다 — aps.badge 0")
+        void sendToUser_pushWithoutNotificationRow_doesNotRaiseBadge() throws Exception {
+            DeviceToken iosToken =
+                    DeviceToken.builder()
+                            .userId(testUserId)
+                            .fcmToken("ios-fcm-token")
+                            .deviceType(DeviceType.IOS)
+                            .isActive(true)
+                            .badgeCount(1)
+                            .build();
+            setId(iosToken, 2L);
+            when(deviceTokenRepository.findByUserIdAndIsActiveTrue(testUserId))
+                    .thenReturn(List.of(iosToken));
+            when(notificationRepository.countUnreadByUserId(testUserId)).thenReturn(0);
+            when(firebaseMessaging.send(any(Message.class))).thenReturn("ok");
+
+            fcmPushService.sendToUser(testUserId, PushMessageRequest.of("테스트 알림", "본문"));
+
+            ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+            verify(firebaseMessaging).send(captor.capture());
+            assertThat(apsBadge(captor.getValue())).isZero();
+            assertThat(iosToken.getBadgeCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("Firebase 가 없으면 아무것도 하지 않는다 (미읽음도 세지 않음)")
+        void sendToUser_firebaseMissing_skips() {
+            FcmPushService withoutFirebase =
+                    new FcmPushService(null, deviceTokenRepository, notificationRepository);
+
+            withoutFirebase.sendToUser(testUserId, testRequest);
+
+            verify(deviceTokenRepository, never()).findByUserIdAndIsActiveTrue(any());
+            verify(notificationRepository, never()).countUnreadByUserId(any());
         }
 
         @Test
@@ -163,7 +260,7 @@ class FcmPushServiceTest {
 
         @Test
         @DisplayName("iOS/Android 혼재 시 iOS 토큰에만 전송한다")
-        void sendBadgeUpdate_mixedTokens_sendsToIosOnly() throws FirebaseMessagingException {
+        void sendBadgeUpdate_mixedTokens_sendsToIosOnly() throws Exception {
             // given
             DeviceToken iosToken =
                     DeviceToken.builder()
@@ -183,7 +280,9 @@ class FcmPushServiceTest {
             fcmPushService.sendBadgeUpdate(testUserId, 3);
 
             // then
-            verify(firebaseMessaging, times(1)).send(any(Message.class));
+            ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+            verify(firebaseMessaging, times(1)).send(captor.capture());
+            assertThat(apsBadge(captor.getValue())).isEqualTo(3);
         }
     }
 
@@ -216,14 +315,61 @@ class FcmPushServiceTest {
             when(batchResponse.getFailureCount()).thenReturn(0);
             when(batchResponse.getResponses()).thenReturn(List.of());
             when(firebaseMessaging.sendEach(any())).thenReturn(batchResponse);
+            when(notificationRepository.countUnreadByUserIds(any()))
+                    .thenReturn(List.of(unreadRow(testUserId, 4)));
 
             // when
             fcmPushService.sendToUsers(userIds, testRequest);
 
             // then
             verify(firebaseMessaging).sendEach(any());
-            verify(deviceTokenRepository).incrementBadgeCountByUserId(testUserId);
-            verify(deviceTokenRepository).incrementBadgeCountByUserId(secondUserId);
+            // LUT-891: 유저마다 자기 미읽음 수 — 미읽음이 없는 유저(결과에 없음)는 0
+            assertThat(testDeviceToken.getBadgeCount()).isEqualTo(4);
+            assertThat(secondUserToken.getBadgeCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("LUT-891: iOS 메시지마다 그 유저의 미읽음 수를 싣고, 미읽음은 한 번의 쿼리로 센다")
+        @SuppressWarnings("unchecked")
+        void sendToUsers_perUserBadge_singleCountQuery() throws Exception {
+            String secondUserId = "second-user-id";
+            DeviceToken iosA =
+                    DeviceToken.builder()
+                            .userId(testUserId)
+                            .fcmToken("ios-a")
+                            .deviceType(DeviceType.IOS)
+                            .isActive(true)
+                            .build();
+            DeviceToken iosB =
+                    DeviceToken.builder()
+                            .userId(secondUserId)
+                            .fcmToken("ios-b")
+                            .deviceType(DeviceType.IOS)
+                            .isActive(true)
+                            .badgeCount(9)
+                            .build();
+            List<String> userIds = List.of(testUserId, secondUserId);
+            when(deviceTokenRepository.findActiveTokensByUserIds(userIds))
+                    .thenReturn(List.of(iosA, iosB));
+            when(notificationRepository.countUnreadByUserIds(any()))
+                    .thenReturn(List.of(unreadRow(testUserId, 1), unreadRow(secondUserId, 7)));
+            BatchResponse batchResponse = org.mockito.Mockito.mock(BatchResponse.class);
+            when(batchResponse.getResponses()).thenReturn(List.of());
+            when(firebaseMessaging.sendEach(any())).thenReturn(batchResponse);
+
+            fcmPushService.sendToUsers(userIds, testRequest);
+
+            ArgumentCaptor<java.util.Collection<String>> idsCaptor =
+                    ArgumentCaptor.forClass(java.util.Collection.class);
+            verify(notificationRepository, times(1)).countUnreadByUserIds(idsCaptor.capture());
+            assertThat(idsCaptor.getValue()).containsExactlyInAnyOrder(testUserId, secondUserId);
+            verify(notificationRepository, never()).countUnreadByUserId(any());
+
+            ArgumentCaptor<List<Message>> messagesCaptor = ArgumentCaptor.forClass(List.class);
+            verify(firebaseMessaging).sendEach(messagesCaptor.capture());
+            assertThat(apsBadge(messagesCaptor.getValue().get(0))).isEqualTo(1);
+            assertThat(apsBadge(messagesCaptor.getValue().get(1))).isEqualTo(7);
+            assertThat(iosB.getBadgeCount()).isEqualTo(7);
         }
 
         @Test
@@ -246,8 +392,8 @@ class FcmPushServiceTest {
     class SendToTopicTest {
 
         @Test
-        @DisplayName("토픽으로 푸시를 전송한다")
-        void sendToTopic_success() throws FirebaseMessagingException {
+        @DisplayName("토픽으로 푸시를 전송한다 — 인앱 알림 행이 없어 aps.badge 를 싣지 않는다 (LUT-891)")
+        void sendToTopic_success() throws Exception {
             // given
             String topic = "guild-123";
             when(firebaseMessaging.send(any(Message.class)))
@@ -257,7 +403,10 @@ class FcmPushServiceTest {
             fcmPushService.sendToTopic(topic, testRequest);
 
             // then
-            verify(firebaseMessaging).send(any(Message.class));
+            ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+            verify(firebaseMessaging).send(captor.capture());
+            assertThat(apsBadge(captor.getValue())).isNull();
+            verify(notificationRepository, never()).countUnreadByUserId(any());
         }
 
         @Test

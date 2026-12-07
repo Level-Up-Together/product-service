@@ -33,6 +33,9 @@ public class AchievementAdminRequest {
     @Size(max = 100, message = "업적 이름(일본어)은 100자 이하이어야 합니다.")
     private String nameJa;
 
+    @Size(max = 100, message = "업적 이름(중국어(간체))은 100자 이하이어야 합니다.")
+    private String nameZh;
+
     @Size(max = 500, message = "업적 설명은 500자 이하이어야 합니다.")
     private String description;
 
@@ -44,6 +47,9 @@ public class AchievementAdminRequest {
 
     @Size(max = 500, message = "업적 설명(일본어)은 500자 이하이어야 합니다.")
     private String descriptionJa;
+
+    @Size(max = 500, message = "업적 설명(중국어(간체))은 500자 이하이어야 합니다.")
+    private String descriptionZh;
 
     @NotNull(message = "업적 카테고리 ID는 필수입니다.")
     private Long categoryId;

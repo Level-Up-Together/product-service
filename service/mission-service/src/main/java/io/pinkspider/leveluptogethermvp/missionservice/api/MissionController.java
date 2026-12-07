@@ -60,9 +60,11 @@ public class MissionController {
     @GetMapping("/{missionId}")
     public ResponseEntity<ApiResult<MissionResponse>> getMission(
             @PathVariable Long missionId,
+            @CurrentUser(required = false) String userId,
             @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false)
                     String acceptLanguage) {
-        MissionResponse response = missionService.getMission(missionId, acceptLanguage);
+        // LUT-894: 다른 사람이 만든 미션은 읽는 사람 언어로 번역해 translation 에 싣는다
+        MissionResponse response = missionService.getMission(missionId, acceptLanguage, userId);
         return ResponseEntity.ok(ApiResult.<MissionResponse>builder().value(response).build());
     }
 

@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
  * LUT-328: 어드민 아이템 구매이력 조회.
  *
  * <p>원장(diamond_history, type=SHOP)과 shop_item 을 조인해 구매 시점·가격을 내려주고, 구매자 닉네임은 UserQueryFacade 벌크
- * 조회로 채운다 (MissionParticipantAdminService 패턴). keyword 는 아이템명(한/영) OR 구매자 닉네임에 매칭된다.
+ * 조회로 채운다 (MissionParticipantAdminService 패턴). keyword 는 아이템명(4개 언어, LUT-899) OR 구매자 닉네임에 매칭된다.
  */
 @Service
 @RequiredArgsConstructor

@@ -307,6 +307,17 @@ class HomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
                                                                 fieldWithPath(
+                                                                                "value[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 오늘의 플레이어"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -666,6 +677,17 @@ class HomeControllerTest {
                                                                                 "value.season_mvp_players[].nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.season_mvp_players[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 시즌 MVP"
+                                                                                    + " 플레이어 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.season_mvp_players[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)

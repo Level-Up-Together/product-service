@@ -24,17 +24,20 @@ public record TowerNpcFormDto(
         @Size(max = 100) String placeholder,
         @Size(max = 100) String placeholderEn,
         @Size(max = 100) String placeholderJa,
+        @Size(max = 100) String placeholderZh,
         @Size(max = 100) String placeholderAr,
         @Min(1) @Max(TowerNpcForm.MAX_MAX_LENGTH) Integer maxLength,
         @Size(max = 30) String submitLabel,
         @Size(max = 30) String submitLabelEn,
         @Size(max = 30) String submitLabelJa,
+        @Size(max = 30) String submitLabelZh,
         @Size(max = 30) String submitLabelAr,
         Boolean loginRequired,
         Boolean emailEnabled,
         @Size(max = 200) String consentText,
         @Size(max = 200) String consentTextEn,
         @Size(max = 200) String consentTextJa,
+        @Size(max = 200) String consentTextZh,
         @Size(max = 200) String consentTextAr,
         TowerNpcFormDisplayMode displayMode,
         @Size(max = 500)
@@ -65,11 +68,13 @@ public record TowerNpcFormDto(
                 .placeholder(blankToNull(placeholder))
                 .placeholderEn(blankToNull(placeholderEn))
                 .placeholderJa(blankToNull(placeholderJa))
+                .placeholderZh(blankToNull(placeholderZh))
                 .placeholderAr(blankToNull(placeholderAr))
                 .maxLength(maxLength != null ? maxLength : TowerNpcForm.DEFAULT_MAX_LENGTH)
                 .submitLabel(blankToNull(submitLabel))
                 .submitLabelEn(blankToNull(submitLabelEn))
                 .submitLabelJa(blankToNull(submitLabelJa))
+                .submitLabelZh(blankToNull(submitLabelZh))
                 .submitLabelAr(blankToNull(submitLabelAr))
                 // 이메일을 받으면 로그인 유저만 — 클라이언트 값과 무관하게 강제
                 .loginRequired(email || Boolean.TRUE.equals(loginRequired))
@@ -77,6 +82,7 @@ public record TowerNpcFormDto(
                 .consentText(email ? blankToNull(consentText) : null)
                 .consentTextEn(email ? blankToNull(consentTextEn) : null)
                 .consentTextJa(email ? blankToNull(consentTextJa) : null)
+                .consentTextZh(email ? blankToNull(consentTextZh) : null)
                 .consentTextAr(email ? blankToNull(consentTextAr) : null)
                 .displayMode(displayModeOrNone())
                 .displayMaskUrl(blankToNull(displayMaskUrl))
@@ -93,17 +99,20 @@ public record TowerNpcFormDto(
                 f.getPlaceholder(),
                 f.getPlaceholderEn(),
                 f.getPlaceholderJa(),
+                f.getPlaceholderZh(),
                 f.getPlaceholderAr(),
                 f.getMaxLength(),
                 f.getSubmitLabel(),
                 f.getSubmitLabelEn(),
                 f.getSubmitLabelJa(),
+                f.getSubmitLabelZh(),
                 f.getSubmitLabelAr(),
                 f.isLoginRequired(),
                 f.isEmailEnabled(),
                 f.getConsentText(),
                 f.getConsentTextEn(),
                 f.getConsentTextJa(),
+                f.getConsentTextZh(),
                 f.getConsentTextAr(),
                 f.getDisplayMode(),
                 f.getDisplayMaskUrl());

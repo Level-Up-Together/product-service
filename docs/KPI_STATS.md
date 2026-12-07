@@ -1,4 +1,4 @@
-# 지표 집계 레퍼런스 — statsservice (LUT-598/599/601/605/615/616)
+# 지표 집계 레퍼런스 — statsservice (LUT-598/599/601/605/615/616/900)
 
 IR 용 KPI(DAU/WAU/MAU·리텐션·매출·LTV·CAC 분모)를 모으고 적재하고 노출하는 `statsservice` 를 정리한다.
 범위는 활동 신호 수집(`activity/`), 일별 스냅샷·코호트(`kpi/`), Micrometer 지표, 내부 API 다. 어드민 화면·CAC 계산은 admin-service(LUT-602/603) 담당이다.
@@ -8,9 +8,10 @@ Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-
 
 ```
 인증된 /api/** 요청 ─ UserActivityInterceptor ─@Async→ Redis SADD active:{KST날짜}[:device]   (TTL 40일)
+                                                       └ LUT-900 ─→ Redis SADD active:lang:{KST날짜}:{언어} (+ 색인 active:lang:{KST날짜})
                                                                 │ 00:20 KST UserActivityFlushScheduler (그제·어제)
                                                                 ▼
-                                             stats_db.user_daily_activity
+                              stats_db.user_daily_activity · user_daily_language(LUT-900) ─→ /api/internal/kpi/languages
 user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) ─┐
                                                                 ▼ 00:40 KST KpiSnapshotScheduler
                          daily_kpi_snapshot · cohort_retention · cohort_revenue  (+ fx_rate 수동)
@@ -24,11 +25,14 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - DB 자체는 수동으로 만든다(`CREATE DATABASE stats_db`). 테이블은 Flyway `app/src/main/resources/db/migration/stats/` 에 있다.
   - `V1_1_3_008`: `user_daily_activity`
   - `V1_1_3_012`: KPI 테이블
+  - `V1_1_6_001`: `first_day_retention`(LUT-779)
+  - `V1_2_0_001`: `user_daily_language`(LUT-900)
 - prod 는 v1.1.3 때 SQL 레포로 수동 적용했다. 지금은 config-repository 기준 Flyway 가 켜져 있다(`baseline-version 1.1.3.12`).
 
 | 테이블 | 키 | 내용 |
 |---|---|---|
 | `user_daily_activity` | uk `(user_id, activity_date)` | KST 날짜별 활동 1행. `device_types` 는 정렬된 쉼표 목록(최대 50자) |
+| `user_daily_language` | uk `(user_id, activity_date, language)` | KST 날짜 × 요청 언어 1행(LUT-900, §3.10). 하루에 언어가 둘이면 2행 |
 | `daily_kpi_snapshot` | PK `snapshot_date` | 하루치 KPI(§3.5) + `revenue_by_currency` JSON |
 | `cohort_retention` | PK `(cohort_date, metric, source)` | `cohort_size`, `retained` |
 | `cohort_revenue` | PK `(cohort_month 'YYYY-MM', month_n)` | `cohort_size`, `paying_users`, `cumulative_revenue_krw` |
@@ -51,10 +55,14 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - 기기 종류는 `io.pinkspider.global.web.DeviceTypeResolver.resolve(request, X-Device-Type)` 로 정한다.
   - 클라이언트 헤더가 우선이고, 없으면 UA 로 추정하며, 최종 폴백은 `web` 이다.
   - 값은 `web`/`ios`/`ipad`/`android` 넷 중 하나다.
+- 언어(LUT-900)는 `ContentLocaleResolver.resolve(X-Content-Language, Accept-Language)` 로 정한다 — 사용자 글 번역 대상 언어(LUT-895)와 같은 규칙.
+  - 유효한 `X-Content-Language`(웹·앱이 기기·브라우저 언어가 4개 밖일 때만 붙인다)가 있으면 그 정규화 값: 주 언어 소문자(`es-MX`→`es`, `pt-BR`→`pt`), 중국어는 번체·간체 유지(`zh-TW`/`zh-CN`), 옛 코드 정리(`iw`→`he`). 형식이 틀렸거나 Google 지원 목록 밖이면 무효.
+  - 없거나 무효면 화면 언어 = `Accept-Language` 를 `ko`·`en`·`ja`·`ar` 로 줄인 값(`LocaleInterceptor` 와 같은 규칙, 모르면 `en`).
 
 ### 2.2 Redis (`UserActivityKeys`, `UserActivityRecorder`)
 
 - `@Async` 로 `SADD active:{yyyy-MM-dd} userId` 와 `SADD active:{yyyy-MM-dd}:{deviceType} userId` 를 실행한다. 날짜는 **기록 시점 KST** 다.
+- LUT-900: 이어서 `SADD active:lang:{yyyy-MM-dd}:{language} userId` 와 색인 `SADD active:lang:{yyyy-MM-dd} language` 를 실행한다. 색인은 flush 가 언어별 키를 `KEYS`/`SCAN` 없이 찾으려고 둔다. 언어 기록은 DAU 기록 다음이라 언어 쪽이 실패해도 DAU 는 남는다.
 - 새 멤버가 들어갔을 때만 `EXPIRE` 40일을 건다.
 - Redis 실패는 warn 로그만 남긴다. 그 구간의 DAU 는 빠진다(허용).
 - flush 는 키를 지우지 않는다(TTL 로 자연 소멸). 그래서 **40일이 지난 날짜는 다시 flush 할 수 없다.**
@@ -68,9 +76,11 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
   1. 일별 집합을 `SMEMBERS` 한다.
   2. 기기 집합 4개를 유저별로 합친다.
   3. 기존 행은 `device_types` 만 병합하고, 없는 유저는 insert 한다. 멱등이다.
-- 수동 실행: `POST /api/internal/stats/activity/flush?date=YYYY-MM-DD` → `{date, flushed_rows, active_users}`.
+- LUT-900: 같은 날짜마다 `UserLanguageFlushService.flush(date)` 도 돈다 — 색인의 언어마다 `SMEMBERS active:lang:{날짜}:{언어}` → 없는 (유저, 언어) 만 `user_daily_language` 에 insert(멱등). **활동 적재와 트랜잭션·try/catch 가 따로**라 한쪽이 실패해도 다른 쪽은 남는다. 10자 넘는 언어 코드는 건너뛴다(정규화 값은 최대 5자).
+- 수동 실행: `POST /api/internal/stats/activity/flush?date=YYYY-MM-DD` → `{date, flushed_rows, active_users, flushed_language_rows}`.
   - `flushed_rows` 는 이번에 넣거나 바꾼 행 수다.
   - `active_users` 는 적재된 그날 행 수다.
+  - `flushed_language_rows` 는 이번에 새로 넣은 언어 행 수다(LUT-900).
 
 ### 2.4 설정 `app.stats.activity.*` (`UserActivityProperties`)
 
@@ -152,7 +162,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - **스토어 테스트 결제 제외** (LUT-666): 위 표의 구독 지표(`new_subscriptions`~`churned_subscriptions`)·`paying_users`·매출·코호트 매출은 `test_purchase = FALSE` 인 행만 센다(`subscription_payment_history`·`user_subscription`·`diamond_bundle_purchase`). iOS Sandbox(TestFlight·샌드박스 계정)·Google 라이선스 테스터 결제가 여기에 해당한다. 판정 규칙은 `SUBSCRIPTION_IAP.md` §9. 새 결제 쿼리를 추가하면 `GamificationSourceReaderTest.paymentQueriesExcludeTestPurchases` 목록에도 넣는다. 2026-10-29 이전 운영 스냅샷의 매출(58,800원)·결제 유저는 전부 테스트 결제였다 — 핫픽스 배포·백필 뒤 rebuild 로 다시 계산한다.
 - **매출 규칙**
   - 구독: `price_amount`·`price_currency`·`price_source` 가 모두 NOT NULL 인 행만 더한다. `STORE`/`LIST`/`TRIAL(0)` 이 모두 포함된다. `REFUND` 는 음수다(환불 행 금액은 보통 정가 `LIST`. `SUBSCRIPTION_IAP.md` §9 참고).
-  - 다이아: `status='PAID'` 이고 금액·통화가 있는 행만 더한다. 환불 차감은 없다(`REFUNDED` 전환 로직 자체가 없음).
+  - 다이아: `status='PAID'` 이고 금액·통화가 있는 행만 더한다. LUT-887(2026-12-02)부터 스토어 환불 알림·운영자 수동 처리가 결제 건을 `REFUNDED` 로 바꾼다 — 그 건은 **결제한 날의 매출에서 빠진다**(환불일에 음수로 더하는 구독과 다르다). 스냅샷은 매일 어제·그제만 다시 만들므로 그보다 오래된 결제의 환불은 `kpi/rebuild` 로 소급해야 반영된다.
   - 통화 환산: KRW 는 그대로 더한다. 다른 통화는 그 달의 `fx_rate` 가 있을 때만 환산해 더한다. 없으면 `환율 없음 — revenue_krw 에서 제외` warn 로그를 남기고, 원본은 JSON 에만 남긴다.
 
 ### 3.6 코호트 리텐션 (`CohortRetentionService`)
@@ -232,13 +242,35 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - **시작 대비 완료율은 없다**: 진행 중 취소(skip)가 `started_at` 을 지워 "시작했다가 그만둔 수행"을 DB 에서 셀 수 없다.
 - **사용자별**: 완료 유저 전원을 한 번에 읽고 검색·정렬·페이지는 메모리에서 한다. 닉네임(user_db)·레벨(gamification_db)은 기본 그 페이지 유저만 읽고, 닉네임 검색·닉네임 정렬이면 닉네임을, 레벨 정렬이면 레벨을 전원 읽는다(500명씩). 검색은 닉네임 일부(대소문자 무시) 또는 유저 ID 전체. 공용 닉네임 검색 파사드는 200명에서 잘라 쓰지 않는다. 정렬 `completions`·`timer_minutes`·`last_completed_at`·`nickname`·`level`[`,asc|desc`], 값이 없는 유저는 맨 뒤, 같으면 완료 많은 순 → 최근 완료 순 → ID 순.
 
+### 3.10 언어별 사용자 수 — 4개 밖 언어 수요 (LUT-900, `statsservice/language`)
+
+화면 언어(ko·en·ja·ar)를 더할지 정하려고 기기·브라우저 언어별 사용자를 센다(LUT-896 결정: 수요를 잰 뒤 더한다). LUT-918 부터 중국어(간체)가 화면 언어다 — 기록 값은 예전과 같은 `zh-CN` 이고 `ui_language` 가 true 로 바뀐다(번체 `zh-TW` 는 false). `users.preferred_locale` 은 4개 중 하나만 저장해서 쓸 수 없다. 어드민 KPI 화면이 읽는다.
+
+- **원천** `user_daily_language`(§2.2·§2.3) — 인증된 요청의 언어(§2.1). 비로그인 방문(탑 방문객·랜딩)은 범위 밖(필요하면 GA4).
+- **조회** `LanguageStatsService` — 스냅샷 없이 요청 때 집계한다. 기간은 KST `from`~`to`(양끝 포함, 최대 400일 — 넘으면 400 `100101`, 잘라서 다른 기간을 답하지 않는다), from>to 는 바꾼다.
+
+| 필드 | 정의 |
+|---|---|
+| `total_users` | 기간 안 서로 다른 유저 수 |
+| `languages[].users` | 기간 안 그 언어로 기록된 서로 다른 유저 수. **한 유저가 두 언어면 양쪽에 센다**(웹·앱 기기 언어가 다를 때) — 그래서 `share` 합이 1 을 넘을 수 있다 |
+| `languages[].share` | users ÷ total_users (0~1, 소수 넷째 자리 반올림) |
+| `languages[].avg_dau` | 기간 일평균 그 언어 유저 수 = 일별 유저 수 합 ÷ **기간 일수**(기록 시작 전 날짜도 0 으로 든다 — `data_since` 이후로 기간을 잡을 것). 소수 둘째 자리 반올림 |
+| `languages[].ui_language` | 화면 언어 4개 중 하나인가 |
+| `languages` 순서 | users 내림차순, 같으면 언어 코드 순 |
+| `daily[]` | 기간의 **모든 날짜 × `languages` 의 모든 언어**(0 포함) — 날짜 오름차순, 언어는 `languages` 순서 |
+| `data_since` | 언어 기록 첫 날짜(기간과 무관한 전체 최소값), 없으면 null — 그 전 날짜는 0 으로 나온다 |
+
+- **제외 유저**: 인터셉터가 기록하지 않고(DAU 와 같음), 조회 때도 `NOT IN (:excluded)` 로 뺀다 — 목록에 나중에 더한 유저의 지난 기록도 빠진다(KPI 와 같은 규칙). 빈 목록은 센티널 `__none__`(`ExcludedUsers`).
+- **헤더 없는 4개 언어 사용자도 센다**(분모): 4개 밖 언어 비율 = 그 언어 users ÷ total_users.
+- 쿼리는 JPQL(`UserDailyLanguageRepository`)이고 app `UserDailyLanguageQueryIntegrationTest`(H2)가 실제로 돌린다.
+
 ## 4. 내부 API (`X-Internal-Api-Key`)
 
 모든 날짜는 ISO `yyyy-MM-dd`, 월은 `yyyy-MM` 이다. 조회 API 는 from>to 면 바꿔서 처리한다. 응답은 전역 snake_case 다. 어드민은 admin-service `MvpKpiFeignClient` 로 `/api/admin/kpi/*`(`KPI_READ`, rebuild 는 `KPI_MANAGE`)에 그대로 패스스루한다.
 
 | 메서드 · 경로 | 파라미터 | 응답 |
 |---|---|---|
-| `POST /api/internal/stats/activity/flush` | `date` | `{date, flushed_rows, active_users}` |
+| `POST /api/internal/stats/activity/flush` | `date` | `{date, flushed_rows, active_users, flushed_language_rows}` — 언어 집합도 함께 적재(LUT-900) |
 | `POST /api/internal/kpi/rebuild` | `from`, `to` | `{from, to, snapshot_days, retention_rows, revenue_rows}` |
 | `GET /api/internal/kpi/daily` | `from`, `to` | 스냅샷 행 목록(§3.5 컬럼 + `snapshot_date`) |
 | `GET /api/internal/kpi/retention` | `cohort_from`, `cohort_to`, `source`(선택: `REQUEST`/`ATTENDANCE`) | `{cohort_date, metric, source, cohort_size, retained, rate}` 목록 |
@@ -247,6 +279,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 | `GET /api/internal/kpi/first-day-retention` (LUT-779) | `range`(`4w`·`8w`·`12w`, 기본 4w), `platform`(`ALL`·`IOS`·`ANDROID`·`WEB`, 기본 ALL) | `{range, platform, range_start, range_end, data_start_date, signups, first_day_completion_rate, groups[{group, users, d1, d1_users, d7, d7_users, d30, d30_users}], verdicts[{comparison, code, diff_pp, significant}]}` — §3.8 |
 | `POST /api/internal/kpi/first-day-retention/rebuild` (LUT-779) | — | `{data_start_date, classified, retention_updated}` — 표를 비우고 처음부터 |
 | `GET /api/internal/mission-stats/summary` (LUT-790) | `from`, `to` | `{from, to, created{total, deleted, pinned, regular}, completions{total, auto_completed, users, avg_per_user}, completion_rate{scheduled, completed, rate}, daily[{date, created, completed, scheduled, scheduled_completed, completion_rate}], by_type[], by_mode[], by_category[]}` — 분류 행 `{key, name, name_en, created, completed, scheduled, scheduled_completed, completion_rate}`, §3.9 |
+| `GET /api/internal/kpi/languages` (LUT-900) | `from`, `to` | `{from, to, data_since, total_users, languages[{language, users, share, avg_dau, ui_language}], daily[{date, language, users}]}` — §3.10 |
 | `GET /api/internal/mission-stats/users` (LUT-790) | `from`, `to`, `page`(0부터, 기본 0), `size`(1~100, 기본 20), `sort`(기본 `completions,desc`), `keyword` | `{from, to, keyword, sort, page, size, total_users, total_pages, distribution[{bucket, min, max, users}], users[{user_id, nickname, level, withdrawn, completions, timer_minutes, last_completed_date}]}` — §3.9 |
 
 **파라미터 오류는 400** (LUT-616, `statsservice/api/exception/StatsRequestExceptionHandler`)
@@ -255,7 +288,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 |---|---|---|
 | `MethodArgumentTypeMismatchException`: 날짜·월 형식 오류, enum 허용값 밖 | `100101` | `error.stats.param.invalid` (파라미터명, 기대 형식 `yyyy-MM-dd`/`yyyy-MM`/enum 목록) |
 | `MissingServletRequestParameterException`: 필수 파라미터 누락 | `100102` | `error.stats.param.missing` (파라미터명) |
-| `StatsInvalidParamException`: 문자열 파라미터 허용값 밖 (`range=5w` 등, LUT-779 · 미션 통계 기간 400일 초과·`page`·`size`·`sort`, LUT-790) | `100101` | `error.stats.param.invalid` (파라미터명, 허용값 목록) |
+| `StatsInvalidParamException`: 문자열 파라미터 허용값 밖 (`range=5w` 등, LUT-779 · 미션 통계 기간 400일 초과·`page`·`size`·`sort`, LUT-790 · 언어별 사용자 수 기간 400일 초과, LUT-900) | `100101` | `error.stats.param.invalid` (파라미터명, 허용값 목록) |
 
 - 플랫폼 `RestExceptionHandler` 의 `@ExceptionHandler(Exception.class)` 가 Spring 기본 400 보다 먼저 잡아 500 `000500` 을 낸다. 그래서 `@RestControllerAdvice(basePackages = "...statsservice")` + `@Order(HIGHEST_PRECEDENCE)` 로 가로챈다. 다른 서비스 응답은 영향이 없다(LUT-577 미션 어드바이스와 같은 구조).
 - `@WebMvcTest` 슬라이스에는 플랫폼 핸들러가 없으므로, 테스트만으로는 500 이 보이지 않는다.
@@ -291,7 +324,8 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 1. **어제 활동이 적재됐는지**
    - Redis 의 `SCARD active:<D>` 와 stats_db 의 `SELECT count(*) FROM user_daily_activity WHERE activity_date = '<D>';` 를 비교한다. 같아야 한다(`excluded-user-ids` 유저는 인터셉터 단계에서 이미 빠져 Redis 에 없다).
    - 로그에 `활동 flush 완료: date=<D>, redis 활동 유저 N명, 신규·갱신 M건` 이 있는지 본다.
-   - 빠졌으면 다음을 실행한다(Redis TTL 40일 이내만 가능):
+   - 언어(LUT-900): Redis `SMEMBERS active:lang:<D>`(그날 언어 목록)와 언어마다 `SCARD active:lang:<D>:<언어>` 를 `SELECT language, count(*) FROM user_daily_language WHERE activity_date = '<D>' GROUP BY language;` 와 비교한다. 로그 `언어 flush 완료: date=<D>, 언어 N개, 신규 M건`.
+   - 빠졌으면 다음을 실행한다(Redis TTL 40일 이내만 가능 — 활동·언어를 함께 적재한다):
      ```bash
      curl -s -X POST -H "X-Internal-Api-Key: $KEY" "$BASE/api/internal/stats/activity/flush?date=<D>"
      ```

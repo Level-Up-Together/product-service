@@ -34,6 +34,9 @@ public class DiamondBundleAdminRequest {
     @Size(max = 50, message = "상품명(일본어)은 50자 이하이어야 합니다.")
     private String nameJa;
 
+    @Size(max = 50, message = "상품명(중국어(간체))은 50자 이하이어야 합니다.")
+    private String nameZh;
+
     @Size(max = 2000, message = "상품 설명은 2000자 이하이어야 합니다.")
     private String description;
 
@@ -45,6 +48,9 @@ public class DiamondBundleAdminRequest {
 
     @Size(max = 2000, message = "상품 설명(일본어)은 2000자 이하이어야 합니다.")
     private String descriptionJa;
+
+    @Size(max = 2000, message = "상품 설명(중국어(간체))은 2000자 이하이어야 합니다.")
+    private String descriptionZh;
 
     @NotNull(message = "다이아 개수는 필수입니다.")
     @Positive(message = "다이아 개수는 1 이상이어야 합니다.")

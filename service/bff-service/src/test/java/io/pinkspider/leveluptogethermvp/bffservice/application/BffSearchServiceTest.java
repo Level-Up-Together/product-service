@@ -394,4 +394,52 @@ class BffSearchServiceTest {
             assertThat(response.getGuilds().get(0).getName()).isEqualTo("테스트 길드");
         }
     }
+
+    @Test
+    @DisplayName("LUT-905: 피드 작성자는 user_country_code(스냅샷), 유저는 국기를 켠 경우에만 country_code")
+    void search_countryCodes() {
+        ActivityFeed feedWithFlag =
+                ActivityFeed.builder()
+                        .id(2L)
+                        .userId("flag-user")
+                        .userNickname("국기")
+                        .userCountryCode("KR")
+                        .activityType(ActivityType.MISSION_COMPLETED)
+                        .title("테스트")
+                        .visibility(FeedVisibility.PUBLIC)
+                        .build();
+        Users shown =
+                Users.builder()
+                        .id("shown")
+                        .nickname("테스트켬")
+                        .email("a@example.com")
+                        .provider("google")
+                        .build();
+        shown.updateCountry("JP", true);
+        Users hidden =
+                Users.builder()
+                        .id("hidden")
+                        .nickname("테스트끔")
+                        .email("b@example.com")
+                        .provider("google")
+                        .build();
+        hidden.updateCountry("SA", false);
+        when(activityFeedRepository.searchByKeyword(anyString(), anyList(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(feedWithFlag, testFeed)));
+        when(missionRepository.searchByKeyword(anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        when(userRepository.searchByNickname(anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(shown, hidden)));
+        when(guildRepository.searchPublicGuilds(anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        UnifiedSearchResponse response = bffSearchService.search("테스트", 5);
+
+        assertThat(response.getFeeds())
+                .extracting(UnifiedSearchResponse.FeedSearchItem::getUserCountryCode)
+                .containsExactly("KR", null);
+        assertThat(response.getUsers())
+                .extracting(UnifiedSearchResponse.UserSearchItem::getCountryCode)
+                .containsExactly("JP", null);
+    }
 }

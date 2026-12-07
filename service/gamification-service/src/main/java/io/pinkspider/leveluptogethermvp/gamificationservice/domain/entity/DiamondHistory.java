@@ -52,7 +52,7 @@ public class DiamondHistory extends LocalDateTimeBaseEntity {
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(name = "type", nullable = false, length = 30)
-    @Comment("유형 (LEVEL_UP/MISSION_BOOK/SHOP)")
+    @Comment("유형 (LEVEL_UP/MISSION_BOOK/SHOP/PINK_PURCHASE/SUBSCRIPTION/GIFT)")
     private DiamondType type;
 
     @Column(name = "source_id")

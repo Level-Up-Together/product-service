@@ -62,7 +62,7 @@ public class TowerPresenceQueryService {
                 floorNumber,
                 me.get().getId(),
                 presenceService.snapshot(instanceId, userId),
-                npcShown ? npcs(floorNumber) : List.of(),
+                npcShown ? npcs(floorNumber, userId) : List.of(),
                 npcShown,
                 traceService.today(floorNumber));
     }
@@ -81,8 +81,11 @@ public class TowerPresenceQueryService {
         return Math.floorMod(subject.hashCode(), 100) < percent;
     }
 
-    /** 이 층의 공개 NPC — 인원과 관계없이 전원, 모든 방에 같은 자리(수정은 다음 스냅샷부터) */
-    private List<TowerNpcView> npcs(int floorNumber) {
+    /**
+     * 이 층의 공개 NPC — 인원과 관계없이 전원, 모든 방에 같은 자리(수정은 다음 스냅샷부터). LUT-882: 구독자 전용 NPC 가 있으면 요청한 사람이 구독자인지
+     * 한 번 보고, 아니면(비로그인·방문객 포함) 그 NPC 의 대사를 대체 대사로 바꿔 내린다.
+     */
+    private List<TowerNpcView> npcs(int floorNumber, @Nullable String userId) {
         return towerFloorRepository
                 .findByFloorNumber(floorNumber)
                 .map(
@@ -95,7 +98,11 @@ public class TowerPresenceQueryService {
                             Map<Long, TowerNpcFormView> forms =
                                     npcEntryService.formViews(
                                             npcs.stream().map(TowerNpc::getId).toList());
-                            return withCards(npcs, LocalDate.now(TowerTraceService.KST), forms);
+                            boolean locked =
+                                    npcs.stream().anyMatch(TowerNpc::isSubscriberOnly)
+                                            && !npcEntryService.isSubscriber(userId);
+                            return withCards(
+                                    npcs, LocalDate.now(TowerTraceService.KST), forms, locked);
                         })
                 .orElse(List.of());
     }
@@ -110,6 +117,15 @@ public class TowerPresenceQueryService {
 
     List<TowerNpcView> withCards(
             List<TowerNpc> npcs, LocalDate today, Map<Long, TowerNpcFormView> forms) {
+        return withCards(npcs, today, forms, false);
+    }
+
+    /** LUT-882: {@code locked} = 요청한 사람이 구독자가 아니다 — 구독자 전용 NPC 의 대사를 대체 대사로 바꾼다 */
+    List<TowerNpcView> withCards(
+            List<TowerNpc> npcs,
+            LocalDate today,
+            Map<Long, TowerNpcFormView> forms,
+            boolean locked) {
         List<TowerNpcCard> active =
                 npcs.stream()
                         .map(TowerNpc::getCard)
@@ -131,7 +147,8 @@ public class TowerPresenceQueryService {
                                 TowerNpcView.from(
                                         npc,
                                         visibleCard(npc.getCard(), today, onSaleItems, events),
-                                        forms.get(npc.getId())))
+                                        forms.get(npc.getId()),
+                                        locked))
                 .toList();
     }
 

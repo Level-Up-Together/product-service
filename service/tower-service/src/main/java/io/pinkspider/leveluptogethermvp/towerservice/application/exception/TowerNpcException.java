@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 /**
  * LUT-693: 탑 NPC 저장 오류(어드민 입력, 4xx). 코드 1504xx. 층이 없으면 150101, 마스크를 못 읽으면 150109(층 코드 재사용).
  * LUT-760: 입력 받기 설정(150408~150409)·글 제출·조회·신고(150410~150415). LUT-864: 움직이는 그림(150416~150417).
+ * LUT-882: 구독자 전용 NPC 에 구독자가 아닌 사람이 글 제출(150418). LUT-879: 산책 설정(150419~150420).
  */
 public class TowerNpcException extends TowerException {
 
@@ -49,6 +50,15 @@ public class TowerNpcException extends TowerException {
 
     /** LUT-864: 움직이는 그림 시트가 업로드 API(kind=NPC_MOTION)가 발급한 주소가 아님 */
     public static final String MOTION_SHEET_NOT_UPLOADED = "150417";
+
+    /** LUT-882: 구독자 전용 NPC 의 입력 폼에 구독자가 아닌 사람(비로그인·방문객 포함)이 제출 */
+    public static final String ENTRY_SUBSCRIBER_ONLY = "150418";
+
+    /** LUT-879: 산책 설정 값이 맞지 않음 — 범위가 MASK 인데 마스크가 없음, 쉬는 시간 최소가 최대보다 큼 */
+    public static final String WALK_INVALID = "150419";
+
+    /** LUT-879: 산책 영역 마스크가 배경과 비율이 다르다 */
+    public static final String WALK_MASK_ASPECT_MISMATCH = "150420";
 
     private TowerNpcException(String code, String messageKey, HttpStatus status) {
         super(code, messageKey, status);
@@ -135,6 +145,24 @@ public class TowerNpcException extends TowerException {
     /** LUT-864: 앱이 crossOrigin 으로 불러오므로 우리 저장소 파일만 받는다 */
     public static TowerNpcException motionSheetNotUploaded() {
         return bad(MOTION_SHEET_NOT_UPLOADED, "error.tower.npc.motion_sheet_not_uploaded");
+    }
+
+    /** LUT-882: 화면에서 막아도 서버가 다시 막는다 — 웹은 멤버십 안내로 처리한다 */
+    public static TowerNpcException entrySubscriberOnly() {
+        return new TowerNpcException(
+                ENTRY_SUBSCRIBER_ONLY,
+                "error.tower.npc.entry_subscriber_only",
+                HttpStatus.FORBIDDEN);
+    }
+
+    /** LUT-879 */
+    public static TowerNpcException walkInvalid() {
+        return bad(WALK_INVALID, "error.tower.npc.walk_invalid");
+    }
+
+    /** LUT-879 */
+    public static TowerNpcException walkMaskAspectMismatch() {
+        return bad(WALK_MASK_ASPECT_MISMATCH, "error.tower.npc.walk_mask_aspect_mismatch");
     }
 
     private static TowerNpcException bad(String code, String key) {

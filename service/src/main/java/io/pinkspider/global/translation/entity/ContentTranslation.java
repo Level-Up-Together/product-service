@@ -10,6 +10,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -22,10 +23,15 @@ import org.hibernate.annotations.CreationTimestamp;
 @Entity
 @Table(
         name = "content_translation",
+        uniqueConstraints = {
+            @UniqueConstraint(
+                    name = "uk_content_translation_target",
+                    columnNames = {"content_type", "content_id", "field_name", "target_locale"})
+        },
         indexes = {
             @Index(
-                    name = "idx_content_translation_lookup",
-                    columnList = "content_type, content_id, field_name, target_locale")
+                    name = "idx_content_translation_type_id",
+                    columnList = "content_type, content_id")
         })
 @Getter
 @Setter
@@ -51,12 +57,15 @@ public class ContentTranslation {
     @Column(name = "field_name", nullable = false, length = 50)
     private String fieldName;
 
-    /** 원본 언어 코드 (ISO 639-1) */
-    @Column(name = "source_locale", nullable = false, length = 5)
+    /**
+     * 원문 언어 코드 — LUT-892 부터 실제 원문 언어(글에 저장된 판정값, 없으면 Google 감지값 그대로 — {@code zh-TW} 처럼 4개 밖 언어도).
+     * 모르면 NULL. LUT-892 이전 행은 늘 {@code en} 이라 마이그레이션이 NULL 로 돌렸다.
+     */
+    @Column(name = "source_locale", length = 10)
     private String sourceLocale;
 
     /** 대상 언어 코드 (ISO 639-1) */
-    @Column(name = "target_locale", nullable = false, length = 5)
+    @Column(name = "target_locale", nullable = false, length = 10)
     private String targetLocale;
 
     /** 원문 해시 (SHA-256) 원문 변경 감지에 사용 */
@@ -72,9 +81,11 @@ public class ContentTranslation {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    /** 번역 결과 업데이트 */
-    public void updateTranslation(String newHash, String newTranslatedText) {
+    /** 번역 결과 업데이트 (원문이 바뀌었거나 다시 번역함) */
+    public void updateTranslation(
+            String newHash, String newSourceLocale, String newTranslatedText) {
         this.originalHash = newHash;
+        this.sourceLocale = newSourceLocale;
         this.translatedText = newTranslatedText;
     }
 }

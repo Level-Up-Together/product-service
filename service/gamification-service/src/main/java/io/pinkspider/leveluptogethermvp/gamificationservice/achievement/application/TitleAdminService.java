@@ -106,6 +106,7 @@ public class TitleAdminService {
                         .nameEn(request.getNameEn())
                         .nameAr(request.getNameAr())
                         .nameJa(request.getNameJa())
+                        .nameZh(request.getNameZh())
                         .description(request.getDescription())
                         .rarity(request.getRarity())
                         .positionType(request.getPositionType())
@@ -140,6 +141,7 @@ public class TitleAdminService {
         title.setNameEn(request.getNameEn());
         title.setNameAr(request.getNameAr());
         title.setNameJa(request.getNameJa());
+        title.setNameZh(request.getNameZh());
         title.setDescription(request.getDescription());
         title.setRarity(request.getRarity());
         title.setPositionType(request.getPositionType());

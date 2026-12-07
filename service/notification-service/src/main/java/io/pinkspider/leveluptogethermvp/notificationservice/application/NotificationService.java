@@ -32,6 +32,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Slf4j
@@ -47,6 +49,7 @@ public class NotificationService {
     private final UserRepository userRepository;
     private final NotificationRealtimePublisher realtimePublisher;
     private final NotificationCreator notificationCreator;
+    private final NotificationPushMarkReverter pushMarkReverter;
 
     // 알림 생성
     @Transactional(transactionManager = "notificationTransactionManager")
@@ -181,12 +184,7 @@ public class NotificationService {
         }
     }
 
-    /**
-     * 푸시 알림 전송 (Redis Stream 통해 비동기 처리)
-     *
-     * @return 스트림 적재 성공 여부 — is_pushed/pushed_at 마킹 기준 (LUT-301)
-     */
-    private boolean sendPushNotification(
+    private static AppPushMessageDto buildPushMessage(
             String userId,
             String title,
             String body,
@@ -194,31 +192,78 @@ public class NotificationService {
             String referenceType,
             Long referenceId,
             String actionUrl) {
-        try {
-            AppPushMessageDto pushMessage =
-                    AppPushMessageDto.builder()
-                            .userId(userId)
-                            .title(title)
-                            .body(body)
-                            .notificationType(notificationType)
-                            .clickAction(actionUrl)
-                            .data(
-                                    Map.of(
-                                            "notification_type", notificationType,
-                                            "reference_type",
-                                                    referenceType != null ? referenceType : "",
-                                            "reference_id",
-                                                    referenceId != null
-                                                            ? referenceId.toString()
-                                                            : "",
-                                            "action_url", actionUrl != null ? actionUrl : ""))
-                            .build();
+        return AppPushMessageDto.builder()
+                .userId(userId)
+                .title(title)
+                .body(body)
+                .notificationType(notificationType)
+                .clickAction(actionUrl)
+                .data(
+                        Map.of(
+                                "notification_type", notificationType,
+                                "reference_type", referenceType != null ? referenceType : "",
+                                "reference_id", referenceId != null ? referenceId.toString() : "",
+                                "action_url", actionUrl != null ? actionUrl : ""))
+                .build();
+    }
 
+    /**
+     * 푸시를 Redis Stream 에 적재한다 — 알림 행이 <b>커밋된 뒤</b>에 (LUT-891).
+     *
+     * <p>컨슈머({@code AppPushMessageConsumer} → {@code FcmPushService})는 보내는 순간의 미읽음 수를 iOS 아이콘 숫자로
+     * 싣는다. 예전엔 트랜잭션 안에서 바로 적재해, 컨슈머가 커밋 전에 세면 방금 만든 알림이 숫자에서 빠졌다(롤백된 알림의 푸시도 나갔다). 그래서 활성 트랜잭션이 있으면
+     * afterCommit 에 적재한다.
+     *
+     * <p>is_pushed/pushed_at(LUT-301 — "스트림 적재 성공")은 커밋에 함께 실리도록 미리 마킹하고, 커밋 뒤 적재가 실패하면 새 트랜잭션에서
+     * 되돌린다. 활성 트랜잭션이 없으면(단위 테스트 등) 예전처럼 바로 적재하고 성공했을 때만 마킹한다.
+     */
+    private void enqueuePush(Notification saved, AppPushMessageDto pushMessage) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            if (sendPushNotification(pushMessage)) {
+                saved.markAsPushed();
+            }
+            return;
+        }
+        saved.markAsPushed();
+        Long notificationId = saved.getId();
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        if (!sendPushNotification(pushMessage)) {
+                            revertPushMark(notificationId);
+                        }
+                    }
+                });
+    }
+
+    /** afterCommit 안이라 예외를 밖으로 던지지 않는다 — 던지면 이미 커밋된 알림 생성이 호출자에게 실패로 보인다. */
+    private void revertPushMark(Long notificationId) {
+        try {
+            pushMarkReverter.revert(notificationId);
+        } catch (Exception e) {
+            log.error(
+                    "푸시 적재 실패 후 is_pushed 되돌리기 실패: notificationId={}, error={}",
+                    notificationId,
+                    e.getMessage());
+        }
+    }
+
+    /**
+     * 푸시 알림 전송 (Redis Stream 통해 비동기 처리)
+     *
+     * @return 스트림 적재 성공 여부 — is_pushed/pushed_at 마킹 기준 (LUT-301)
+     */
+    private boolean sendPushNotification(AppPushMessageDto pushMessage) {
+        try {
             appPushMessageProducer.sendMessage(pushMessage);
-            log.debug("푸시 알림 전송: userId={}, title={}", userId, title);
+            log.debug(
+                    "푸시 알림 전송: userId={}, title={}",
+                    pushMessage.getUserId(),
+                    pushMessage.getTitle());
             return true;
         } catch (Exception e) {
-            log.warn("푸시 알림 전송 실패: userId={}, error={}", userId, e.getMessage());
+            log.warn("푸시 알림 전송 실패: userId={}, error={}", pushMessage.getUserId(), e.getMessage());
             return false;
         }
     }
@@ -288,13 +333,25 @@ public class NotificationService {
             throw new IllegalStateException("본인의 알림만 삭제할 수 있습니다.");
         }
 
+        // LUT-891: summary 미읽음 수에 잡히던 알림이면 지운 뒤 아이콘 숫자를 다시 맞춘다 (읽은·만료 알림은 수가 그대로라 생략)
+        boolean countedAsUnread =
+                !Boolean.TRUE.equals(notification.getIsRead()) && !notification.isExpired();
         notificationRepository.delete(notification);
         log.info("알림 삭제: userId={}, notificationId={}", userId, notificationId);
+
+        if (countedAsUnread) {
+            // JPQL 카운트 전에 위 삭제가 flush 된다 (FlushMode AUTO — markAsRead 와 같은 방식)
+            deviceTokenService.syncBadgeCount(
+                    userId, notificationRepository.countUnreadByUserId(userId));
+        }
     }
 
     // 참조 정보로 알림 삭제 (친구 요청 등 처리 후 알림 제거용)
     @Transactional(transactionManager = "notificationTransactionManager")
     public int deleteByReference(String referenceType, Long referenceId) {
+        // LUT-891: 지울 알림 중 미읽음을 가진 유저 — 지운 뒤 그 유저마다 아이콘 숫자를 다시 맞춘다
+        List<String> unreadOwners =
+                notificationRepository.findUnreadUserIdsByReference(referenceType, referenceId);
         int count = notificationRepository.deleteByReference(referenceType, referenceId);
         if (count > 0) {
             log.info(
@@ -302,6 +359,10 @@ public class NotificationService {
                     referenceType,
                     referenceId,
                     count);
+        }
+        for (String ownerId : unreadOwners) {
+            deviceTokenService.syncBadgeCount(
+                    ownerId, notificationRepository.countUnreadByUserId(ownerId));
         }
         return count;
     }
@@ -421,20 +482,19 @@ public class NotificationService {
         realtimePublisher.publish(userId, response);
 
         if (pref.getPushEnabled() && !isInQuietHours(userId, pref)) {
-            // LUT-301: 스트림 적재 성공 시점을 푸시 발송으로 마킹 — 저장만 되고 푸시가 안 나간
+            // LUT-301: 스트림 적재 성공을 푸시 발송으로 마킹 — 저장만 되고 푸시가 안 나간
             // 알림(카테고리 off/방해금지/적재 실패)과의 구분용. FCM 실제 전달 여부는 다루지 않는다.
-            boolean pushed =
-                    sendPushNotification(
+            // LUT-891: 적재는 커밋 뒤 — 컨슈머가 세는 아이콘 숫자(미읽음 수)에 이 알림이 들어가게
+            enqueuePush(
+                    saved,
+                    buildPushMessage(
                             userId,
                             title,
                             message,
                             type.name(),
                             referenceType,
                             referenceId,
-                            actionUrl);
-            if (pushed) {
-                saved.markAsPushed();
-            }
+                            actionUrl));
         } else if (pref.getPushEnabled()) {
             log.debug("Quiet Hours 활성화 - 푸시 알림 스킵: userId={}, type={}", userId, type);
         }
@@ -606,6 +666,7 @@ public class NotificationService {
                         event.itemNameEn(),
                         event.itemNameAr(),
                         event.itemNameJa(),
+                        event.itemNameZh(),
                         tag);
         String body =
                 LocaleUtils.getLocalizedText(
@@ -613,6 +674,7 @@ public class NotificationService {
                         event.messageEn(),
                         event.messageAr(),
                         event.messageJa(),
+                        event.messageZh(),
                         tag);
         if (body != null && body.contains("{nickname}")) {
             body = body.replace("{nickname}", resolveUserNickname(event.userId()));

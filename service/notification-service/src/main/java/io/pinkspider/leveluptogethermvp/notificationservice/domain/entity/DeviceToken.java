@@ -81,9 +81,9 @@ public class DeviceToken extends LocalDateTimeBaseEntity {
         this.isActive = true;
     }
 
-    /** 배지 카운트 증가 */
-    public void incrementBadgeCount() {
-        this.badgeCount++;
+    /** 배지 카운트를 알림 미읽음 수로 맞춘다 (LUT-891 — 푸시마다 +1 하던 카운터 대신) */
+    public void syncBadgeCount(int unreadCount) {
+        this.badgeCount = unreadCount;
     }
 
     /** 배지 카운트 초기화 */

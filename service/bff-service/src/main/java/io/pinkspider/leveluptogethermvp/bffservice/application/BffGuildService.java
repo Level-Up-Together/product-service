@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.bffservice.application;
 
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse.PostPageData;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildListDataResponse;
@@ -57,7 +58,8 @@ public class BffGuildService {
         this.feedQueryService = feedQueryService;
         this.guildChatActivityQueryService = guildChatActivityQueryService;
         this.guildMissionActivityQueryService = guildMissionActivityQueryService;
-        this.bffExecutor = bffExecutor;
+        // LUT-895: 섹션을 나눠 조회하는 스레드에서도 이 요청의 기기·브라우저 언어(X-Content-Language)로 번역한다
+        this.bffExecutor = ContentLocaleContextHolder.propagating(bffExecutor);
         this.recentChatMinutes = recentChatMinutes;
         this.recentMissionMinutes = recentMissionMinutes;
     }
@@ -73,6 +75,15 @@ public class BffGuildService {
      */
     public GuildDetailDataResponse getGuildDetail(
             Long guildId, String userId, int postPage, int postSize) {
+        return getGuildDetail(guildId, userId, postPage, postSize, null);
+    }
+
+    /**
+     * LUT-894: Accept-Language 를 길드 상세(이름·소개 번역, 카테고리명)와 게시글 목록(번역)에 넘긴다. 예전엔 넘기지 않아 게시글이 기본
+     * 언어(영어)로 번역됐다.
+     */
+    public GuildDetailDataResponse getGuildDetail(
+            Long guildId, String userId, int postPage, int postSize, String locale) {
         log.info("BFF getGuildDetail called: guildId={}, userId={}", guildId, userId);
 
         // 병렬로 모든 데이터 조회
@@ -80,7 +91,7 @@ public class BffGuildService {
                 CompletableFuture.supplyAsync(
                         () -> {
                             try {
-                                return guildQueryService.getGuild(guildId, userId);
+                                return guildQueryService.getGuild(guildId, userId, locale);
                             } catch (Exception e) {
                                 log.error("Failed to fetch guild", e);
                                 return null;
@@ -109,7 +120,7 @@ public class BffGuildService {
                                                 guildId,
                                                 userId,
                                                 PageRequest.of(postPage, postSize),
-                                                null);
+                                                locale);
                                 return PostPageData.builder()
                                         .content(postsPage.getContent())
                                         .page(postsPage.getNumber())

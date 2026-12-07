@@ -412,7 +412,66 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
   `SecurityConfigPublicEndpointTest`(LUT-350) 목록에도 등록할 것 — 컨트롤러 슬라이스 테스트는 시큐리티가 꺼져 있어 누락을 못 잡는다.
 - 친구/좋아요/내 활동 등은 비로그인에서 빈 결과 또는 404 반환.
 
-## Signup Token Flow (QA-108) — 회원가입 흐름
+## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
+
+국적 칸이 없던 자리에 **사용자가 직접 고른 국가**를 둔다(로그인 IP 국가 `users.last_login_country_code` 는 접속 위치라 쓰지 않는다).
+**국가를 고르고 "국기 표시"를 켠 사람만** 1단계 화면(프로필·피드 글·댓글·랭킹·길드원·탑 이름표)의 닉네임 옆에 국기가 보인다. 2단계(채팅·DM·알림·친구 목록 등)는 LUT-905.
+
+- **저장**: `users.country_code`(ISO 3166-1 alpha-2 대문자, NULL = 안 고름) · `users.show_country_flag`(기본 false). DB CHECK 두 개(대문자 두 글자 · 국가 없이 표시 금지). 탈퇴 익명화 때 지운다.
+- **설정 API** `PUT /api/v1/mypage/country {country_code, show_country_flag}` → `{country_code, show_country_flag}`(내 값).
+  국가는 공백을 지우고 대문자로 받는다(`kr` = `KR`), `Locale.getISOCountries()` 에 없으면 **400 `030201`**. null·빈 값이면 국가를 지우고 표시도 끈다.
+  국가 없이 `show_country_flag: true` 면 **400 `030202`**. `show_country_flag` 가 빠지면 false. 400 은 `CountrySettingExceptionHandler`(마이페이지 패키지 한정 `HIGHEST_PRECEDENCE`) — 플랫폼은 `CustomException` 을 500 으로 바꾼다.
+- **내 값** `GET /api/v1/mypage` 의 `user_info.country_code`·`show_country_flag` — 표시를 꺼도 고른 국가는 그대로 내려간다(설정 화면용).
+- **공개 값 `country_code`** = 표시를 켠 경우에만 코드, 아니면 null(`Users.getPublicCountryCode()` — 공개 응답·스냅샷은 반드시 이 값). 붙은 곳:
+
+| 화면 | 엔드포인트 | 출처 |
+|---|---|---|
+| 프로필 | `GET /api/v1/mypage/profile/{userId}` (본인 조회도 같은 규칙) | `users` 직접 |
+| 피드 글 작성자 | `GET /api/v1/feeds/{public,timeline,search,user/{id},guild/{id},category/{c}}`, `GET /api/v1/feeds/{feedId}`, `PUT /api/v1/feeds/{feedId}/visibility`, BFF `/api/v1/bff/home`(`feeds`)·`/bff/guild/list`(`guild_activity_feeds`) 의 피드 항목 (`ActivityFeedResponse`) | `activity_feed.user_country_code` 스냅샷 |
+| 피드 댓글·대댓글 작성자 | `GET /api/v1/feeds/{feedId}/comments`(`replies[]` 포함), `POST`·`PUT .../comments` | `feed_comment.user_country_code` 스냅샷 |
+| 랭킹 | `/api/v1/rankings/level`·`/level/category/{c}`·`/level/weekly`·`/level/monthly`·`/realtime`·`/friends`·`/my/level`·`/my/level/category/{c}`·`/my/level/weekly`·`/my/level/monthly` (`LevelRankingResponse`) | 프로필(`UserProfileInfo.countryCode`) |
+| 길드원 | `GET /api/v1/guilds/{id}/members`, BFF `/api/v1/bff/guild/{id}`(`members`), 부마스터 승격·해제·직접 초대 응답 (`GuildMemberResponse`) | 프로필 |
+| 탑 이름표 | `GET /api/v1/tower/instances/{id}/presence`(`occupants[]`), `/topic/tower/instances/{id}` 의 `ENTER` (`TowerPresenceView`, NON_NULL 이라 없으면 빠진다) | Redis presence(`TowerPresence.countryCode`) |
+
+- **반영 경로**: 설정 저장 → 프로필 캐시 evict(지금 + 커밋 뒤 한 번 더) → `UserProfileChangedEvent(countryCode = 공개 값)` →
+  ① `FeedProfileSnapshotEventListener`(AFTER_COMMIT + `@Async`, `fallbackExecution`)가 그 유저의 모든 글·댓글 스냅샷을 닉네임·사진과 함께 덮는다(수 초 안) —
+  닉네임 변경·사진 변경·레벨업 재발행도 지금 공개 국가를 실으므로 어느 경로든 스냅샷이 맞춰진다. 새 글·댓글은 만들 때 프로필(직접 작성)이나 `UserQueryFacade.getPublicCountryCode`(시스템 피드·미션 공유 피드)로 찍는다.
+  ② `TowerAvatarChangeListener.onProfileChanged` 가 탑에 있으면 presence 를 다시 채워 `ENTER` — 방에 있는 동안에도 끄면 바로 사라진다.
+  ③ 프로필·랭킹·길드원은 조회 때 읽는다(`userProfile` 캐시 5분, 저장 때 evict).
+- **캐시**: `userProfile`(Redis, 5분)의 `UserProfileInfo` 에 `countryCode` 가 더해졌다. 배포 시점엔 모두 국가가 없어(null) 옛 캐시 JSON 의 빈 값이 곧 맞는 값이라 키 버전은 올리지 않는다(LUT-534 문제 없음). 바꿀 때는 evict(+커밋 뒤 evict).
+  참고: 이 캐시는 record 를 `NON_FINAL` 기본 타입 정보로 되살리지 못해 실제로는 매번 원본 조회로 떨어진다(LUT-904 조사 때 확인, 기존 동작).
+- **구앱·구웹 호환**: 응답 필드는 추가만. `country_code` 를 모르는 클라이언트는 무시한다.
+
+### 2단계 (LUT-905) — 채팅·DM·친구·검색·게시판·댓글·초대·시즌·탑 채팅
+
+**필드 이름 규칙**: 그 객체의 닉네임 필드 이름에서 `nickname` 을 `country_code` 로 바꾼다(`sender_nickname` → `sender_country_code`), 닉네임 필드가
+`author_name` 처럼 `nickname` 이 아니면 같은 접두사 + `country_code`(`author_country_code`). 값은 1단계와 같은 공개 값(켠 사람만, 아니면 null).
+
+| 화면 | 엔드포인트 / 토픽 | 객체 → 필드 | 출처 |
+|---|---|---|---|
+| 길드 채팅 | `GET /api/v1/guilds/{id}/chat`·`/new`·`/after/{id}`·`/before/{id}`·`/search`·`/with-unread`, `POST .../chat`, WS `/topic/guild/{id}/chat` | `ChatMessageResponse.sender_country_code` (시스템 메시지 null) | 조회 때 묶음 |
+| 길드 채팅 참여자 | `GET .../chat/participants`, `POST .../chat/join` | `ChatParticipantResponse.user_country_code` | 조회 때 묶음 |
+| DM 메시지 | `GET /api/v1/guilds/{id}/dm/messages/{otherUserId}`·`/conversations/{cid}/messages`·`.../before/{beforeId}`, `POST .../dm/send/{rid}`, WS `/user/queue/dm` | `DirectMessageResponse.sender_country_code` | 조회 때 묶음 |
+| DM 대화방(상대) | `GET .../dm/conversations`, `POST .../dm/conversations/{otherUserId}` | `DirectConversationResponse.other_user_country_code` | 프로필 |
+| 친구·차단 목록 | `GET /api/v1/friends`·`/all`·`/blocked` | `FriendResponse.friend_country_code` | `users` 행 |
+| 받은 친구 요청 | `GET /api/v1/friends/requests/received` | `FriendRequestResponse.requester_country_code` (보낸 요청·요청 응답은 닉네임처럼 null) | `users` 행 |
+| 통합 검색 | `GET /api/v1/bff/search` | `users[].country_code`, `feeds[].user_country_code` | `users` 행 / 피드 스냅샷 |
+| 길드 게시판 | `GET /api/v1/guilds/{id}/posts`·`/type/{t}`·`/notices`·`/search`·`/{postId}`, 작성·수정·고정, BFF `/bff/guild/{id}`(`posts.content[]`)·`/bff/guild/list`(`guild_notices[]`) | `GuildPostListResponse`·`GuildPostResponse.author_country_code` | 조회 때 묶음 |
+| 길드 게시판 댓글 | `GET .../posts/{postId}/comments`(`replies[]` 포함), 작성·수정 | `GuildPostCommentResponse.author_country_code` | 조회 때 묶음 |
+| 미션 댓글 | `GET /api/v1/missions/{id}/comments`, `POST` | `MissionCommentResponse.user_country_code` | 조회 때 묶음 / 작성은 프로필 |
+| 길드 가입 신청 | `GET /api/v1/guilds/{id}/join-requests` | `GuildJoinRequestResponse.requester_country_code` | 프로필 |
+| 길드 초대 | `GET /api/v1/users/me/guild-invitations`·`/guilds/{id}/invitations`, `POST .../invitations`·`/guild-invitations/{id}/accept` | `GuildInvitationResponse.inviter_country_code`·`invitee_country_code` | 프로필 / 조회 때 묶음 |
+| 받은 선물 | `GET /api/v1/shop/gifts/received/unopened` | `ShopGiftReceivedResponse.sender_country_code` | 프로필 |
+| 홈 MVP | `GET /api/v1/home/today-players`, BFF `/bff/home/mvp`(`rankings[]`) | `TodayPlayerResponse.country_code` | `users` 행 (캐시 `todayPlayers*`) |
+| 시즌 MVP·시즌 랭킹 | `GET /api/v1/home/season`(`season_mvp_players[]`), BFF `/bff/home/mvp`(`season_mvp_players[]`)·`/bff/season/current`·`/{seasonId}`(`player_rankings[]`) | `SeasonMvpPlayerResponse`·`SeasonMvpPlayerDto.country_code` | 프로필 (캐시 `seasonMvpData`) |
+| 탑 채팅 | `POST`·`GET /api/v1/tower/instances/{id}/chat`, `/topic/tower/instances/{id}` 의 `CHAT`(`chat`) | `TowerChatMessage.country_code` (방문객 null) | 보낼 때 presence, 이력은 조회 때 묶음 |
+| 탑 NPC 쪽지 | `GET /api/v1/tower/npcs/{npcId}/entries/random`, `POST .../entries` | `TowerNpcEntryView.author_country_code` (방문객·시드 null) | 조회 때 묶음 |
+
+- **조회 때 묶음** = 응답을 만든 뒤 작성자 ID 를 모아 `UserQueryFacade.getPublicCountryCodes`(platform kernel, product 구현은 `users` PK IN 한 번 — 500개씩)로 읽는다(`global/country/PublicCountryCodes`).
+  큰 표(채팅·DM·게시판·댓글)에 스냅샷 컬럼·백필을 두지 않고, 설정을 바꾸면 **다음 조회부터 바로** 반영된다(스냅샷 동기화 지연·실패로 숨긴 국가가 남지 않는다). 국기는 꾸밈 데이터라 조회가 실패하면 warn 로그만 남기고 국기 없이 내려간다.
+- **탑 채팅 이력**은 Redis 에 보낼 때 값이 남지만 `history` 가 지금 공개 국가로 다시 채운다(끄면 지난 메시지에서도 빠진다). `CHAT` 브로드캐스트는 presence 의 공개 국가(LUT-904 가 설정 변경 때 다시 채운다).
+- **캐시**: `todayPlayers`·`todayPlayersByCategory`(2분)·`seasonMvpData`(10분)는 `UserProfileChangedEvent`(국기 설정도 낸다) 때 `HomeCacheEvictListener.handleProfileChanged` 가 비운다(`fallbackExecution` — 레벨업 재발행 경로).
+- **넣지 않은 곳**: 알림 목록(보낸 사람 필드가 없고 닉네임은 문장 안), 레벨 외 랭킹 `RankingResponse`(닉네임이 늘 null), 보낸 친구 요청(닉네임 없음), 관리자·내부 API, 일별 MVP 기록(어드민 전용).
 
 OAuth 콜백 시점에 `Users` row를 곧바로 INSERT하지 않고 **임시 signup token**으로 Redis 세션을 만든다. 닉네임/약관 동의가 모두 완료된 시점에 비로소 INSERT → 중도 이탈 시 잔여 row가 남지 않는다.
 

@@ -23,6 +23,30 @@ GET {{baseUrl}}/api/v1/mypage/profile/target-user-id
 Accept: application/json
 
 ### ----------------------------------------------------------
+### 닉네임 옆 국기 설정 (LUT-904) — 소문자도 받음, 목록 밖 400 030201, 국가 없이 표시 켜기 400 030202
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/v1/mypage/country
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "country_code": "KR",
+  "show_country_flag": true
+}
+
+### ----------------------------------------------------------
+### 닉네임 옆 국기 지우기 (LUT-904) — 국가 null 이면 표시도 꺼진다
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/v1/mypage/country
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "country_code": null,
+  "show_country_flag": false
+}
+
+### ----------------------------------------------------------
 ### 자기소개 수정
 ### ----------------------------------------------------------
 PUT {{baseUrl}}/api/v1/mypage/bio

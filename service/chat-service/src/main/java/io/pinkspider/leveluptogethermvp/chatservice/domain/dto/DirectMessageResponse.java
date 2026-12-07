@@ -27,6 +27,12 @@ public class DirectMessageResponse {
     @JsonProperty("sender_nickname")
     private String senderNickname;
 
+    /**
+     * LUT-905: 보낸 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null. 메시지 표에 저장하지 않고 응답을 만들 때 읽는다.
+     */
+    @JsonProperty("sender_country_code")
+    private String senderCountryCode;
+
     private String content;
 
     @JsonProperty("image_url")

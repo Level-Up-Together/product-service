@@ -39,10 +39,12 @@ public class MissionCategoryService {
                         .nameEn(request.getNameEn())
                         .nameAr(request.getNameAr())
                         .nameJa(request.getNameJa())
+                        .nameZh(request.getNameZh())
                         .description(request.getDescription())
                         .descriptionEn(request.getDescriptionEn())
                         .descriptionAr(request.getDescriptionAr())
                         .descriptionJa(request.getDescriptionJa())
+                        .descriptionZh(request.getDescriptionZh())
                         .icon(request.getIcon())
                         .displayOrder(request.getDisplayOrder())
                         .isActive(true)
@@ -87,6 +89,10 @@ public class MissionCategoryService {
             category.setNameJa(request.getNameJa());
         }
 
+        if (request.getNameZh() != null) {
+            category.setNameZh(request.getNameZh());
+        }
+
         if (request.getDescription() != null) {
             category.setDescription(request.getDescription());
         }
@@ -101,6 +107,10 @@ public class MissionCategoryService {
 
         if (request.getDescriptionJa() != null) {
             category.setDescriptionJa(request.getDescriptionJa());
+        }
+
+        if (request.getDescriptionZh() != null) {
+            category.setDescriptionZh(request.getDescriptionZh());
         }
 
         if (request.getIcon() != null) {

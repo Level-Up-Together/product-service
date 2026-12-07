@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.MissionStatus;
 import io.pinkspider.global.test.TestReflectionUtils;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionExecutionResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MonthlyCalendarResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.DailyMissionInstance;
@@ -27,13 +28,16 @@ import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.MissionPar
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -85,6 +89,9 @@ class MissionExecutionQueryServiceTest {
     @Mock private io.pinkspider.global.facade.UserQueryFacade userQueryFacade;
 
     @Mock private io.pinkspider.global.facade.GuildQueryFacade guildQueryFacade;
+
+    // LUT-914: 캘린더 블록 미션 이름 번역 — 스텁이 없으면 빈 맵(번역 없음)
+    @Mock private MissionTranslator missionTranslator;
 
     @InjectMocks private MissionExecutionQueryService executionService;
 
@@ -173,6 +180,183 @@ class MissionExecutionQueryServiceTest {
     @Nested
     @DisplayName("월별 캘린더 데이터 조회 테스트")
     class GetMonthlyCalendarDataTest {
+
+        @Test
+        @DisplayName("LUT-914: 내 캘린더에 섞인 남의 미션(길드 미션)만 이름 번역이 붙는다 — 내가 만든 미션은 번역 대상이 아니다")
+        @SuppressWarnings("unchecked")
+        void getMonthlyCalendarData_translatesOthersMissions() {
+            int year = 2026;
+            int month = 8;
+            LocalDate date = LocalDate.of(year, month, 5);
+            Mission guildMission =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .missionInterval(MissionInterval.DAILY)
+                            .expPerCompletion(50)
+                            .build();
+            setId(guildMission, 500L);
+            MissionParticipant guildParticipant =
+                    MissionParticipant.builder()
+                            .mission(guildMission)
+                            .userId(testUserId)
+                            .status(ParticipantStatus.IN_PROGRESS)
+                            .build();
+            setId(guildParticipant, 500L);
+            MissionExecution guildExecution =
+                    MissionExecution.builder()
+                            .participant(guildParticipant)
+                            .executionDate(date)
+                            .status(ExecutionStatus.COMPLETED)
+                            .expEarned(50)
+                            .build();
+            setId(guildExecution, 11L);
+            TestReflectionUtils.setField(guildExecution, "startedAt", date.atTime(7, 0));
+            TestReflectionUtils.setField(guildExecution, "completedAt", date.atTime(8, 0));
+            // 고정 길드 미션 인스턴스 2개 — 하나는 지금 이름, 하나는 이름을 바꾸기 전 스냅샷
+            DailyMissionInstance sameTitle =
+                    DailyMissionInstance.builder()
+                            .participant(guildParticipant)
+                            .instanceDate(date.plusDays(1))
+                            .missionTitle("朝のランニング")
+                            .build();
+            setId(sameTitle, 21L);
+            TestReflectionUtils.setField(sameTitle, "completedAt", date.plusDays(1).atTime(8, 0));
+            DailyMissionInstance oldTitle =
+                    DailyMissionInstance.builder()
+                            .participant(guildParticipant)
+                            .instanceDate(date.plusDays(2))
+                            .missionTitle("朝の散歩")
+                            .build();
+            setId(oldTitle, 22L);
+            TestReflectionUtils.setField(oldTitle, "completedAt", date.plusDays(2).atTime(8, 0));
+            // 내가 만든 고정 미션 인스턴스 — 번역 대상이 아니다
+            DailyMissionInstance mine =
+                    DailyMissionInstance.builder()
+                            .participant(testParticipant)
+                            .instanceDate(date.plusDays(3))
+                            .missionTitle("30일 운동 챌린지")
+                            .build();
+            setId(mine, 23L);
+            TestReflectionUtils.setField(mine, "completedAt", date.plusDays(3).atTime(8, 0));
+
+            when(executionRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(
+                            List.of(guildExecution, createCompletedExecution(12L, date, 50, 60)));
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of(sameTitle, oldTitle, mine));
+            when(gamificationQueryFacade.getDailyExpSummary(
+                            eq(testUserId),
+                            any(LocalDateTime.class),
+                            any(LocalDateTime.class),
+                            any()))
+                    .thenReturn(Map.of());
+            TranslationInfo translated = TranslationInfo.translated("아침 달리기", null, "ja", "ko");
+            when(missionTranslator.translateTitles(any(), eq(testUserId), eq("ko")))
+                    .thenReturn(Map.of(500L, translated));
+
+            MonthlyCalendarResponse response =
+                    executionService.getMonthlyCalendarData(
+                            testUserId, year, month, "Asia/Seoul", "ko");
+
+            var day = response.getDailyMissions().get("2026-08-05");
+            assertThat(day).hasSize(2);
+            assertThat(
+                            day.stream()
+                                    .filter(m -> m.getMissionId().equals(500L))
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .getTranslation())
+                    .isSameAs(translated);
+            assertThat(
+                            day.stream()
+                                    .filter(m -> m.getMissionId().equals(1L))
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .getTranslation())
+                    .isNull();
+            assertThat(response.getDailyMissions().get("2026-08-06").get(0).getTranslation())
+                    .isSameAs(translated);
+            // 이름을 바꾸기 전 스냅샷은 번역을 싣지 않는다
+            assertThat(response.getDailyMissions().get("2026-08-07").get(0).getMissionTitle())
+                    .isEqualTo("朝の散歩");
+            assertThat(response.getDailyMissions().get("2026-08-07").get(0).getTranslation())
+                    .isNull();
+            assertThat(response.getDailyMissions().get("2026-08-08").get(0).getTranslation())
+                    .isNull();
+            ArgumentCaptor<Collection<Mission>> sent = ArgumentCaptor.forClass(Collection.class);
+            verify(missionTranslator).translateTitles(sent.capture(), eq(testUserId), eq("ko"));
+            assertThat(sent.getValue()).extracting(Mission::getId).containsExactly(500L);
+        }
+
+        @Test
+        @DisplayName("LUT-914: 전부 내가 만든 미션이면 번역을 부르지 않는다")
+        void getMonthlyCalendarData_ownMissionsNotTranslated() {
+            LocalDate date = LocalDate.of(2026, 8, 5);
+            when(executionRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of(createCompletedExecution(1L, date, 50, 60)));
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(gamificationQueryFacade.getDailyExpSummary(
+                            eq(testUserId),
+                            any(LocalDateTime.class),
+                            any(LocalDateTime.class),
+                            any()))
+                    .thenReturn(Map.of());
+
+            MonthlyCalendarResponse response =
+                    executionService.getMonthlyCalendarData(
+                            testUserId, 2026, 8, "Asia/Seoul", "en");
+
+            assertThat(response.getDailyMissions().get("2026-08-05").get(0).getTranslation())
+                    .isNull();
+            verify(missionTranslator, never()).translateTitles(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("LUT-924: 그 달에 방어권이 쓰인 날을 shielded_dates 로 싣는다 — 조회 기간은 그 달 1일~말일")
+        void getMonthlyCalendarData_includesShieldedDates() {
+            when(executionRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(gamificationQueryFacade.findPracticeShieldDates(
+                            testUserId, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)))
+                    .thenReturn(List.of(LocalDate.of(2026, 12, 5), LocalDate.of(2026, 12, 20)));
+
+            MonthlyCalendarResponse response =
+                    executionService.getMonthlyCalendarData(testUserId, 2026, 12, "Asia/Seoul");
+
+            assertThat(response.getShieldedDates()).containsExactly("2026-12-05", "2026-12-20");
+            assertThat(response.getCompletedDates()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("LUT-924: 방어권 사용일 조회가 실패해도 캘린더는 응답한다 — shielded_dates 는 빈 목록")
+        void getMonthlyCalendarData_shieldedDatesFailure_emptyList() {
+            when(executionRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedAtBetween(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of());
+            when(gamificationQueryFacade.findPracticeShieldDates(any(), any(), any()))
+                    .thenThrow(new RuntimeException("gamification_db down"));
+
+            MonthlyCalendarResponse response =
+                    executionService.getMonthlyCalendarData(testUserId, 2026, 12, "Asia/Seoul");
+
+            assertThat(response.getShieldedDates()).isEmpty();
+        }
 
         @Test
         @DisplayName("완료된 미션이 있는 경우 정상적으로 월별 캘린더 데이터를 조회한다")
@@ -1047,6 +1231,155 @@ class MissionExecutionQueryServiceTest {
             assertThat(missions.get(0).getMissionTitle()).isNull();
         }
 
+        private DailyMissionInstance createPinnedInstance(
+                Long id, LocalDate date, Mission mission, String snapshotTitle) {
+            MissionParticipant participant =
+                    MissionParticipant.builder()
+                            .mission(mission)
+                            .userId(testUserId)
+                            .status(ParticipantStatus.IN_PROGRESS)
+                            .build();
+            setId(participant, id + 300);
+            DailyMissionInstance instance =
+                    DailyMissionInstance.builder()
+                            .participant(participant)
+                            .instanceDate(date)
+                            .missionTitle(snapshotTitle)
+                            .categoryName("일상")
+                            .build();
+            setId(instance, id);
+            TestReflectionUtils.setField(instance, "expEarned", 30);
+            TestReflectionUtils.setField(instance, "startedAt", date.atTime(13, 0));
+            TestReflectionUtils.setField(instance, "completedAt", date.atTime(14, 0));
+            return instance;
+        }
+
+        @Test
+        @DisplayName("LUT-914: 다른 사람이 보면 보이는 미션에만 이름 번역이 붙는다 — 비노출 미션은 번역 대상에서 빠진다")
+        @SuppressWarnings("unchecked")
+        void getWeeklyCalendarData_translatesVisibleTitles() {
+            LocalDate date = LocalDate.of(2026, 8, 5);
+            MissionExecution visible =
+                    createExecutionWithVisibility(1L, date, MissionVisibility.PUBLIC);
+            MissionExecution masked =
+                    createExecutionWithVisibility(2L, date, MissionVisibility.PRIVATE);
+            mockRepositories(List.of(visible, masked), List.of());
+            TranslationInfo translated =
+                    TranslationInfo.translated("Mission-PUBLIC", null, "ko", "en");
+            when(missionTranslator.translateTitles(any(), eq(VIEWER_ID), eq("en")))
+                    .thenReturn(Map.of(101L, translated));
+
+            var response =
+                    executionService.getWeeklyCalendarData(
+                            testUserId, VIEWER_ID, date, "Asia/Seoul", "en");
+
+            var missions = response.getDailyMissions().get("2026-08-05");
+            var visibleEntry =
+                    missions.stream().filter(m -> m.getIsVisible()).findFirst().orElseThrow();
+            var maskedEntry =
+                    missions.stream().filter(m -> !m.getIsVisible()).findFirst().orElseThrow();
+            assertThat(visibleEntry.getMissionTitle()).isEqualTo("미션-PUBLIC");
+            assertThat(visibleEntry.getTranslation()).isSameAs(translated);
+            assertThat(maskedEntry.getTranslation()).isNull();
+            ArgumentCaptor<Collection<Mission>> sent = ArgumentCaptor.forClass(Collection.class);
+            verify(missionTranslator).translateTitles(sent.capture(), eq(VIEWER_ID), eq("en"));
+            assertThat(sent.getValue()).extracting(Mission::getId).containsExactly(101L);
+        }
+
+        @Test
+        @DisplayName("LUT-914: 본인 프로필은 원문 — 번역을 부르지 않는다")
+        void getWeeklyCalendarData_ownerNotTranslated() {
+            LocalDate date = LocalDate.of(2026, 8, 5);
+            mockRepositories(
+                    List.of(createExecutionWithVisibility(1L, date, MissionVisibility.PUBLIC)),
+                    List.of());
+
+            var response =
+                    executionService.getWeeklyCalendarData(
+                            testUserId, testUserId, date, "Asia/Seoul", "en");
+
+            assertThat(response.getDailyMissions().get("2026-08-05").get(0).getTranslation())
+                    .isNull();
+            verify(missionTranslator, never()).translateTitles(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("LUT-914: 비로그인도 번역되고, 같은 미션을 여러 번 했어도 번역은 미션당 한 번만 요청한다")
+        @SuppressWarnings("unchecked")
+        void getWeeklyCalendarData_anonymousTranslatedOncePerMission() {
+            LocalDate date = LocalDate.of(2026, 8, 5);
+            MissionExecution first =
+                    createExecutionWithVisibility(1L, date, MissionVisibility.PUBLIC);
+            Mission mission = first.getParticipant().getMission();
+            mockRepositories(
+                    List.of(first),
+                    List.of(createPinnedInstance(7L, date.plusDays(1), mission, "미션-PUBLIC")));
+            TranslationInfo translated =
+                    TranslationInfo.translated("Mission-PUBLIC", null, "ko", "en");
+            when(missionTranslator.translateTitles(any(), eq(null), eq("en")))
+                    .thenReturn(Map.of(101L, translated));
+
+            var response =
+                    executionService.getWeeklyCalendarData(
+                            testUserId, null, date, "Asia/Seoul", "en");
+
+            assertThat(response.getDailyMissions().get("2026-08-05").get(0).getTranslation())
+                    .isSameAs(translated);
+            assertThat(response.getDailyMissions().get("2026-08-06").get(0).getTranslation())
+                    .isSameAs(translated);
+            ArgumentCaptor<Collection<Mission>> sent = ArgumentCaptor.forClass(Collection.class);
+            verify(missionTranslator).translateTitles(sent.capture(), eq(null), eq("en"));
+            assertThat(sent.getValue()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("LUT-914: 완료 뒤 이름이 바뀐 고정 미션은 번역을 싣지 않는다 — 번역은 지금 이름으로 만든 다른 글이다")
+        void getWeeklyCalendarData_renamedPinnedMissionKeepsOriginal() {
+            LocalDate date = LocalDate.of(2026, 8, 5);
+            Mission mission =
+                    Mission.builder()
+                            .title("새 이름")
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.PUBLIC)
+                            .type(MissionType.PERSONAL)
+                            .creatorId(testUserId)
+                            .missionInterval(MissionInterval.DAILY)
+                            .expPerCompletion(30)
+                            .build();
+            setId(mission, 400L);
+            mockRepositories(List.of(), List.of(createPinnedInstance(8L, date, mission, "옛 이름")));
+            when(missionTranslator.translateTitles(any(), eq(VIEWER_ID), eq("en")))
+                    .thenReturn(
+                            Map.of(400L, TranslationInfo.translated("New name", null, "ko", "en")));
+
+            var response =
+                    executionService.getWeeklyCalendarData(
+                            testUserId, VIEWER_ID, date, "Asia/Seoul", "en");
+
+            var entry = response.getDailyMissions().get("2026-08-05").get(0);
+            assertThat(entry.getMissionTitle()).isEqualTo("옛 이름");
+            assertThat(entry.getTranslation()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-914: 번역이 실패해도 캘린더는 원문으로 응답한다")
+        void getWeeklyCalendarData_translationFailureKeepsCalendar() {
+            LocalDate date = LocalDate.of(2026, 8, 5);
+            mockRepositories(
+                    List.of(createExecutionWithVisibility(1L, date, MissionVisibility.PUBLIC)),
+                    List.of());
+            when(missionTranslator.translateTitles(any(), any(), any()))
+                    .thenThrow(new RuntimeException("번역 캐시 조회 실패"));
+
+            var response =
+                    executionService.getWeeklyCalendarData(
+                            testUserId, VIEWER_ID, date, "Asia/Seoul", "en");
+
+            var entry = response.getDailyMissions().get("2026-08-05").get(0);
+            assertThat(entry.getMissionTitle()).isEqualTo("미션-PUBLIC");
+            assertThat(entry.getTranslation()).isNull();
+        }
+
         @Test
         @DisplayName("완료 미션이 없으면 빈 맵을 반환한다")
         void getWeeklyCalendarData_empty() {
@@ -1106,6 +1439,89 @@ class MissionExecutionQueryServiceTest {
     @Nested
     @DisplayName("오늘 수행 목록 조회 테스트")
     class GetTodayExecutionsTest {
+
+        @Test
+        @DisplayName("LUT-915: 오늘 수행 목록에서 남이 만든 미션(길드 미션)만 이름 번역이 붙고 길드 ID 가 실린다")
+        @SuppressWarnings("unchecked")
+        void getTodayExecutions_translatesOthersMissionTitles() {
+            Mission guildMission =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .guildId("12")
+                            .guildName("朝活クラブ")
+                            .missionInterval(MissionInterval.DAILY)
+                            .expPerCompletion(50)
+                            .build();
+            setId(guildMission, 500L);
+            MissionParticipant guildParticipant =
+                    MissionParticipant.builder()
+                            .mission(guildMission)
+                            .userId(testUserId)
+                            .status(ParticipantStatus.IN_PROGRESS)
+                            .build();
+            setId(guildParticipant, 500L);
+            MissionExecution guildExecution =
+                    MissionExecution.builder()
+                            .participant(guildParticipant)
+                            .executionDate(today())
+                            .status(ExecutionStatus.PENDING)
+                            .build();
+            setId(guildExecution, 11L);
+            // 고정 길드 미션 인스턴스 — 이름을 바꾸기 전 스냅샷이라 번역을 싣지 않는다
+            DailyMissionInstance renamed =
+                    DailyMissionInstance.builder()
+                            .participant(guildParticipant)
+                            .instanceDate(today())
+                            .missionTitle("朝の散歩")
+                            .build();
+            setId(renamed, 21L);
+            MissionExecution mine = createCompletedExecution(12L, today(), 50, 30);
+
+            when(participantRepository.findPinnedMissionParticipants(testUserId))
+                    .thenReturn(List.of());
+            when(executionRepository.findByUserIdAndTodayOrYesterdayInProgress(
+                            eq(testUserId),
+                            any(LocalDate.class),
+                            any(LocalDate.class),
+                            any(LocalDateTime.class),
+                            any(LocalDateTime.class)))
+                    .thenReturn(List.of(guildExecution, mine));
+            when(dailyMissionInstanceRepository.findByUserIdAndTodayOrYesterdayInProgress(
+                            eq(testUserId),
+                            any(LocalDate.class),
+                            any(LocalDate.class),
+                            any(LocalDateTime.class),
+                            any(LocalDateTime.class)))
+                    .thenReturn(List.of(renamed));
+            TranslationInfo translated = TranslationInfo.translated("아침 달리기", null, "ja", "ko");
+            when(missionTranslator.translateTitles(any(), eq(testUserId), eq("ko")))
+                    .thenReturn(Map.of(500L, translated));
+
+            List<MissionExecutionResponse> responses =
+                    executionService.getTodayExecutions(testUserId, "ko");
+
+            MissionExecutionResponse guildResponse =
+                    responses.stream().filter(r -> r.getId().equals(11L)).findFirst().orElseThrow();
+            assertThat(guildResponse.getTranslation()).isSameAs(translated);
+            assertThat(guildResponse.getGuildId()).isEqualTo("12");
+            assertThat(guildResponse.getGuildName()).isEqualTo("朝活クラブ");
+            MissionExecutionResponse renamedResponse =
+                    responses.stream().filter(r -> r.getId().equals(21L)).findFirst().orElseThrow();
+            assertThat(renamedResponse.getMissionTitle()).isEqualTo("朝の散歩");
+            assertThat(renamedResponse.getTranslation()).isNull();
+            assertThat(renamedResponse.getGuildId()).isEqualTo("12");
+            MissionExecutionResponse mineResponse =
+                    responses.stream().filter(r -> r.getId().equals(12L)).findFirst().orElseThrow();
+            assertThat(mineResponse.getTranslation()).isNull();
+            assertThat(mineResponse.getGuildId()).isNull();
+            ArgumentCaptor<Collection<Mission>> sent = ArgumentCaptor.forClass(Collection.class);
+            verify(missionTranslator).translateTitles(sent.capture(), eq(testUserId), eq("ko"));
+            assertThat(sent.getValue()).extracting(Mission::getId).containsExactly(500L);
+        }
 
         @Test
         @DisplayName("오늘 수행 목록을 정상적으로 조회한다")
@@ -1762,6 +2178,60 @@ class MissionExecutionQueryServiceTest {
     @Nested
     @DisplayName("완료된 고정 미션 인스턴스 조회 테스트")
     class GetCompletedPinnedInstancesForTodayTest {
+
+        @Test
+        @DisplayName("LUT-915: 오늘 완료한 고정 길드 미션(남이 만든 미션)은 이름 번역이 붙는다 — 내 미션만 있으면 번역을 부르지 않는다")
+        void getCompletedPinnedInstancesForToday_translatesOthersMissionTitles() {
+            Mission guildMission =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .guildId("12")
+                            .guildName("朝活クラブ")
+                            .missionInterval(MissionInterval.DAILY)
+                            .isPinned(true)
+                            .expPerCompletion(10)
+                            .build();
+            setId(guildMission, 500L);
+            MissionParticipant guildParticipant =
+                    MissionParticipant.builder()
+                            .mission(guildMission)
+                            .userId(testUserId)
+                            .status(ParticipantStatus.ACCEPTED)
+                            .build();
+            setId(guildParticipant, 500L);
+            DailyMissionInstance completed =
+                    DailyMissionInstance.createFrom(guildParticipant, today());
+            setId(completed, 200L);
+            TestReflectionUtils.setField(completed, "status", ExecutionStatus.COMPLETED);
+            DailyMissionInstance mine = DailyMissionInstance.createFrom(testParticipant, today());
+            setId(mine, 201L);
+            TestReflectionUtils.setField(mine, "status", ExecutionStatus.COMPLETED);
+            TranslationInfo translated = TranslationInfo.translated("아침 달리기", null, "ja", "ko");
+            when(missionTranslator.translateTitles(any(), eq(testUserId), eq("ko")))
+                    .thenReturn(Map.of(500L, translated));
+
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedDate(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of(completed, mine));
+            List<MissionExecutionResponse> responses =
+                    executionService.getCompletedPinnedInstancesForToday(testUserId, "ko");
+
+            assertThat(responses.get(0).getTranslation()).isSameAs(translated);
+            assertThat(responses.get(0).getGuildId()).isEqualTo("12");
+            assertThat(responses.get(1).getTranslation()).isNull();
+
+            // 내 미션만 있으면 번역을 부르지 않는다
+            org.mockito.Mockito.clearInvocations(missionTranslator);
+            when(dailyMissionInstanceRepository.findCompletedByUserIdAndCompletedDate(
+                            eq(testUserId), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(List.of(mine));
+            executionService.getCompletedPinnedInstancesForToday(testUserId, "ko");
+            verify(missionTranslator, never()).translateTitles(any(), any(), any());
+        }
 
         @Test
         @DisplayName("오늘 완료된 고정 미션 인스턴스 목록을 조회한다")

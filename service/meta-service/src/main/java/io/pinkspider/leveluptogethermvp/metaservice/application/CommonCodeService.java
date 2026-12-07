@@ -41,8 +41,8 @@ public class CommonCodeService {
      * 특정 코드의 로컬라이즈된 제목 조회
      *
      * @param codeId 코드 ID
-     * @param locale 언어 코드 (ko, en, ar)
-     * @return 로컬라이즈된 제목
+     * @param locale 언어 코드 (ko, en, ja, ar, zh)
+     * @return 로컬라이즈된 제목 (그 언어 제목이 없으면 한국어)
      */
     public String getLocalizedTitle(String codeId, String locale) {
         return commonCodeRepository

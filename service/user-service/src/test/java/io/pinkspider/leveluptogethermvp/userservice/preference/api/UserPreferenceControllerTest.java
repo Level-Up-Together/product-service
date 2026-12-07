@@ -1,8 +1,11 @@
 package io.pinkspider.leveluptogethermvp.userservice.preference.api;
 
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
@@ -20,6 +23,7 @@ import io.pinkspider.leveluptogethermvp.userservice.preference.domain.dto.UserUi
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
@@ -51,6 +55,10 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 class UserPreferenceControllerTest {
 
     private static final String MOCK_USER_ID = "test-user-123";
+
+    private static final String AUTO_TRANSLATE_RESPONSE_DESC =
+            "자동 번역 — 사용자 글(피드·댓글·길드 글)의 번역문을 기본으로 보여 줄지 (기본 true, 화면 표시만"
+                    + " 바뀌고 응답의 translation 은 이 값과 상관없이 실림, LUT-893)";
 
     @Autowired protected MockMvc mockMvc;
 
@@ -121,11 +129,52 @@ class UserPreferenceControllerTest {
                                                                         .description(
                                                                                 "탑 자동 착석 첫 안내를 봤는지"
                                                                                     + " (기본 false,"
-                                                                                    + " LUT-632/713)"))
+                                                                                    + " LUT-632/713)"),
+                                                                fieldWithPath(
+                                                                                "value.mission_collapsed_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "나의 미션에서 접어 둔 길드"
+                                                                                    + " 묶음의 길드 ID"
+                                                                                    + " (빈 배열 = 모두"
+                                                                                    + " 펼침, LUT-877)"),
+                                                                fieldWithPath(
+                                                                                "value.auto_translate")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                AUTO_TRANSLATE_RESPONSE_DESC))
                                                         .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                // LUT-893: 저장값이 없으면 자동 번역은 켬
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.auto_translate").value(true));
+    }
+
+    @Test
+    @DisplayName(
+            "PUT /api/v1/users/me/preferences : auto_translate 를 보내지 않으면 null(변경 없음)로 서비스에 넘긴다")
+    void updatePreferences_withoutAutoTranslate_passesNull() throws Exception {
+        when(preferenceService.updatePreferences(anyString(), any(UserUiPreferenceRequest.class)))
+                .thenReturn(
+                        new UserUiPreferenceResponse(
+                                true, List.of(), true, false, List.of(), false));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.put("/api/v1/users/me/preferences")
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"mission_completed_section_collapsed\":true}"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                // 기존에 꺼 둔 값이 그대로 응답된다
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.auto_translate").value(false));
+
+        ArgumentCaptor<UserUiPreferenceRequest> captor =
+                ArgumentCaptor.forClass(UserUiPreferenceRequest.class);
+        verify(preferenceService).updatePreferences(eq(MOCK_USER_ID), captor.capture());
+        assertThat(captor.getValue().getAutoTranslate()).isNull();
+        assertThat(captor.getValue().getMissionCompletedSectionCollapsed()).isTrue();
     }
 
     @Test
@@ -136,10 +185,14 @@ class UserPreferenceControllerTest {
                 UserUiPreferenceRequest.builder()
                         .missionCompletedSectionCollapsed(true)
                         .homeFeedCategoryIds(List.of(3L, 7L))
+                        .missionCollapsedGuildIds(List.of(12L, 30L))
+                        .autoTranslate(false)
                         .build();
 
         when(preferenceService.updatePreferences(anyString(), any(UserUiPreferenceRequest.class)))
-                .thenReturn(new UserUiPreferenceResponse(true, List.of(3L, 7L)));
+                .thenReturn(
+                        new UserUiPreferenceResponse(
+                                true, List.of(3L, 7L), true, false, List.of(12L, 30L), false));
 
         // when
         ResultActions resultActions =
@@ -192,6 +245,26 @@ class UserPreferenceControllerTest {
                                                                                 "탑 자동 착석 첫 안내 확인"
                                                                                     + " (null=변경"
                                                                                     + " 없음, LUT-632)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "mission_collapsed_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "나의 미션에서 접어 둔 길드"
+                                                                                    + " 묶음의 길드 ID —"
+                                                                                    + " null=변경 없음,"
+                                                                                    + " 빈 배열=모두 펼침,"
+                                                                                    + " 통째로 바꾼다"
+                                                                                    + " (LUT-877)")
+                                                                        .optional(),
+                                                                fieldWithPath("auto_translate")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "자동 번역 — 사용자 글의"
+                                                                                    + " 번역문을 기본으로"
+                                                                                    + " 보여 줄지"
+                                                                                    + " (null=변경"
+                                                                                    + " 없음, LUT-893)")
                                                                         .optional())
                                                         .responseFields(
                                                                 fieldWithPath("code")
@@ -232,10 +305,31 @@ class UserPreferenceControllerTest {
                                                                         .description(
                                                                                 "탑 자동 착석 첫 안내를 봤는지"
                                                                                     + " (기본 false,"
-                                                                                    + " LUT-632/713)"))
+                                                                                    + " LUT-632/713)"),
+                                                                fieldWithPath(
+                                                                                "value.mission_collapsed_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "나의 미션에서 접어 둔 길드"
+                                                                                    + " 묶음의 길드 ID"
+                                                                                    + " (빈 배열 = 모두"
+                                                                                    + " 펼침, LUT-877)"),
+                                                                fieldWithPath(
+                                                                                "value.auto_translate")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                AUTO_TRANSLATE_RESPONSE_DESC))
                                                         .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.auto_translate").value(false));
+
+        // LUT-893: 요청의 auto_translate 가 서비스까지 그대로 간다
+        ArgumentCaptor<UserUiPreferenceRequest> captor =
+                ArgumentCaptor.forClass(UserUiPreferenceRequest.class);
+        verify(preferenceService).updatePreferences(eq(MOCK_USER_ID), captor.capture());
+        assertThat(captor.getValue().getAutoTranslate()).isFalse();
     }
 }

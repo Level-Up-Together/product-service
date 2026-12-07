@@ -41,6 +41,7 @@ public class ItemPushMessageAdminService {
                                 request.getMessageEn(),
                                 request.getMessageAr(),
                                 request.getMessageJa(),
+                                request.getMessageZh(),
                                 request.getTriggerType(),
                                 request.getEnabled(),
                                 adminId));
@@ -55,6 +56,7 @@ public class ItemPushMessageAdminService {
                 request.getMessageEn(),
                 request.getMessageAr(),
                 request.getMessageJa(),
+                request.getMessageZh(),
                 request.getTriggerType());
         if (request.getEnabled() != null) {
             message.changeEnabled(request.getEnabled());

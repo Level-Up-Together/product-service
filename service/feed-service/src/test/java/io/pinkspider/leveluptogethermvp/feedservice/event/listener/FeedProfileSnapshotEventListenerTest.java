@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.feedservice.event.listener;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -26,25 +27,46 @@ class FeedProfileSnapshotEventListenerTest {
     @InjectMocks private FeedProfileSnapshotEventListener listener;
 
     private static final UserProfileChangedEvent TEST_EVENT =
-            new UserProfileChangedEvent("user-123", "새닉네임", "https://img.example.com/pic.jpg", 5);
+            new UserProfileChangedEvent(
+                    "user-123", "새닉네임", "https://img.example.com/pic.jpg", 5, "KR");
 
     // LUT-276: 레벨은 작성 당시 스냅샷 유지 — 동기화 대상은 닉네임/프로필 사진뿐이다.
     // (이벤트의 level 값이 피드/댓글 UPDATE 에 전달되지 않는 것을 시그니처로 보장)
     @Test
-    @DisplayName("Feed 스냅샷을 동기화한다 (닉네임/사진만, 레벨 제외)")
+    @DisplayName("Feed 스냅샷을 동기화한다 (닉네임/사진/공개 국가, 레벨 제외)")
     void handleUserProfileChanged_syncsFeedSnapshots() {
         when(activityFeedRepository.updateUserProfileByUserId(
-                        anyString(), anyString(), anyString()))
+                        anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(3);
-        when(feedCommentRepository.updateUserProfileByUserId(anyString(), anyString(), anyString()))
+        when(feedCommentRepository.updateUserProfileByUserId(
+                        anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(2);
 
         listener.handleUserProfileChanged(TEST_EVENT);
 
         verify(activityFeedRepository)
-                .updateUserProfileByUserId("user-123", "새닉네임", "https://img.example.com/pic.jpg");
+                .updateUserProfileByUserId(
+                        "user-123", "새닉네임", "https://img.example.com/pic.jpg", "KR");
         verify(feedCommentRepository)
-                .updateUserProfileByUserId("user-123", "새닉네임", "https://img.example.com/pic.jpg");
+                .updateUserProfileByUserId(
+                        "user-123", "새닉네임", "https://img.example.com/pic.jpg", "KR");
+    }
+
+    @Test
+    @DisplayName("국기를 끈 유저(공개 국가 null)는 지난 글·댓글의 국가 스냅샷도 null 로 지운다 (LUT-904)")
+    void handleUserProfileChanged_hiddenCountry_clearsSnapshot() {
+        UserProfileChangedEvent hidden =
+                new UserProfileChangedEvent(
+                        "user-123", "새닉네임", "https://img.example.com/pic.jpg", 5, null);
+
+        listener.handleUserProfileChanged(hidden);
+
+        verify(activityFeedRepository)
+                .updateUserProfileByUserId(
+                        "user-123", "새닉네임", "https://img.example.com/pic.jpg", null);
+        verify(feedCommentRepository)
+                .updateUserProfileByUserId(
+                        "user-123", "새닉네임", "https://img.example.com/pic.jpg", null);
     }
 
     @Test
@@ -52,7 +74,7 @@ class FeedProfileSnapshotEventListenerTest {
     void handleUserProfileChanged_feedFailure_doesNotPropagate() {
         doThrow(new RuntimeException("Feed DB 오류"))
                 .when(activityFeedRepository)
-                .updateUserProfileByUserId(anyString(), anyString(), anyString());
+                .updateUserProfileByUserId(anyString(), anyString(), anyString(), any());
 
         listener.handleUserProfileChanged(TEST_EVENT);
     }

@@ -23,6 +23,9 @@ import io.pinkspider.leveluptogethermvp.userservice.core.application.UserExistsC
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.entity.Friendship;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.enums.FriendshipStatus;
 import io.pinkspider.leveluptogethermvp.userservice.friend.infrastructure.FriendshipRepository;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.application.exception.CountrySettingException;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingRequest;
+import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.CountrySettingResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse.EquippedTitleInfo;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.MyPageResponse.ExperienceInfo;
@@ -37,6 +40,8 @@ import io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto.UserTitleL
 import io.pinkspider.leveluptogethermvp.userservice.oauth.application.MultiDeviceTokenService;
 import io.pinkspider.leveluptogethermvp.userservice.profile.application.UserProfileCacheService;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users;
+import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.CountryCodePolicy;
+import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.NicknameUniqueIndex;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.ReservedNicknamePolicy;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
 import java.time.LocalDate;
@@ -47,8 +52,11 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -245,6 +253,8 @@ public class MyPageService {
                 .bio(user.getBio())
                 .leftTitle(leftTitle)
                 .rightTitle(rightTitle)
+                // LUT-904: 표시를 켠 경우에만 — 숨긴 국가는 본인 프로필 조회에도 내리지 않는다(내 값은 마이페이지 user_info)
+                .countryCode(user.getPublicCountryCode())
                 .level(level)
                 .rarity(LevelRarityPolicy.fromLevel(level).name())
                 .startDate(startDate)
@@ -285,10 +295,12 @@ public class MyPageService {
                 .nameEn(item.nameEn())
                 .nameAr(item.nameAr())
                 .nameJa(item.nameJa())
+                .nameZh(item.nameZh())
                 .description(item.description())
                 .descriptionEn(item.descriptionEn())
                 .descriptionAr(item.descriptionAr())
                 .descriptionJa(item.descriptionJa())
+                .descriptionZh(item.descriptionZh())
                 .itemType(item.itemType())
                 .rarity(item.rarity() != null ? item.rarity().name() : null)
                 .imageUrl(item.imageUrl())
@@ -471,7 +483,11 @@ public class MyPageService {
         int level = gamificationQueryFacadeService.getUserLevel(userId);
         eventPublisher.publishEvent(
                 new UserProfileChangedEvent(
-                        userId, user.getNickname(), request.getProfileImageUrl(), level));
+                        userId,
+                        user.getNickname(),
+                        request.getProfileImageUrl(),
+                        level,
+                        user.getPublicCountryCode()));
 
         log.info("프로필 이미지 변경: userId={}", userId);
 
@@ -511,7 +527,12 @@ public class MyPageService {
         userProfileCacheService.evictUserProfileCache(userId);
         int level = gamificationQueryFacadeService.getUserLevel(userId);
         eventPublisher.publishEvent(
-                new UserProfileChangedEvent(userId, user.getNickname(), newImageUrl, level));
+                new UserProfileChangedEvent(
+                        userId,
+                        user.getNickname(),
+                        newImageUrl,
+                        level,
+                        user.getPublicCountryCode()));
 
         log.info("프로필 이미지 업로드: userId={}, newImageUrl={}", userId, newImageUrl);
 
@@ -563,11 +584,11 @@ public class MyPageService {
         }
 
         if (userId != null) {
-            // 자신 제외하고 중복 확인 (수정 시)
-            return !userRepository.existsByNicknameAndIdNot(nickname, userId);
+            // 자신 제외하고 중복 확인 (수정 시) — LUT-873: 대소문자 무시
+            return !userRepository.existsByNicknameIgnoreCaseAndIdNot(nickname, userId);
         } else {
             // 전체 중복 확인 (회원가입 시)
-            return !userRepository.existsByNickname(nickname);
+            return !userRepository.existsByNicknameIgnoreCase(nickname);
         }
     }
 
@@ -590,16 +611,88 @@ public class MyPageService {
 
         Users user = findUserOrThrow(userId);
         user.updateNickname(nickname);
-        userRepository.save(user);
+        // LUT-873: 동시에 들어온 같은 닉네임(대소문자만 다름)은 DB 유니크 인덱스가 막는다 — 바로 flush 해 여기서 잡는다
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            if (NicknameUniqueIndex.isViolatedBy(e)) {
+                throw new CustomException("NICKNAME_001", "error.nickname.already_in_use");
+            }
+            throw e;
+        }
 
         userProfileCacheService.evictUserProfileCache(userId);
         int level = gamificationQueryFacadeService.getUserLevel(userId);
         eventPublisher.publishEvent(
-                new UserProfileChangedEvent(userId, nickname, user.getPicture(), level));
+                new UserProfileChangedEvent(
+                        userId, nickname, user.getPicture(), level, user.getPublicCountryCode()));
 
         log.info("닉네임 변경: userId={}, newNickname={}", userId, nickname);
 
         return buildProfileInfo(user, userId);
+    }
+
+    /**
+     * LUT-904: 닉네임 옆 국기 설정 — 국가(ISO 3166-1 alpha-2)와 표시 여부를 저장한다.
+     *
+     * <ul>
+     *   <li>국가는 공백을 지우고 대문자로 받는다({@link CountryCodePolicy}). 목록에 없으면 400 {@code 030201}
+     *   <li>국가가 null·빈 값이면 국가를 지우고 표시도 끈다. 국가 없이 표시를 켜면 400 {@code 030202}
+     *   <li>표시 여부가 빠지면 false
+     * </ul>
+     *
+     * <p>저장 뒤 닉네임 변경과 같은 경로로 알린다 — 프로필 캐시를 비우고(커밋 뒤에도 한 번 더) {@code UserProfileChangedEvent} 에
+     * <b>공개</b> 국가를 실어 피드 글·댓글 스냅샷과 탑 이름표가 따라 바뀐다.
+     */
+    @Transactional
+    public CountrySettingResponse updateCountry(String userId, CountrySettingRequest request) {
+        String countryCode = CountryCodePolicy.normalize(request.countryCode());
+        boolean show = Boolean.TRUE.equals(request.showCountryFlag());
+        if (countryCode != null && !CountryCodePolicy.isKnown(countryCode)) {
+            throw CountrySettingException.invalidCountry();
+        }
+        if (countryCode == null && show) {
+            throw CountrySettingException.flagRequiresCountry();
+        }
+
+        Users user = findUserOrThrow(userId);
+        user.updateCountry(countryCode, show);
+        userRepository.save(user);
+
+        evictProfileCacheNowAndAfterCommit(userId);
+        int level = gamificationQueryFacadeService.getUserLevel(userId);
+        eventPublisher.publishEvent(
+                new UserProfileChangedEvent(
+                        userId,
+                        user.getNickname(),
+                        user.getPicture(),
+                        level,
+                        user.getPublicCountryCode()));
+
+        log.info(
+                "국기 설정 변경: userId={}, countryCode={}, show={}",
+                userId,
+                user.getCountryCode(),
+                user.isShowCountryFlag());
+        return new CountrySettingResponse(user.getCountryCode(), user.isShowCountryFlag());
+    }
+
+    /**
+     * LUT-904: 프로필 캐시({@code userProfile}, 5분)를 지금 비우고 커밋 뒤에 한 번 더 비운다. 트랜잭션 안에서만 비우면 커밋 전에 다른 요청이
+     * 옛 값을 다시 채울 수 있다 — 국기를 끈 사람의 국가가 랭킹·길드원·탑에 최대 5분 남지 않게 한다. 커밋 뒤 비우기는 이벤트 발행보다 먼저 등록해 리스너보다 먼저
+     * 돈다.
+     */
+    private void evictProfileCacheNowAndAfterCommit(String userId) {
+        userProfileCacheService.evictUserProfileCache(userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            userProfileCacheService.evictUserProfileCache(userId);
+                        }
+                    });
+        }
     }
 
     /**
@@ -822,6 +915,9 @@ public class MyPageService {
                 .maxPracticeStreakDays(practice.maxDays())
                 .practiceShieldsRemaining(practice.shieldsRemaining())
                 .lastPracticeShieldDate(practice.lastShieldDate())
+                // LUT-904: 내 설정 값 그대로(표시를 꺼도 고른 국가는 내려간다 — 설정 화면용)
+                .countryCode(user.getCountryCode())
+                .showCountryFlag(user.isShowCountryFlag())
                 .build();
     }
 
@@ -845,6 +941,7 @@ public class MyPageService {
                 .nameAr(userTitle.titleNameAr())
                 // LUT-370: nameJa 매핑 누락으로 일본어 칭호가 항상 null → ja 만 한국어 폴백되던 원인
                 .nameJa(userTitle.titleNameJa())
+                .nameZh(userTitle.titleNameZh())
                 .displayName(userTitle.titleName())
                 .rarity(userTitle.titleRarity() != null ? userTitle.titleRarity().name() : null)
                 .colorCode(userTitle.titleColorCode())
@@ -861,6 +958,7 @@ public class MyPageService {
                 .nameAr(userTitle.titleNameAr())
                 // LUT-370: nameJa 매핑 누락 — toEquippedTitleInfo 와 동일 결함
                 .nameJa(userTitle.titleNameJa())
+                .nameZh(userTitle.titleNameZh())
                 .displayName(userTitle.titleName())
                 .rarity(userTitle.titleRarity() != null ? userTitle.titleRarity().name() : null)
                 .colorCode(userTitle.titleColorCode())
@@ -887,11 +985,13 @@ public class MyPageService {
                 .nameEn(userTitle.titleNameEn())
                 .nameAr(userTitle.titleNameAr())
                 .nameJa(userTitle.titleNameJa())
+                .nameZh(userTitle.titleNameZh())
                 .displayName(userTitle.titleName())
                 .description(userTitle.titleDescription())
                 .descriptionEn(userTitle.titleDescriptionEn())
                 .descriptionAr(userTitle.titleDescriptionAr())
                 .descriptionJa(userTitle.titleDescriptionJa())
+                .descriptionZh(userTitle.titleDescriptionZh())
                 .rarity(userTitle.titleRarity() != null ? userTitle.titleRarity().name() : null)
                 .positionType(
                         userTitle.titlePositionType() != null

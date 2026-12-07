@@ -61,6 +61,7 @@ class TowerNpcEntryServiceTest {
     @Mock private TowerVisitorSessionStore sessionStore;
     @Mock private TowerVisitorGate visitorGate;
     @Mock private UserQueryFacade userQueryFacade;
+    @Mock private io.pinkspider.global.facade.GamificationQueryFacade gamificationQueryFacade;
 
     @InjectMocks private TowerNpcEntryService service;
 
@@ -89,6 +90,7 @@ class TowerNpcEntryServiceTest {
                 .submitLabel("소원 빌기")
                 .submitLabelEn("Make a wish")
                 .submitLabelJa("願う")
+                .submitLabelZh("願う")
                 .submitLabelAr("تمنى")
                 .loginRequired(true)
                 .emailEnabled(true)
@@ -112,6 +114,47 @@ class TowerNpcEntryServiceTest {
     }
 
     @Test
+    @DisplayName(
+            "LUT-882 구독자 전용 NPC: 구독자가 아닌 유저·방문객의 제출은 403 150418(저장 안 함), 구독자는 그대로 저장 · 구독 판정이"
+                    + " 실패하면 구독자가 아닌 것으로 본다")
+    void submitSubscriberOnly() {
+        npc.updateSubscriberOnly(true, null);
+        givenNpcWithForm(TowerTestFixtures.npcForm(3L));
+        when(gamificationQueryFacade.isSubscriptionEntitled("free")).thenReturn(false);
+        when(gamificationQueryFacade.isSubscriptionEntitled("sub")).thenReturn(true);
+        when(gamificationQueryFacade.isSubscriptionEntitled("broken"))
+                .thenThrow(new IllegalStateException("gamification down"));
+
+        for (String userId : new String[] {"free", "broken", null}) {
+            assertThatThrownBy(
+                            () ->
+                                    service.submit(
+                                            3L, userId, req("안녕", null, null, "k-1"), "1.1.1.1"))
+                    .isInstanceOf(TowerNpcException.class)
+                    .extracting("code")
+                    .isEqualTo(TowerNpcException.ENTRY_SUBSCRIBER_ONLY);
+        }
+        verify(entryRepository, never()).save(any());
+        verifyNoInteractions(visitorGate);
+
+        when(entryRepository.existsByNpcIdAndUserIdAndCreatedAtGreaterThanEqual(
+                        eq(3L), eq("sub"), any(LocalDateTime.class)))
+                .thenReturn(false);
+        cleanModeration();
+        savesEntry();
+        when(userQueryFacade.getUserNickname("sub")).thenReturn("등불지기");
+
+        TowerNpcEntryView view =
+                service.submit(3L, "sub", req("정령아 안녕", null, null, null), "1.1.1.1");
+        assertThat(view.authorName()).isEqualTo("등불지기");
+        verify(entryRepository).save(any(TowerNpcEntry.class));
+
+        assertThat(service.isSubscriber(null)).isFalse();
+        assertThat(service.isSubscriber("sub")).isTrue();
+        assertThat(service.isSubscriber("broken")).isFalse();
+    }
+
+    @Test
     @DisplayName("로그인 유저 제출: 공개 NPC·켜진 설정이면 닉네임 스냅샷과 함께 저장, 이메일 받기가 꺼져 있으면 이메일은 무시, 방문객 칸은 비운다")
     void submitUser() {
         givenNpcWithForm(TowerTestFixtures.npcForm(3L));
@@ -121,6 +164,8 @@ class TowerNpcEntryServiceTest {
         cleanModeration();
         savesEntry();
         when(userQueryFacade.getUserNickname("u1")).thenReturn("닉네임");
+        when(userQueryFacade.getPublicCountryCodes(java.util.Set.of("u1")))
+                .thenReturn(java.util.Map.of("u1", "KR"));
 
         TowerNpcEntryView view =
                 service.submit(3L, "u1", req("  트리야 안녕  ", "ignored@x.com", true, null), "9.9.9.9");
@@ -137,6 +182,7 @@ class TowerNpcEntryServiceTest {
         assertThat(saved.getValue().isSeedEntry()).isFalse();
         assertThat(view.authorName()).isEqualTo("닉네임");
         assertThat(view.userId()).isEqualTo("u1");
+        assertThat(view.authorCountryCode()).isEqualTo("KR"); // LUT-905
         assertThat(view.visitorNo()).isNull();
         assertThat(view.visitorTag()).isNull();
         assertThat(view.isSeed()).isFalse();
@@ -351,6 +397,26 @@ class TowerNpcEntryServiceTest {
         assertThat(more.entries()).isEmpty();
         assertThat(more.total()).isEqualTo(7L);
         verify(entryRepository, times(1)).incrementViewCount(any());
+    }
+
+    @Test
+    @DisplayName("LUT-905: 공개 조회는 로그인 작성자 국기를 한 번에 읽고, 방문객·시드 글은 null")
+    void randomAuthorCountries() {
+        when(npcRepository.findById(3L)).thenReturn(Optional.of(npc));
+        when(formRepository.findByNpcId(3L)).thenReturn(Optional.of(TowerTestFixtures.npcForm(3L)));
+        TowerNpcEntry byUser =
+                TowerNpcEntry.builder().id(1L).npcId(3L).userId("u1").body("a").build();
+        TowerNpcEntry byHidden =
+                TowerNpcEntry.builder().id(2L).npcId(3L).userId("u2").body("b").build();
+        when(entryRepository.pickLeastShown(3L, List.of(-1L), 50))
+                .thenReturn(List.of(byUser, byHidden, entry(3L, "seed")));
+        when(entryRepository.countByNpcIdAndStatus(3L, TowerNpcEntryStatus.VISIBLE)).thenReturn(3L);
+        when(userQueryFacade.getPublicCountryCodes(java.util.Set.of("u1", "u2")))
+                .thenReturn(java.util.Map.of("u1", "JP"));
+
+        assertThat(service.random(3L, 50, null).entries())
+                .extracting(TowerNpcEntryView::authorCountryCode)
+                .containsExactly("JP", null, null);
     }
 
     @Test

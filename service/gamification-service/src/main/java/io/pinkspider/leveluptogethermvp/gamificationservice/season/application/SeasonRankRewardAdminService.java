@@ -79,6 +79,7 @@ public class SeasonRankRewardAdminService {
                         request.titleNameEn(),
                         request.titleNameAr(),
                         request.titleNameJa(),
+                        request.titleNameZh(),
                         request.titleRarity(),
                         request.titlePositionType(),
                         request.rankStart(),
@@ -141,6 +142,7 @@ public class SeasonRankRewardAdminService {
                             request.titleNameEn(),
                             request.titleNameAr(),
                             request.titleNameJa(),
+                            request.titleNameZh(),
                             request.titleRarity(),
                             request.titlePositionType(),
                             request.rankStart(),
@@ -206,6 +208,7 @@ public class SeasonRankRewardAdminService {
                         request.titleNameEn(),
                         request.titleNameAr(),
                         request.titleNameJa(),
+                        request.titleNameZh(),
                         request.titleRarity(),
                         request.titlePositionType(),
                         request.rankStart(),
@@ -250,6 +253,7 @@ public class SeasonRankRewardAdminService {
             String titleNameEn,
             String titleNameAr,
             String titleNameJa,
+            String titleNameZh,
             TitleRarity titleRarity,
             TitlePosition titlePositionType,
             Integer rankStart,
@@ -270,6 +274,7 @@ public class SeasonRankRewardAdminService {
                         .nameEn(titleNameEn)
                         .nameAr(titleNameAr)
                         .nameJa(titleNameJa)
+                        .nameZh(titleNameZh)
                         .rarity(titleRarity)
                         .positionType(
                                 titlePositionType != null ? titlePositionType : TitlePosition.RIGHT)

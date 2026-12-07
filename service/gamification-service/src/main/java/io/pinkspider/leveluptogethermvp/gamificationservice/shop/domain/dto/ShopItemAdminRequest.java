@@ -36,6 +36,9 @@ public class ShopItemAdminRequest {
     @Size(max = 50, message = "아이템명(일본어)은 50자 이하이어야 합니다.")
     private String nameJa;
 
+    @Size(max = 50, message = "아이템명(중국어(간체))은 50자 이하이어야 합니다.")
+    private String nameZh;
+
     @Size(max = 2000, message = "아이템 설명은 2000자 이하이어야 합니다.")
     private String description;
 
@@ -47,6 +50,9 @@ public class ShopItemAdminRequest {
 
     @Size(max = 2000, message = "아이템 설명(일본어)은 2000자 이하이어야 합니다.")
     private String descriptionJa;
+
+    @Size(max = 2000, message = "아이템 설명(중국어(간체))은 2000자 이하이어야 합니다.")
+    private String descriptionZh;
 
     @NotNull(message = "아이템 타입은 필수입니다.")
     private ShopItemType itemType;

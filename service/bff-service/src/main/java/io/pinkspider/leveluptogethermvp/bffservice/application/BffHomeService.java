@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.bffservice.application;
 
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse.FeedPageData;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse.GuildPageData;
@@ -65,7 +66,8 @@ public class BffHomeService {
         this.eventService = eventService;
         this.gamificationQueryFacade = gamificationQueryFacade;
         this.achievementService = achievementService;
-        this.bffExecutor = bffExecutor;
+        // LUT-895: 섹션을 나눠 조회하는 스레드에서도 이 요청의 기기·브라우저 언어(X-Content-Language)로 번역한다
+        this.bffExecutor = ContentLocaleContextHolder.propagating(bffExecutor);
     }
 
     /**

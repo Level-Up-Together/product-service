@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.notificationservice.application;
 import static io.pinkspider.global.test.TestReflectionUtils.setId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,6 +14,7 @@ import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.DeviceTok
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken.DeviceType;
 import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.DeviceTokenRepository;
+import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.NotificationRepository;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +31,10 @@ class DeviceTokenServiceTest {
     @Mock private DeviceTokenRepository deviceTokenRepository;
 
     @Mock private FcmPushService fcmPushService;
+
+    @Mock private NotificationRepository notificationRepository;
+
+    @Mock private DeferredBadgeUpdater deferredBadgeUpdater;
 
     @InjectMocks private DeviceTokenService deviceTokenService;
 
@@ -275,17 +281,55 @@ class DeviceTokenServiceTest {
     }
 
     @Nested
-    @DisplayName("resetBadgeCount 테스트")
+    @DisplayName("resetBadgeCount 테스트 — 실제 미읽음 수로 맞추기 (LUT-891)")
     class ResetBadgeCountTest {
 
         @Test
-        @DisplayName("배지 카운트를 초기화한다")
-        void resetBadgeCount_success() {
-            // when
+        @DisplayName("미읽음이 남아 있으면 0 이 아니라 미읽음 수로 맞추고, badge-only 푸시는 응답 뒤로 미룬다")
+        void resetBadgeCount_unreadRemains_alignsToUnread() {
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(3);
+
             deviceTokenService.resetBadgeCount(TEST_USER_ID);
 
-            // then
+            verify(deviceTokenRepository).setBadgeCountByUserId(TEST_USER_ID, 3);
+            verify(deviceTokenRepository, never()).resetBadgeCountByUserId(anyString());
+            verify(deferredBadgeUpdater).schedule(TEST_USER_ID);
+            // 구 앱은 응답을 받은 뒤 아이콘을 0 으로 지운다 — 그보다 먼저 닿지 않게 바로 보내지 않는다
+            verify(fcmPushService, never()).sendBadgeUpdate(anyString(), anyInt());
+        }
+
+        @Test
+        @DisplayName("미읽음이 없으면 카운터를 0 으로 둔다")
+        void resetBadgeCount_noUnread_resetsToZero() {
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(0);
+
+            deviceTokenService.resetBadgeCount(TEST_USER_ID);
+
             verify(deviceTokenRepository).resetBadgeCountByUserId(TEST_USER_ID);
+            verify(deferredBadgeUpdater).schedule(TEST_USER_ID);
+        }
+    }
+
+    @Nested
+    @DisplayName("syncBadgeCount 테스트")
+    class SyncBadgeCountTest {
+
+        @Test
+        @DisplayName("미읽음 수로 카운터를 맞추고 badge-only 푸시를 바로 보낸다")
+        void syncBadgeCount_positive() {
+            deviceTokenService.syncBadgeCount(TEST_USER_ID, 4);
+
+            verify(deviceTokenRepository).setBadgeCountByUserId(TEST_USER_ID, 4);
+            verify(fcmPushService).sendBadgeUpdate(TEST_USER_ID, 4);
+        }
+
+        @Test
+        @DisplayName("0 이면 카운터를 초기화하고 0 으로 푸시한다")
+        void syncBadgeCount_zero() {
+            deviceTokenService.syncBadgeCount(TEST_USER_ID, 0);
+
+            verify(deviceTokenRepository).resetBadgeCountByUserId(TEST_USER_ID);
+            verify(fcmPushService).sendBadgeUpdate(TEST_USER_ID, 0);
         }
     }
 

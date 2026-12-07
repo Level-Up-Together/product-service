@@ -53,13 +53,6 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Long> 
     @Query("UPDATE DeviceToken dt SET dt.isActive = false WHERE dt.fcmToken = :fcmToken")
     void deactivateByFcmToken(@Param("fcmToken") String fcmToken);
 
-    /** 사용자의 배지 카운트 증가 */
-    @Modifying
-    @Query(
-            "UPDATE DeviceToken dt SET dt.badgeCount = dt.badgeCount + 1 WHERE dt.userId = :userId"
-                    + " AND dt.isActive = true")
-    void incrementBadgeCountByUserId(@Param("userId") String userId);
-
     /** 사용자의 배지 카운트 초기화 */
     @Modifying(clearAutomatically = true)
     @Query("UPDATE DeviceToken dt SET dt.badgeCount = 0 WHERE dt.userId = :userId")

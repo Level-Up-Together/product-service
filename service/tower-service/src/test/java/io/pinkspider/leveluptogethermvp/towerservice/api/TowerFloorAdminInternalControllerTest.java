@@ -73,7 +73,7 @@ class TowerFloorAdminInternalControllerTest {
 
     private static final String BODY =
             """
-{"floor_number":2,"name":"등나무 정원","name_en":"Wisteria Garden","name_ja":"藤の庭","name_ar":"حديقة الوستارية",
+{"floor_number":2,"name":"등나무 정원","name_en":"Wisteria Garden","name_ja":"藤の庭","name_zh":"紫藤花园","name_ar":"حديقة الوستارية",
  "entry_level":5,"guest_allowed":false,"background_image_url":"https://cdn/bg2.jpg","floor_mask_url":"https://cdn/mask2.png",
  "entry_point_x":1200,"entry_point_y":900,"bgm_url":null,"instance_capacity":30,"is_public":true,
  "occlusion_mask_url":"https://cdn/occlusion2.png","stairs_mask_url":"https://cdn/stairs2.png",
@@ -89,6 +89,7 @@ class TowerFloorAdminInternalControllerTest {
                 "등나무 정원",
                 "Wisteria Garden",
                 "藤の庭",
+                null,
                 "حديقة الوستارية",
                 5,
                 false,
@@ -270,6 +271,10 @@ class TowerFloorAdminInternalControllerTest {
             fieldWithPath(prefix + "name").description("층 이름(ko)"),
             fieldWithPath(prefix + "name_en").description("층 이름(en)"),
             fieldWithPath(prefix + "name_ja").description("층 이름(ja)"),
+            fieldWithPath(prefix + "name_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("층 이름(zh)")
+                    .optional(),
             fieldWithPath(prefix + "name_ar").description("층 이름(ar)"),
             fieldWithPath(prefix + "entry_level").description("입장 레벨 (null = 제한 없음)").optional(),
             fieldWithPath(prefix + "guest_allowed").description("비로그인 입장 허용"),
@@ -349,6 +354,10 @@ class TowerFloorAdminInternalControllerTest {
                                                 fieldWithPath("name").description("층 이름(ko)"),
                                                 fieldWithPath("name_en").description("층 이름(en)"),
                                                 fieldWithPath("name_ja").description("층 이름(ja)"),
+                                                fieldWithPath("name_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("층 이름(ja)")
+                                                        .optional(),
                                                 fieldWithPath("name_ar").description("층 이름(ar)"),
                                                 fieldWithPath("entry_level")
                                                         .description("입장 레벨 (비우면 제한 없음, 1층은 비워야 함)")

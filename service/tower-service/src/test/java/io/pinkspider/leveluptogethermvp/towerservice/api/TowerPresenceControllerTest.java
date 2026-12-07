@@ -89,17 +89,19 @@ class TowerPresenceControllerTest {
                                                 1000,
                                                 "MISSION",
                                                 null,
-                                                new TowerInstanceEvent.MissionInfo(
-                                                        "영어 단어 30개", 2L)),
+                                                new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L),
+                                                "KR"),
                                         new TowerPresenceView(
                                                 8L, null, "VISITOR", 4821, null, null, null,
                                                 List.of(), 1380, 1010, "REST", null, null)),
                                 List.of(
                                         TowerNpcView.from(
-                                                TowerTestFixtures.npcWithMotion(3L, 1L),
+                                                TowerTestFixtures.npcWithWalk(3L, 1L),
                                                 TowerNpcCardDto.from(TowerTestFixtures.npcCard()),
                                                 TowerNpcFormView.from(
-                                                        TowerTestFixtures.npcForm(3L), 128))),
+                                                        TowerTestFixtures.npcForm(3L), 128)),
+                                        // LUT-879: 걷는 그림만 있고 산책은 꺼진 NPC — walk 는 null
+                                        TowerNpcView.from(walkOffNpc())),
                                 true,
                                 new TowerTraceView(
                                         4, List.of(new TowerTraceView.Point(1300, 980)))));
@@ -118,6 +120,18 @@ class TowerPresenceControllerTest {
                 .andExpect(jsonPath("$.value.npcs[0].form.entry_count").value(128))
                 .andExpect(jsonPath("$.value.npcs[0].motion.frames[1].x").value(256))
                 .andExpect(jsonPath("$.value.npcs[0].motion.play_mode").value("OCCASIONAL"))
+                .andExpect(jsonPath("$.value.npcs[0].walk_motion.frames[1].x").value(256))
+                .andExpect(jsonPath("$.value.npcs[0].walk_motion.play_mode").value("LOOP"))
+                .andExpect(jsonPath("$.value.npcs[0].walk.enabled").value(true))
+                .andExpect(jsonPath("$.value.npcs[0].walk.range_type").value("MASK"))
+                .andExpect(jsonPath("$.value.npcs[0].walk.radius").value(120))
+                .andExpect(jsonPath("$.value.npcs[0].walk.speed").value(40))
+                .andExpect(jsonPath("$.value.npcs[0].walk.rest_min_seconds").value(3))
+                .andExpect(jsonPath("$.value.npcs[0].walk.rest_max_seconds").value(8))
+                .andExpect(jsonPath("$.value.npcs[0].walk.art_facing").value("RIGHT"))
+                .andExpect(jsonPath("$.value.npcs[1].walk").doesNotExist())
+                .andExpect(jsonPath("$.value.npcs[1].walk_motion.sheet_url").exists())
+                .andExpect(jsonPath("$.value.npcs[1].motion").doesNotExist())
                 .andExpect(jsonPath("$.value.npc_shown").value(true))
                 .andExpect(jsonPath("$.value.traces.completed_today").value(4))
                 .andDo(
@@ -162,6 +176,12 @@ class TowerPresenceControllerTest {
                                                         .optional(),
                                                 fieldWithPath("value.occupants[].picture")
                                                         .description("프로필 썸네일 URL")
+                                                        .optional(),
+                                                fieldWithPath("value.occupants[].country_code")
+                                                        .description(
+                                                                "닉네임 옆 국기 — 국기 표시를 켠 로그인 유저만 ISO"
+                                                                    + " 3166-1 alpha-2 국가 코드, 아니면"
+                                                                    + " 내리지 않는다 (LUT-904, 방문객은 없음)")
                                                         .optional(),
                                                 fieldWithPath("value.occupants[].level")
                                                         .description("레벨 (방문객은 없음, LEVEL 이벤트로 갱신)")
@@ -222,6 +242,10 @@ class TowerPresenceControllerTest {
                                                         .description("이름 (영어)"),
                                                 fieldWithPath("value.npcs[].name_ja")
                                                         .description("이름 (일본어)"),
+                                                fieldWithPath("value.npcs[].name_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("이름 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].name_ar")
                                                         .description("이름 (아랍어)"),
                                                 fieldWithPath("value.npcs[].profile_image_url")
@@ -235,6 +259,10 @@ class TowerPresenceControllerTest {
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].status_text_ja")
                                                         .description("상태 문구 (일본어)")
+                                                        .optional(),
+                                                fieldWithPath("value.npcs[].status_text_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("상태 문구 (중국어(간체))")
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].status_text_ar")
                                                         .description("상태 문구 (아랍어)")
@@ -254,6 +282,10 @@ class TowerPresenceControllerTest {
                                                         .description("대사 (영어)"),
                                                 fieldWithPath("value.npcs[].lines[].text_ja")
                                                         .description("대사 (일본어)"),
+                                                fieldWithPath("value.npcs[].lines[].text_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("대사 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].lines[].text_ar")
                                                         .description("대사 (아랍어)"),
                                                 fieldWithPath("value.npcs[].auto_bubble")
@@ -304,6 +336,10 @@ class TowerPresenceControllerTest {
                                                         .type(JsonFieldType.STRING)
                                                         .description("버튼 문구 (일본어)")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].card.link_label_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("버튼 문구 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].card.link_label_ar")
                                                         .type(JsonFieldType.STRING)
                                                         .description("버튼 문구 (아랍어)")
@@ -339,6 +375,10 @@ class TowerPresenceControllerTest {
                                                         .type(JsonFieldType.STRING)
                                                         .description("안내 문구 (일본어)")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].form.placeholder_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("안내 문구 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].form.placeholder_ar")
                                                         .type(JsonFieldType.STRING)
                                                         .description("안내 문구 (아랍어)")
@@ -358,6 +398,10 @@ class TowerPresenceControllerTest {
                                                 fieldWithPath("value.npcs[].form.submit_label_ja")
                                                         .type(JsonFieldType.STRING)
                                                         .description("버튼 문구 (일본어)")
+                                                        .optional(),
+                                                fieldWithPath("value.npcs[].form.submit_label_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("버튼 문구 (중국어(간체))")
                                                         .optional(),
                                                 fieldWithPath("value.npcs[].form.submit_label_ar")
                                                         .type(JsonFieldType.STRING)
@@ -385,6 +429,10 @@ class TowerPresenceControllerTest {
                                                         .type(JsonFieldType.STRING)
                                                         .description("동의 문구 (일본어)")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].form.consent_text_zh")
+                                                        .type(JsonFieldType.STRING)
+                                                        .description("동의 문구 (중국어(간체))")
+                                                        .optional(),
                                                 fieldWithPath("value.npcs[].form.consent_text_ar")
                                                         .type(JsonFieldType.STRING)
                                                         .description("동의 문구 (아랍어)")
@@ -405,6 +453,11 @@ class TowerPresenceControllerTest {
                                                                 "공개 글 수 (숨김 제외, 시드 포함) — \"쪽지"
                                                                         + " 128개\"")
                                                         .optional(),
+                                                fieldWithPath("value.npcs[].locked")
+                                                        .description(
+                                                                "LUT-882 구독자 전용 NPC 를 구독자가 아닌 사람이"
+                                                                    + " 보는 중 — true 면 lines 는 실제"
+                                                                    + " 대사가 아니라 대체 대사다"),
                                                 fieldWithPath("value.npc_shown")
                                                         .description(
                                                                 "이 요청자가 NPC 노출 그룹인가 (A/B,"
@@ -426,7 +479,21 @@ class TowerPresenceControllerTest {
                                                         .description("자리 Y"))
                                         .and(
                                                 TowerNpcAdminInternalControllerTest.motionFields(
+                                                        "value.npcs[]."))
+                                        .and(
+                                                TowerNpcAdminInternalControllerTest
+                                                        .walkMotionFields("value.npcs[]."))
+                                        .and(
+                                                TowerNpcAdminInternalControllerTest.walkFields(
                                                         "value.npcs[]."))));
+    }
+
+    /** LUT-879: 걷는 그림은 있지만 산책을 끈 NPC */
+    private static io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpc
+            walkOffNpc() {
+        var npc = TowerTestFixtures.npc(4L, 1L, true);
+        npc.updateWalkMotion(TowerTestFixtures.npcWalkMotion());
+        return npc;
     }
 
     @Test

@@ -22,10 +22,12 @@ public class EventAdminResponse {
     private String nameEn;
     private String nameAr;
     private String nameJa;
+    private String nameZh;
     private String description;
     private String descriptionEn;
     private String descriptionAr;
     private String descriptionJa;
+    private String descriptionZh;
     private String imageUrl;
     private LocalDateTime startAt;
     private LocalDateTime endAt;
@@ -45,10 +47,12 @@ public class EventAdminResponse {
                 .nameEn(event.getNameEn())
                 .nameAr(event.getNameAr())
                 .nameJa(event.getNameJa())
+                .nameZh(event.getNameZh())
                 .description(event.getDescription())
                 .descriptionEn(event.getDescriptionEn())
                 .descriptionAr(event.getDescriptionAr())
                 .descriptionJa(event.getDescriptionJa())
+                .descriptionZh(event.getDescriptionZh())
                 .imageUrl(event.getImageUrl())
                 .startAt(event.getStartAt())
                 .endAt(event.getEndAt())

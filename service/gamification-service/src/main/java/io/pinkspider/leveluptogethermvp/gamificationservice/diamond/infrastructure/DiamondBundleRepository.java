@@ -15,9 +15,12 @@ public interface DiamondBundleRepository extends JpaRepository<DiamondBundle, Lo
     /** LUT-356: 상점 노출용 — 판매중(활성) 묶음상품을 다이아 개수 오름차순으로 */
     List<DiamondBundle> findByIsActiveTrueOrderByDiamondCountAscIdAsc();
 
+    /** 어드민 검색 — 이름은 5개 언어 모두 본다(LUT-899·918, 예전엔 ko·en 만) */
     @Query(
             "SELECT b FROM DiamondBundle b WHERE (:keyword IS NULL OR b.name LIKE %:keyword% OR"
-                + " b.nameEn LIKE %:keyword%) AND (:isActive IS NULL OR b.isActive = :isActive)")
+                + " b.nameEn LIKE %:keyword% OR b.nameJa LIKE %:keyword% OR b.nameZh LIKE"
+                + " %:keyword% OR b.nameAr LIKE %:keyword%) AND (:isActive IS NULL OR b.isActive ="
+                + " :isActive)")
     Page<DiamondBundle> search(
             @Param("keyword") String keyword,
             @Param("isActive") Boolean isActive,

@@ -31,6 +31,9 @@ public class ItemPushMessageRequest {
     @Size(max = 500, message = "일본어 메시지는 500자 이내여야 합니다.")
     private String messageJa;
 
+    @Size(max = 500, message = "중국어(간체) 메시지는 500자 이내여야 합니다.")
+    private String messageZh;
+
     /** 대사 상태 태그 (미지정 시 ANY로 처리). enum 이외 값이면 역직렬화 단계에서 400. */
     private ItemPushTriggerType triggerType;
 

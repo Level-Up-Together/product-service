@@ -108,8 +108,10 @@ public class ShopService {
      * LUT-349: 같은 섹션(탭 × 희귀도) 안에서 이 아이템이 가격 오름차순 몇 번째인지 (0부터).
      *
      * <p>목록 조회와 같은 정렬({@link #SHOP_ORDER})·같은 섹션 기준을 써야 해금 집합이 일치한다.
+     *
+     * <p>LUT-887: 선물하기가 보내는 사람·받는 사람 둘의 잠금을 같은 순번으로 판정하려고 쓴다(공개).
      */
-    private int rankInSection(ShopItem target) {
+    public int rankInSection(ShopItem target) {
         SectionKey targetSection = SectionKey.of(target);
         return (int)
                 shopItemRepository.findByIsActiveTrue().stream()
@@ -176,7 +178,8 @@ public class ShopService {
                         shopItem.getName(),
                         shopItem.getNameEn(),
                         shopItem.getNameAr(),
-                        shopItem.getNameJa()));
+                        shopItem.getNameJa(),
+                        shopItem.getNameZh()));
 
         log.info(
                 "아이템 구매: userId={}, shopItemId={}, price={}, balance={}",

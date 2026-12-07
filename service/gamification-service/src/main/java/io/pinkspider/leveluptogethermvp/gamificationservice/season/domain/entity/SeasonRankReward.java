@@ -141,6 +141,14 @@ public class SeasonRankReward extends LocalDateTimeBaseEntity {
         return rankStart + "~" + rankEnd + "位";
     }
 
+    /** LUT-918: 순위 구간 중국어(간체) 표기 (예: "第1名", "第2~5名") */
+    public String getRankRangeDisplayZh() {
+        if (rankStart.equals(rankEnd)) {
+            return "第" + rankStart + "名";
+        }
+        return "第" + rankStart + "~" + rankEnd + "名";
+    }
+
     /** 전체 랭킹 여부 확인 */
     public boolean isOverallRanking() {
         return categoryId == null;

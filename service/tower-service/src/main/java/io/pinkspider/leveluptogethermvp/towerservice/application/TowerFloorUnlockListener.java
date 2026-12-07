@@ -42,6 +42,7 @@ public class TowerFloorUnlockListener {
                                                 floor.getNameEn(),
                                                 floor.getNameAr(),
                                                 floor.getNameJa(),
+                                                floor.getNameZh(),
                                                 event.newLevel()));
                                 log.info(
                                         "[tower] 층 해제: userId={} floor={} level {}->{}",

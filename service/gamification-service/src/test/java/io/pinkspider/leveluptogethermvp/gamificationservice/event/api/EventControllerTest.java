@@ -5,12 +5,14 @@ import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.prettyPrint;
 import static org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
@@ -135,6 +137,11 @@ class EventControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("이벤트명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "이벤트명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명")
@@ -153,6 +160,11 @@ class EventControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -251,6 +263,11 @@ class EventControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("이벤트명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "이벤트명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명")
@@ -269,6 +286,11 @@ class EventControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -369,6 +391,11 @@ class EventControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("이벤트명 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.name_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "이벤트명 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명")
@@ -387,6 +414,11 @@ class EventControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.image_url")
                                                                         .type(JsonFieldType.STRING)
@@ -480,5 +512,51 @@ class EventControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    @Test
+    @DisplayName("LUT-899: Accept-Language 가 없으면 다른 API 처럼 기본 언어(en) 로 조회한다")
+    void events_withoutAcceptLanguage_useEnglish() throws Exception {
+        // given
+        when(eventService.getCurrentEvents(anyString())).thenReturn(List.of());
+        when(eventService.getActiveOrUpcomingEvents(anyString())).thenReturn(List.of());
+        when(eventService.getEvent(anyLong(), anyString())).thenReturn(createMockEventResponse());
+
+        // when
+        mockMvc.perform(get("/api/v1/events/current").with(user(MOCK_USER_ID)))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        mockMvc.perform(get("/api/v1/events/active").with(user(MOCK_USER_ID)))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        mockMvc.perform(get("/api/v1/events/{id}", 1L).with(user(MOCK_USER_ID)))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+
+        // then
+        verify(eventService).getCurrentEvents("en");
+        verify(eventService).getActiveOrUpcomingEvents("en");
+        verify(eventService).getEvent(1L, "en");
+    }
+
+    @Test
+    @DisplayName("LUT-899: Accept-Language 목록은 첫 언어로, 4개 밖 언어는 기본 언어(en) 로 넘긴다")
+    void events_acceptLanguageIsNormalized() throws Exception {
+        // given
+        when(eventService.getCurrentEvents(anyString())).thenReturn(List.of());
+        when(eventService.getActiveOrUpcomingEvents(anyString())).thenReturn(List.of());
+
+        // when
+        mockMvc.perform(
+                        get("/api/v1/events/current")
+                                .with(user(MOCK_USER_ID))
+                                .header("Accept-Language", "ja-JP,ja;q=0.9,en;q=0.8"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        mockMvc.perform(
+                        get("/api/v1/events/active")
+                                .with(user(MOCK_USER_ID))
+                                .header("Accept-Language", "fr-FR"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+
+        // then
+        verify(eventService).getCurrentEvents("ja");
+        verify(eventService).getActiveOrUpcomingEvents("en");
     }
 }

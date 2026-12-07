@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.feedservice.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
 import io.pinkspider.global.enums.TitleRarity;
+import io.pinkspider.global.translation.ContentLanguageDetector;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.ActivityType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
 import jakarta.persistence.Column;
@@ -12,6 +13,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import lombok.AccessLevel;
@@ -60,6 +63,10 @@ public class ActivityFeed extends LocalDateTimeBaseEntity {
     @Column(name = "user_profile_image_url", length = 500)
     @Comment("사용자 프로필 이미지")
     private String userProfileImageUrl;
+
+    @Column(name = "user_country_code", length = 2)
+    @Comment("작성자 공개 국가 스냅샷 (LUT-904, 국기 표시를 켠 경우에만 ISO alpha-2, 아니면 NULL)")
+    private String userCountryCode;
 
     @Column(name = "user_level")
     @Comment("사용자 레벨 (피드 생성 시점)")
@@ -111,6 +118,10 @@ public class ActivityFeed extends LocalDateTimeBaseEntity {
     @Column(name = "description", length = 500)
     @Comment("피드 설명")
     private String description;
+
+    @Column(name = "source_locale", length = 10)
+    @Comment("원문 언어 (LUT-892, 제목+설명의 문자 종류로 판정한 ko·ja·ar, 모르면 NULL)")
+    private String sourceLocale;
 
     @Column(name = "reference_type", length = 30)
     @Comment("참조 타입")
@@ -197,5 +208,15 @@ public class ActivityFeed extends LocalDateTimeBaseEntity {
 
     public String getCategory() {
         return activityType.getCategory();
+    }
+
+    /**
+     * LUT-892: 저장·수정 때 원문 언어를 다시 판정한다 (제목+설명). 피드는 생성 경로(직접 공유·자동 생성·노트 동기화 등)가 여러 곳이라 엔티티 한 곳에서
+     * 처리한다. 번역 판단({@code TranslationService})이 이 값과 읽는 사람 언어를 비교한다.
+     */
+    @PrePersist
+    @PreUpdate
+    void detectSourceLocale() {
+        this.sourceLocale = ContentLanguageDetector.detect(title, description);
     }
 }

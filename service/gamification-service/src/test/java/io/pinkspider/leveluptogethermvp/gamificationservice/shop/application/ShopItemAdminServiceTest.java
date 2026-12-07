@@ -212,6 +212,7 @@ class ShopItemAdminServiceTest {
             request.setDescriptionEn("Cool item");
             request.setDescriptionAr("عنصر رائع");
             request.setDescriptionJa("かっこいいアイテム");
+            request.setDescriptionZh("かっこいいアイテム");
 
             ShopItemAdminResponse response = shopItemAdminService.createShopItem(request);
 

@@ -25,6 +25,9 @@ public class UserUiPreferenceService {
     private final UserUiPreferenceRepository preferenceRepository;
     private final MissionCategoryService missionCategoryService;
 
+    /** LUT-877: 접어 둔 길드 묶음 상한 — 컬럼(1000자) 안에 들어가게 */
+    static final int MAX_COLLAPSED_GUILDS = 50;
+
     /** 조회는 행을 만들지 않는다 — 나의 미션 진입마다 호출되므로 순수 읽기 유지 */
     public UserUiPreferenceResponse getPreferences(String userId) {
         return preferenceRepository
@@ -63,8 +66,29 @@ public class UserUiPreferenceService {
         if (request.getTowerAutoSeatNoticeSeen() != null) {
             preference.setTowerAutoSeatNoticeSeen(request.getTowerAutoSeatNoticeSeen());
         }
+        // LUT-877: 나의 미션에서 접어 둔 길드 묶음 — 통째로 바꾼다(빈 배열 = 모두 펼침)
+        if (request.getMissionCollapsedGuildIds() != null) {
+            preference.setMissionCollapsedGuildIds(
+                    sanitizeGuildIds(request.getMissionCollapsedGuildIds()));
+        }
+        // LUT-893: 자동 번역 — 화면의 기본 표시만 바꾼다(서버는 이 값과 상관없이 번역을 싣는다)
+        if (request.getAutoTranslate() != null) {
+            preference.setAutoTranslate(request.getAutoTranslate());
+        }
         log.info("UI 환경설정 수정: userId={}", userId);
         return UserUiPreferenceResponse.from(preference);
+    }
+
+    /**
+     * LUT-877: 접어 둔 길드 ID — null·0 이하·중복을 빼고 {@link #MAX_COLLAPSED_GUILDS} 개까지만 둔다. 길드가 지금 있는지·가입
+     * 중인지는 보지 않는다 — 탈퇴·해체된 길드 ID 가 남아도 화면은 지금 있는 길드 묶음에만 쓰므로 무시된다(길드 DB 조회에 저장이 끌려가지 않게).
+     */
+    private List<Long> sanitizeGuildIds(List<Long> requested) {
+        return requested.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .limit(MAX_COLLAPSED_GUILDS)
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
     /**

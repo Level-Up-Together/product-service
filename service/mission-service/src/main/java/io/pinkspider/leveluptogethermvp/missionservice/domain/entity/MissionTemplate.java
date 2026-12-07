@@ -63,6 +63,11 @@ public class MissionTemplate extends LocalDateTimeBaseEntity {
     @Comment("미션 제목 (일본어)")
     private String titleJa;
 
+    @Size(max = 200)
+    @Column(name = "title_zh", length = 200)
+    @Comment("미션 제목 (중국어(간체))")
+    private String titleZh;
+
     @Column(name = "description", columnDefinition = "TEXT")
     @Comment("미션 설명")
     private String description;
@@ -78,6 +83,10 @@ public class MissionTemplate extends LocalDateTimeBaseEntity {
     @Column(name = "description_ja", columnDefinition = "TEXT")
     @Comment("미션 설명 (일본어)")
     private String descriptionJa;
+
+    @Column(name = "description_zh", columnDefinition = "TEXT")
+    @Comment("미션 설명 (중국어(간체))")
+    private String descriptionZh;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -162,11 +171,11 @@ public class MissionTemplate extends LocalDateTimeBaseEntity {
     }
 
     public String getLocalizedTitle(String locale) {
-        return LocaleUtils.getLocalizedText(title, titleEn, titleAr, titleJa, locale);
+        return LocaleUtils.getLocalizedText(title, titleEn, titleAr, titleJa, titleZh, locale);
     }
 
     public String getLocalizedDescription(String locale) {
         return LocaleUtils.getLocalizedText(
-                description, descriptionEn, descriptionAr, descriptionJa, locale);
+                description, descriptionEn, descriptionAr, descriptionJa, descriptionZh, locale);
     }
 }

@@ -29,6 +29,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders;
+import org.springframework.restdocs.payload.JsonFieldType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -65,6 +66,7 @@ class UserItemAdminInternalControllerTest {
                                         "Sprout",
                                         "برعم",
                                         "成長の芽",
+                                        null,
                                         ShopItemType.HEAD,
                                         TitleRarity.RARE,
                                         "희귀",
@@ -98,6 +100,10 @@ class UserItemAdminInternalControllerTest {
                                         fieldWithPath("value[].name_en").description("아이템명(en)"),
                                         fieldWithPath("value[].name_ar").description("아이템명(ar)"),
                                         fieldWithPath("value[].name_ja").description("아이템명(ja)"),
+                                        fieldWithPath("value[].name_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("아이템명(ja)")
+                                                .optional(),
                                         fieldWithPath("value[].item_type")
                                                 .description("아이템 타입 (BASIC/FULL/HEAD/EFFECT/ETC)"),
                                         fieldWithPath("value[].rarity").description("희귀도 코드"),

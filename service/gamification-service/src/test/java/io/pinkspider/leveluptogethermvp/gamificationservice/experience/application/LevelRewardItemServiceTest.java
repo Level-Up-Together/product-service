@@ -47,6 +47,7 @@ class LevelRewardItemServiceTest {
                 .nameEn("Sprout")
                 .nameAr("برعم")
                 .nameJa("成長の芽")
+                .nameZh("成長の芽")
                 .build();
     }
 

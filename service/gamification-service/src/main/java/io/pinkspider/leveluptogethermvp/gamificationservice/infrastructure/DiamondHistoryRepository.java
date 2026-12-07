@@ -20,6 +20,15 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
 
     boolean existsByUserIdAndTypeAndSourceId(String userId, DiamondType type, Long sourceId);
 
+    /**
+     * LUT-887: 이 유저가 지금까지 쓴 핑크 다이아 총합(양수) — 원장의 음수 {@code pink_amount} 합의 절댓값. 선물에 쓰인 핑크가 어느 결제 건에서
+     * 왔는지(먼저 들어온 것부터 쓴다) 계산할 때 "이 선물 전에 쓴 양" 으로 쓴다.
+     */
+    @Query(
+            "SELECT COALESCE(SUM(-dh.pinkAmount), 0) FROM DiamondHistory dh "
+                    + "WHERE dh.userId = :userId AND dh.pinkAmount < 0")
+    Long sumSpentPink(@Param("userId") String userId);
+
     /** QA-220 마이그레이션: 이미 지급된 미션북 템플릿 ID 목록 */
     @Query(
             "SELECT dh.sourceId FROM DiamondHistory dh "
@@ -29,7 +38,7 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
             @Param("type") DiamondType type,
             @Param("sourceIds") Set<Long> sourceIds);
 
-    /** LUT-328: 어드민 아이템 구매이력 — 아이템명 검색 (keyword null 이면 전체) */
+    /** LUT-328: 어드민 아이템 구매이력 — 아이템명 검색 (keyword null 이면 전체, 이름은 4개 언어 — LUT-899) */
     @Query(
             value =
                     "SELECT new"
@@ -37,15 +46,17 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
                         + " dh.userId, dh.amount, dh.createdAt, si.id, si.name, si.rarity) FROM"
                         + " DiamondHistory dh JOIN ShopItem si ON si.id = dh.sourceId WHERE dh.type"
                         + " = :type AND (:keyword IS NULL OR si.name LIKE %:keyword% OR si.nameEn"
-                        + " LIKE %:keyword%) ORDER BY dh.id DESC",
+                        + " LIKE %:keyword% OR si.nameJa LIKE %:keyword% OR si.nameZh LIKE"
+                        + " %:keyword% OR si.nameAr LIKE %:keyword%) ORDER BY dh.id DESC",
             countQuery =
                     "SELECT COUNT(dh) FROM DiamondHistory dh JOIN ShopItem si ON si.id ="
                         + " dh.sourceId WHERE dh.type = :type AND (:keyword IS NULL OR si.name LIKE"
-                        + " %:keyword% OR si.nameEn LIKE %:keyword%)")
+                        + " %:keyword% OR si.nameEn LIKE %:keyword% OR si.nameJa LIKE %:keyword% OR"
+                        + " si.nameZh LIKE %:keyword% OR si.nameAr LIKE %:keyword%)")
     Page<ShopPurchaseHistoryRow> searchShopPurchases(
             @Param("type") DiamondType type, @Param("keyword") String keyword, Pageable pageable);
 
-    /** LUT-328: 어드민 아이템 구매이력 — 아이템명 OR 구매자(닉네임 매칭 userId) 검색 */
+    /** LUT-328: 어드민 아이템 구매이력 — 아이템명(5개 언어, LUT-899·918) OR 구매자(닉네임 매칭 userId) 검색 */
     @Query(
             value =
                     "SELECT new"
@@ -53,11 +64,13 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
                         + " dh.userId, dh.amount, dh.createdAt, si.id, si.name, si.rarity) FROM"
                         + " DiamondHistory dh JOIN ShopItem si ON si.id = dh.sourceId WHERE dh.type"
                         + " = :type AND (si.name LIKE %:keyword% OR si.nameEn LIKE %:keyword% OR"
-                        + " dh.userId IN :userIds) ORDER BY dh.id DESC",
+                        + " si.nameJa LIKE %:keyword% OR si.nameZh LIKE %:keyword% OR si.nameAr"
+                        + " LIKE %:keyword% OR dh.userId IN :userIds) ORDER BY dh.id DESC",
             countQuery =
                     "SELECT COUNT(dh) FROM DiamondHistory dh JOIN ShopItem si ON si.id ="
-                            + " dh.sourceId WHERE dh.type = :type AND (si.name LIKE %:keyword% OR"
-                            + " si.nameEn LIKE %:keyword% OR dh.userId IN :userIds)")
+                        + " dh.sourceId WHERE dh.type = :type AND (si.name LIKE %:keyword% OR"
+                        + " si.nameEn LIKE %:keyword% OR si.nameJa LIKE %:keyword% OR si.nameZh"
+                        + " LIKE %:keyword% OR si.nameAr LIKE %:keyword% OR dh.userId IN :userIds)")
     Page<ShopPurchaseHistoryRow> searchShopPurchasesWithUsers(
             @Param("type") DiamondType type,
             @Param("keyword") String keyword,

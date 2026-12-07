@@ -107,7 +107,7 @@ class TestLoginServiceTest {
                         .thenReturn("encrypted");
                 when(userRepository.findActiveByEncryptedEmailAndProvider("encrypted", "test"))
                         .thenReturn(Optional.empty());
-                when(userRepository.existsByNickname(anyString())).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(anyString())).thenReturn(false);
                 when(userRepository.save(any(Users.class))).thenReturn(newUser);
                 when(jwtUtil.generateAccessToken(anyString(), anyString(), anyString()))
                         .thenReturn("access-token");
@@ -182,7 +182,7 @@ class TestLoginServiceTest {
                 when(userRepository.findById(testUserId)).thenReturn(Optional.empty());
                 when(userRepository.findActiveByEncryptedEmailAndProvider("encrypted", "test"))
                         .thenReturn(Optional.empty());
-                when(userRepository.existsByNickname(anyString())).thenReturn(false);
+                when(userRepository.existsByNicknameIgnoreCase(anyString())).thenReturn(false);
                 when(userRepository.save(any(Users.class))).thenReturn(savedUser);
                 when(jwtUtil.generateAccessToken(anyString(), anyString(), anyString()))
                         .thenReturn("at");

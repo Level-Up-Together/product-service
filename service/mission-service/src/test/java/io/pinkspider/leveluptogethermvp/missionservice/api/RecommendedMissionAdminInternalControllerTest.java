@@ -71,6 +71,7 @@ class RecommendedMissionAdminInternalControllerTest {
                 "5분 독서",
                 "Read for 5 minutes",
                 "5分間読書",
+                null,
                 "اقرأ لمدة 5 دقائق",
                 5L,
                 MissionExecutionMode.TIMED,
@@ -95,6 +96,10 @@ class RecommendedMissionAdminInternalControllerTest {
             fieldWithPath(prefix + "title_ja")
                     .type(JsonFieldType.STRING)
                     .description("이름(일본어)")
+                    .optional(),
+            fieldWithPath(prefix + "title_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("이름(중국어(간체))")
                     .optional(),
             fieldWithPath(prefix + "title_ar")
                     .type(JsonFieldType.STRING)
@@ -198,6 +203,7 @@ class RecommendedMissionAdminInternalControllerTest {
                         "Take a 10-minute walk",
                         null,
                         null,
+                        null,
                         1L,
                         MissionExecutionMode.TIMED,
                         10,
@@ -211,6 +217,10 @@ class RecommendedMissionAdminInternalControllerTest {
             fieldWithPath("title_ko").type(JsonFieldType.STRING).description("이름(한국어, 필수, 100자)"),
             fieldWithPath("title_en").type(JsonFieldType.STRING).description("이름(영어)").optional(),
             fieldWithPath("title_ja").type(JsonFieldType.STRING).description("이름(일본어)").optional(),
+            fieldWithPath("title_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("이름(중국어(간체))")
+                    .optional(),
             fieldWithPath("title_ar").type(JsonFieldType.STRING).description("이름(아랍어)").optional(),
             fieldWithPath("category_id")
                     .type(JsonFieldType.NUMBER)

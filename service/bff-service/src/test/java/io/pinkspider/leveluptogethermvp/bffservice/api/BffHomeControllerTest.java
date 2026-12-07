@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.pinkspider.global.enums.MissionStatus;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildDetailDataResponse.PostPageData;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.GuildListDataResponse;
@@ -134,6 +135,14 @@ class BffHomeControllerTest {
                 .build();
     }
 
+    /** LUT-894: 이름·소개를 번역해 내린 길드 */
+    private GuildResponse createTranslatedGuildResponse() {
+        GuildResponse response = createMockGuildResponse();
+        response.setTranslation(
+                TranslationInfo.translated("Test Guild", "This is a test guild.", "ko", "en"));
+        return response;
+    }
+
     private GuildMemberResponse createMockGuildMemberResponse(String userId, GuildMemberRole role) {
         return GuildMemberResponse.builder()
                 .id(1L)
@@ -193,6 +202,7 @@ class BffHomeControllerTest {
                 .content("테스트 공지사항 내용입니다.")
                 .contentEn("Test notice content.")
                 .contentJa("テスト お知らせの内容です。")
+                .contentZh("テスト お知らせの内容です。")
                 .contentAr("محتوى الإشعار التجريبي.")
                 .noticeType(NoticeType.GENERAL)
                 .noticeTypeName("일반")
@@ -678,6 +688,15 @@ class BffHomeControllerTest {
                                                                                     + " 제목)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.notices[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "제목 (중국어(간체),"
+                                                                                    + " LUT-128 —"
+                                                                                    + " 미입력 시 한글"
+                                                                                    + " 제목)")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.notices[].content_en")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
@@ -690,6 +709,13 @@ class BffHomeControllerTest {
                                                                         .description(
                                                                                 "내용 (일본어, 미입력 시 한글"
                                                                                         + " 폴백)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.notices[].content_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "내용 (중국어(간체), 미입력 시"
+                                                                                        + " 한글 폴백)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.notices[].content_ar")
@@ -868,6 +894,17 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.rankings[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 오늘의 플레이어"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.rankings[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
@@ -1023,7 +1060,7 @@ class BffHomeControllerTest {
         // given
         GuildDetailDataResponse mockResponse =
                 GuildDetailDataResponse.builder()
-                        .guild(createMockGuildResponse())
+                        .guild(createTranslatedGuildResponse())
                         .members(
                                 List.of(
                                         createMockGuildMemberResponse(
@@ -1042,7 +1079,7 @@ class BffHomeControllerTest {
                         .memberRole("MASTER")
                         .build();
 
-        when(bffGuildService.getGuildDetail(anyLong(), anyString(), anyInt(), anyInt()))
+        when(bffGuildService.getGuildDetail(anyLong(), anyString(), anyInt(), anyInt(), any()))
                 .thenReturn(mockResponse);
 
         // when
@@ -1202,6 +1239,48 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.BOOLEAN)
                                                                         .description("가입 신청 대기중 여부")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild.translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 이름(title)·소개(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양, 내가 마스터인"
+                                                                                    + " 길드는 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild.translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild.translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild.translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild.translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild.translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
+                                                                        .optional(),
                                                                 fieldWithPath("value.members[]")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description("길드 멤버 목록"),
@@ -1239,6 +1318,18 @@ class BffHomeControllerTest {
                                                                                 "value.members[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.members[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "닉네임 옆 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null"
+                                                                                    + " (LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.members[].user_level")
@@ -1339,6 +1430,17 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.posts.content[].author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 게시글 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.posts.content[].title")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("제목"),
@@ -1402,10 +1504,10 @@ class BffHomeControllerTest {
     void getGuildListTest() throws Exception {
         // given
         // LUT-853: 길드 홈 목록은 길드마다 방금 대화·방금 길드 미션 여부를 채워 내린다
-        GuildResponse myGuild = createMockGuildResponse();
+        GuildResponse myGuild = createTranslatedGuildResponse();
         myGuild.setRecentChat(true);
         myGuild.setRecentMission(false);
-        GuildResponse recommendedGuild = createMockGuildResponse();
+        GuildResponse recommendedGuild = createTranslatedGuildResponse();
         recommendedGuild.setRecentChat(false);
         recommendedGuild.setRecentMission(true);
         GuildListDataResponse mockResponse =
@@ -1619,6 +1721,48 @@ class BffHomeControllerTest {
                                                                                     + " 화면은 '미션')")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.my_guilds[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 이름(title)·소개(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양, 내가 마스터인"
+                                                                                    + " 길드는 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_guilds[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_guilds[].translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_guilds[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_guilds[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_guilds[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.recommended_guilds")
                                                                         .type(JsonFieldType.OBJECT)
                                                                         .description(
@@ -1762,6 +1906,48 @@ class BffHomeControllerTest {
                                                                                     + " 화면은 '미션')")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.recommended_guilds.content[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 이름(title)·소개(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양, 내가 마스터인"
+                                                                                    + " 길드는 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.recommended_guilds.content[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.recommended_guilds.content[].translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.recommended_guilds.content[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.recommended_guilds.content[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.recommended_guilds.content[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.recommended_guilds.page")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("현재 페이지"),
@@ -1801,6 +1987,17 @@ class BffHomeControllerTest {
                                                                                 "value.guild_notices[].author_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.guild_notices[].author_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 공지 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.guild_notices[].title")
                                                                         .type(JsonFieldType.STRING)
@@ -1863,6 +2060,19 @@ class BffHomeControllerTest {
                                                                                 "value.guild_activity_feeds.content[].user_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("프로필 이미지 URL")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guild_activity_feeds.content[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "작성자 닉네임 옆 국기 — 국기"
+                                                                                    + " 표시를 켠 작성자만"
+                                                                                    + " ISO 3166-1"
+                                                                                    + " alpha-2 국가"
+                                                                                    + " 코드, 아니면"
+                                                                                    + " null (작성자"
+                                                                                    + " 스냅샷,"
+                                                                                    + " LUT-904)")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.guild_activity_feeds.content[].user_level")
@@ -2080,15 +2290,27 @@ class BffHomeControllerTest {
     @DisplayName("GET /api/v1/bff/mission/today : 오늘의 미션 BFF 데이터 조회")
     void getTodayMissionsTest() throws Exception {
         // given
+        // LUT-915: 남이 만든 길드 미션 — 미션 이름·길드 이름 번역이 붙는다
+        MissionResponse guildMission = createMockMissionResponse();
+        guildMission.setGuildId("12");
+        guildMission.setGuildName("朝活クラブ");
+        guildMission.setTranslation(TranslationInfo.translated("아침 달리기", "매일 아침 30분", "ja", "ko"));
+        guildMission.setGuildTranslation(TranslationInfo.translated("아침 활동 클럽", null, "ja", "ko"));
+        MissionExecutionResponse guildExecution =
+                createMockMissionExecutionResponse(ExecutionStatus.PENDING);
+        guildExecution.setGuildId("12");
+        guildExecution.setGuildName("朝活クラブ");
+        guildExecution.setTranslation(TranslationInfo.translated("아침 달리기", null, "ja", "ko"));
+        guildExecution.setGuildTranslation(
+                TranslationInfo.translated("아침 활동 클럽", null, "ja", "ko"));
         MissionTodayDataResponse mockResponse =
                 MissionTodayDataResponse.builder()
-                        .myMissions(List.of(createMockMissionResponse()))
+                        .myMissions(List.of(createMockMissionResponse(), guildMission))
                         .todayExecutions(
                                 List.of(
                                         createMockMissionExecutionResponse(
                                                 ExecutionStatus.COMPLETED),
-                                        createMockMissionExecutionResponse(
-                                                ExecutionStatus.PENDING)))
+                                        guildExecution))
                         .completedPinnedInstances(List.of())
                         .completedCount(1)
                         .inProgressCount(0)
@@ -2148,6 +2370,12 @@ class BffHomeControllerTest {
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.my_missions[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.my_missions[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -2166,6 +2394,12 @@ class BffHomeControllerTest {
                                                                                 "value.my_missions[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.my_missions[].status")
@@ -2321,6 +2555,95 @@ class BffHomeControllerTest {
                                                                         .description("미션 누적 EXP")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.my_missions[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "미션 이름·설명 번역"
+                                                                                    + " (LUT-915) —"
+                                                                                    + " 내가 만들지 않은"
+                                                                                    + " 미션(길드 미션"
+                                                                                    + " 등)에만. 내가 만든"
+                                                                                    + " 미션에는 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 이름"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 설명"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역 대상 언어 (번역됐을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역 여부 — false 면 원문"
+                                                                                        + " 그대로")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].guild_translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "길드 이름(guild_name)"
+                                                                                    + " 번역 (LUT-915)"
+                                                                                    + " — 길드 미션에만."
+                                                                                    + " 길드 이름이 바뀌어"
+                                                                                    + " 미션에 남은 이름과"
+                                                                                    + " 다르면 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].guild_translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 이름"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].guild_translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].guild_translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역 대상 언어 (번역됐을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.my_missions[].guild_translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역 여부 — false 면 원문"
+                                                                                        + " 그대로")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.today_executions[]")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
@@ -2425,6 +2748,95 @@ class BffHomeControllerTest {
                                                                                 "SIMPLE 일일 EXP 한도"
                                                                                     + " 도달로 EXP=0"
                                                                                     + " 처리됨")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_name")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "길드 미션인 경우 길드 이름")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_id")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "길드 미션인 경우 길드 ID —"
+                                                                                    + " 미션 응답과 같은"
+                                                                                    + " 문자열 (LUT-915)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "미션 이름 번역 (LUT-915)"
+                                                                                    + " — 내가 만들지 않은"
+                                                                                    + " 미션에만, title"
+                                                                                    + " 만")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 이름"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역 대상 언어 (번역됐을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역 여부 — false 면 원문"
+                                                                                        + " 그대로")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "길드 이름(guild_name)"
+                                                                                    + " 번역 (LUT-915)"
+                                                                                    + " — 길드 미션에만")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역된 미션 이름"
+                                                                                    + " (is_translated"
+                                                                                    + " 가 true 일"
+                                                                                    + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역 대상 언어 (번역됐을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.today_executions[].guild_translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역 여부 — false 면 원문"
+                                                                                        + " 그대로")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.completed_pinned_instances[]")
@@ -2539,6 +2951,75 @@ class BffHomeControllerTest {
                                                                                     + " 처리됨")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_name")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "길드 미션인 경우 길드 이름")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_id")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "길드 미션인 경우 길드 ID"
+                                                                                    + " (LUT-915)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "미션 이름 번역 (LUT-915)"
+                                                                                    + " — today_executions"
+                                                                                    + " 와 같은 모양")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("번역된 미션 이름")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("원문 언어")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("번역 대상 언어")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역 여부")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "길드 이름 번역 (LUT-915)"
+                                                                                    + " — today_executions"
+                                                                                    + " 와 같은 모양")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("번역된 길드 이름")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("원문 언어")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("번역 대상 언어")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.completed_pinned_instances[].guild_translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역 여부")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.completed_count")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description(
@@ -2550,7 +3031,16 @@ class BffHomeControllerTest {
                                                                         .description("진행 중인 미션 수"),
                                                                 fieldWithPath("value.pending_count")
                                                                         .type(JsonFieldType.NUMBER)
-                                                                        .description("미완료 미션 수"))
+                                                                        .description("미완료 미션 수"),
+                                                                fieldWithPath(
+                                                                                "value.joined_guild_ids")
+                                                                        .type(JsonFieldType.ARRAY)
+                                                                        .description(
+                                                                                "내가 가입한 길드 ID — 가입한"
+                                                                                    + " 순서(먼저 가입한"
+                                                                                    + " 길드가 앞). 나의"
+                                                                                    + " 미션의 길드별 묶음"
+                                                                                    + " 순서 (LUT-877)"))
                                                         .build())));
 
         // then
@@ -2650,6 +3140,17 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임"),
                                                                 fieldWithPath(
+                                                                                "value.feeds[].user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 피드 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.feeds[].image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("피드 이미지 URL")
@@ -2694,6 +3195,16 @@ class BffHomeControllerTest {
                                                                                 "value.users[].nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("닉네임"),
+                                                                fieldWithPath(
+                                                                                "value.users[].country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 유저 닉네임 옆"
+                                                                                    + " 국기 — 국기 표시를"
+                                                                                    + " 켠 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
                                                                 fieldWithPath(
                                                                                 "value.users[].profile_image_url")
                                                                         .type(JsonFieldType.STRING)

@@ -52,6 +52,7 @@ public class UserProfileCacheService {
         TitleInfoDto titleInfo =
                 gamificationQueryFacadeService.getCombinedEquippedTitleInfo(userId);
 
+        // LUT-904: 공개 국가(표시를 켠 경우에만)만 담는다 — 이 DTO 는 랭킹·길드원·피드·탑에 그대로 쓰인다
         return new UserProfileInfo(
                 userId,
                 user.getNickname(),
@@ -59,7 +60,13 @@ public class UserProfileCacheService {
                 level,
                 titleInfo.name(),
                 titleInfo.rarity(),
-                titleInfo.colorCode());
+                titleInfo.colorCode(),
+                user.getPublicCountryCode());
+    }
+
+    /** LUT-904: 공개 국가 코드만 — 캐시 없이 users 한 행(피드 생성처럼 국가만 필요한 곳용, 레벨·칭호 조회를 하지 않는다) */
+    public String getPublicCountryCode(String userId) {
+        return userRepository.findById(userId).map(Users::getPublicCountryCode).orElse(null);
     }
 
     /** 사용자 프로필 캐시 무효화 - 닉네임, 프로필 사진, 레벨, 칭호 변경 시 호출 */

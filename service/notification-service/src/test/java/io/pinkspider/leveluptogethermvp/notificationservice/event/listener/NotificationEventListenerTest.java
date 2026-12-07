@@ -38,6 +38,7 @@ import io.pinkspider.global.event.MissionAutoEndWarningEvent;
 import io.pinkspider.global.event.MissionAutoEndedEvent;
 import io.pinkspider.global.event.MissionCommentEvent;
 import io.pinkspider.global.event.MissionReminderEvent;
+import io.pinkspider.global.event.PracticeShieldUsedEvent;
 import io.pinkspider.global.event.SeasonRewardItemGrantedEvent;
 import io.pinkspider.global.event.ShopItemPurchasedEvent;
 import io.pinkspider.global.event.SubscriptionStipendGrantedEvent;
@@ -172,7 +173,7 @@ class NotificationEventListenerTest {
                     "en",
                     "ar",
                     "ja",
-                    "/mypage/inventory");
+                    "/mypage/alarm");
         }
 
         @Test
@@ -1400,6 +1401,31 @@ class NotificationEventListenerTest {
                     new SubscriptionStipendGrantedEvent(TARGET_USER_ID, 20345L, 1);
             eventListener.handleSubscriptionStipendGranted(event);
         }
+
+        @Test
+        @DisplayName("LUT-924: 방어된 날의 epochDay 를 referenceId 로, 남은 방어권 수를 문구 인자로 방어권 사용 알림을 만든다")
+        void handlePracticeShieldUsed_notifiesUser() {
+            PracticeShieldUsedEvent event = new PracticeShieldUsedEvent(TARGET_USER_ID, 20762L, 1);
+            eventListener.handlePracticeShieldUsed(event);
+            verify(notificationService)
+                    .sendNotification(
+                            eq(TARGET_USER_ID),
+                            eq(NotificationType.PRACTICE_SHIELD_USED),
+                            eq(20762L),
+                            isNull(),
+                            eq(1));
+        }
+
+        @Test
+        @DisplayName("LUT-924: 방어권 사용 알림 생성 중 예외가 발생해도 전파하지 않는다")
+        void handlePracticeShieldUsed_exceptionNotPropagated() {
+            doThrow(new RuntimeException("알림 생성 실패"))
+                    .when(notificationService)
+                    .sendNotification(
+                            anyString(), any(NotificationType.class), anyLong(), any(), any());
+            eventListener.handlePracticeShieldUsed(
+                    new PracticeShieldUsedEvent(TARGET_USER_ID, 20762L, 0));
+        }
     }
 
     // ==================== LUT-590: 사진만 보낸 채팅·DM 미리보기 ====================
@@ -1562,6 +1588,94 @@ class NotificationEventListenerTest {
                             any(Function.class));
             eventListener.handleTowerFloorUnlocked(
                     new TowerFloorUnlockedEvent(TARGET_USER_ID, 2, "이름", null, null, null, 5));
+        }
+    }
+
+    // ==================== LUT-887: 선물하기 ====================
+
+    @Nested
+    @DisplayName("선물 도착·회수 알림 (LUT-887)")
+    class HandleShopGiftTest {
+
+        @SuppressWarnings("unchecked")
+        private Function<Locale, Object[]> captureArgs(NotificationType type, Long giftId) {
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
+            verify(notificationService)
+                    .sendLocalizedNotification(
+                            eq("recipient-1"), eq(type), eq(giftId), isNull(), captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName(
+                "선물 도착 → 받는 사람에게 GIFT_RECEIVED, referenceId=선물 ID, 인자는 보낸 사람·locale 아이템명·메시지 꼬리")
+        void giftReceived_withMessage() {
+            eventListener.handleShopGiftReceived(
+                    new io.pinkspider.global.event.ShopGiftReceivedEvent(
+                            "recipient-1",
+                            501L,
+                            "sender-1",
+                            "보낸이",
+                            7L,
+                            "별빛 날개",
+                            "Starlight Wings",
+                            "أجنحة",
+                            "星の翼",
+                            " 생일 축하해 "));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_RECEIVED, 501L);
+            assertThat(args.apply(Locale.KOREAN))
+                    .containsExactly("보낸이", "별빛 날개", " \u201C생일 축하해\u201D");
+            assertThat(args.apply(Locale.ENGLISH)[1]).isEqualTo("Starlight Wings");
+            assertThat(args.apply(Locale.JAPANESE)[1]).isEqualTo("星の翼");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))[1]).isEqualTo("أجنحة");
+        }
+
+        @Test
+        @DisplayName("메시지가 없으면 꼬리는 빈 문자열, 닉네임·아이템명이 없어도 \"null\" 이 찍히지 않는다")
+        void giftReceived_withoutMessage() {
+            eventListener.handleShopGiftReceived(
+                    new io.pinkspider.global.event.ShopGiftReceivedEvent(
+                            "recipient-1",
+                            502L,
+                            "sender-1",
+                            null,
+                            7L,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_RECEIVED, 502L);
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("", "", "");
+            assertThat(NotificationEventListener.giftMessageTail("   ")).isEmpty();
+        }
+
+        @Test
+        @DisplayName("선물 회수 → 받는 사람에게 GIFT_REVOKED, referenceId=선물 ID, 인자는 locale 아이템명")
+        void giftRevoked() {
+            eventListener.handleShopGiftRevoked(
+                    new io.pinkspider.global.event.ShopGiftRevokedEvent(
+                            "recipient-1", 501L, 7L, "별빛 날개", "Starlight Wings", null, null));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_REVOKED, 501L);
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("별빛 날개");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Starlight Wings");
+            // 등록되지 않은 언어는 기본 이름으로
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("별빛 날개");
+        }
+
+        @Test
+        @DisplayName("회수된 선물의 아이템이 지워졌으면 이름은 빈 문자열")
+        void giftRevoked_itemDeleted() {
+            eventListener.handleShopGiftRevoked(
+                    new io.pinkspider.global.event.ShopGiftRevokedEvent(
+                            "recipient-1", 503L, 7L, null, null, null, null));
+
+            Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_REVOKED, 503L);
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("");
         }
     }
 }

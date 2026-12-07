@@ -4,11 +4,15 @@ import static io.pinkspider.global.test.TestReflectionUtils.setId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.enums.LikeTargetType;
 import io.pinkspider.global.enums.TitlePosition;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.event.FeedCommentDeletedEvent;
@@ -21,6 +25,7 @@ import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.DetailedTitleInfoDto;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
+import io.pinkspider.global.facade.dto.GivenLikeProgressDto;
 import io.pinkspider.global.facade.dto.TitleInfoDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
@@ -32,6 +37,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentUpdateRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedLikeResponse;
+import io.pinkspider.leveluptogethermvp.feedservice.api.dto.GivenLikeResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeed;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedComment;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedCommentLike;
@@ -50,6 +56,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -285,6 +292,8 @@ class FeedCommandServiceTest {
             // then
             assertThat(result.isLiked()).isTrue();
             assertThat(result.likeCount()).isEqualTo(1);
+            // LUT-890: 파사드가 진행도를 주지 않으면(null) given_like 도 null
+            assertThat(result.givenLike()).isNull();
             verify(feedLikeRepository).save(any(FeedLike.class));
             verify(eventPublisher).publishEvent(any(FeedLikedEvent.class));
         }
@@ -325,6 +334,112 @@ class FeedCommandServiceTest {
             assertThatThrownBy(() -> feedCommandService.toggleLike(feedId, TEST_USER_ID))
                     .isInstanceOf(CustomException.class)
                     .hasMessageContaining("error.feed.self_like");
+            // LUT-890: 내 피드는 좋아요 자체가 거절되므로 좋아요 주기에도 닿지 않는다
+            verify(gamificationQueryFacadeService, never())
+                    .recordLikeGiven(anyString(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("LUT-890: 좋아요를 켜면 좋아요 행을 저장한 뒤 좋아요 주기에 반영하고 진행도를 싣는다")
+        void toggleLike_add_recordsGivenLike() {
+            Long feedId = 1L;
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.findByFeedIdAndUserId(feedId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(gamificationQueryFacadeService.recordLikeGiven(
+                            TEST_USER_ID, LikeTargetType.FEED, feedId))
+                    .thenReturn(new GivenLikeProgressDto(true, 47, 50, 3, false));
+
+            FeedLikeResponse result = feedCommandService.toggleLike(feedId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isTrue();
+            assertThat(result.givenLike()).isEqualTo(new GivenLikeResponse(true, 47, 50, 3, false));
+            InOrder order = inOrder(feedLikeRepository, gamificationQueryFacadeService);
+            order.verify(feedLikeRepository).save(any(FeedLike.class));
+            order.verify(gamificationQueryFacadeService)
+                    .recordLikeGiven(TEST_USER_ID, LikeTargetType.FEED, feedId);
+            verify(gamificationQueryFacadeService, never()).getGivenLikeProgress(anyString());
+        }
+
+        @Test
+        @DisplayName("LUT-890: 이번 좋아요로 한 단계를 달성했으면 achieved=true 를 그대로 싣는다")
+        void toggleLike_add_achievedStep() {
+            Long feedId = 1L;
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.findByFeedIdAndUserId(feedId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(gamificationQueryFacadeService.recordLikeGiven(
+                            TEST_USER_ID, LikeTargetType.FEED, feedId))
+                    .thenReturn(new GivenLikeProgressDto(true, 10, 50, 40, true));
+
+            FeedLikeResponse result = feedCommandService.toggleLike(feedId, TEST_USER_ID);
+
+            assertThat(result.givenLike()).isEqualTo(new GivenLikeResponse(true, 10, 50, 40, true));
+        }
+
+        @Test
+        @DisplayName("LUT-890: 좋아요를 취소하면 세지 않고(기록·수 그대로) 지금 진행도만 싣는다")
+        void toggleLike_remove_onlyReadsProgress() {
+            Long feedId = 1L;
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            feed.incrementLikeCount();
+            FeedLike existingLike = FeedLike.builder().feed(feed).userId(TEST_USER_ID).build();
+            when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.findByFeedIdAndUserId(feedId, TEST_USER_ID))
+                    .thenReturn(Optional.of(existingLike));
+            when(gamificationQueryFacadeService.getGivenLikeProgress(TEST_USER_ID))
+                    .thenReturn(new GivenLikeProgressDto(false, 47, 50, 3, false));
+
+            FeedLikeResponse result = feedCommandService.toggleLike(feedId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isFalse();
+            assertThat(result.givenLike())
+                    .isEqualTo(new GivenLikeResponse(false, 47, 50, 3, false));
+            verify(gamificationQueryFacadeService, never())
+                    .recordLikeGiven(anyString(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("LUT-890: 좋아요 주기 반영이 실패해도 좋아요는 성공하고 given_like 는 null")
+        void toggleLike_gamificationFails_likeStillSucceeds() {
+            Long feedId = 1L;
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.findByFeedIdAndUserId(feedId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(gamificationQueryFacadeService.recordLikeGiven(
+                            TEST_USER_ID, LikeTargetType.FEED, feedId))
+                    .thenThrow(new IllegalStateException("gamification_db down"));
+
+            FeedLikeResponse result = feedCommandService.toggleLike(feedId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isTrue();
+            assertThat(result.likeCount()).isEqualTo(1);
+            assertThat(result.givenLike()).isNull();
+            verify(feedLikeRepository).save(any(FeedLike.class));
+            verify(eventPublisher).publishEvent(any(FeedLikedEvent.class));
+        }
+
+        @Test
+        @DisplayName("LUT-890: 취소 때 진행도 조회가 실패해도 취소는 성공하고 given_like 는 null")
+        void toggleLike_remove_progressFails_unlikeStillSucceeds() {
+            Long feedId = 1L;
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            feed.incrementLikeCount();
+            FeedLike existingLike = FeedLike.builder().feed(feed).userId(TEST_USER_ID).build();
+            when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(feedLikeRepository.findByFeedIdAndUserId(feedId, TEST_USER_ID))
+                    .thenReturn(Optional.of(existingLike));
+            when(gamificationQueryFacadeService.getGivenLikeProgress(TEST_USER_ID))
+                    .thenThrow(new IllegalStateException("gamification_db down"));
+
+            FeedLikeResponse result = feedCommandService.toggleLike(feedId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isFalse();
+            assertThat(result.givenLike()).isNull();
+            verify(feedLikeRepository).delete(existingLike);
         }
     }
 
@@ -791,6 +906,116 @@ class FeedCommandServiceTest {
             assertThat(result.isLiked()).isTrue();
             verify(feedCommentLikeRepository).save(any(FeedCommentLike.class));
             verify(eventPublisher, never()).publishEvent(any(FeedCommentLikedEvent.class));
+        }
+
+        private FeedComment stubComment(Long feedId, Long commentId, String authorId) {
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            FeedComment comment = createTestComment(commentId, feed, authorId, null);
+            when(feedCommentRepository.findById(commentId)).thenReturn(Optional.of(comment));
+            return comment;
+        }
+
+        @Test
+        @DisplayName("LUT-890: 남의 댓글에 좋아요를 켜면 좋아요 행을 저장한 뒤 좋아요 주기에 반영한다")
+        void toggleCommentLike_add_recordsGivenLike() {
+            Long feedId = 1L;
+            Long commentId = 10L;
+            stubComment(feedId, commentId, OTHER_USER_ID);
+            when(feedCommentLikeRepository.findByCommentIdAndUserId(commentId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(
+                            new UserProfileInfo(TEST_USER_ID, "테스트유저", null, 5, null, null, null));
+            when(feedCommentLikeRepository.countByCommentId(commentId)).thenReturn(1);
+            when(gamificationQueryFacadeService.recordLikeGiven(
+                            TEST_USER_ID, LikeTargetType.COMMENT, commentId))
+                    .thenReturn(new GivenLikeProgressDto(true, 3, null, null, false));
+
+            FeedCommentLikeResponse result =
+                    feedCommandService.toggleCommentLike(feedId, commentId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isTrue();
+            assertThat(result.getGivenLike())
+                    .isEqualTo(new GivenLikeResponse(true, 3, null, null, false));
+            InOrder order = inOrder(feedCommentLikeRepository, gamificationQueryFacadeService);
+            order.verify(feedCommentLikeRepository).save(any(FeedCommentLike.class));
+            order.verify(gamificationQueryFacadeService)
+                    .recordLikeGiven(TEST_USER_ID, LikeTargetType.COMMENT, commentId);
+        }
+
+        @Test
+        @DisplayName("LUT-890: 내 댓글에 누른 좋아요는 세지 않는다 — 기록하지 않고 진행도만(counted=false)")
+        void toggleCommentLike_ownComment_notCounted() {
+            Long feedId = 1L;
+            Long commentId = 10L;
+            stubComment(feedId, commentId, TEST_USER_ID);
+            when(feedCommentLikeRepository.findByCommentIdAndUserId(commentId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(feedCommentLikeRepository.countByCommentId(commentId)).thenReturn(1);
+            when(gamificationQueryFacadeService.getGivenLikeProgress(TEST_USER_ID))
+                    .thenReturn(new GivenLikeProgressDto(false, 7, 10, 3, false));
+
+            FeedCommentLikeResponse result =
+                    feedCommandService.toggleCommentLike(feedId, commentId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isTrue();
+            assertThat(result.getGivenLike())
+                    .isEqualTo(new GivenLikeResponse(false, 7, 10, 3, false));
+            verify(gamificationQueryFacadeService, never())
+                    .recordLikeGiven(anyString(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("LUT-890: 댓글 좋아요를 취소하면 세지 않고 진행도만 싣는다")
+        void toggleCommentLike_remove_onlyReadsProgress() {
+            Long feedId = 1L;
+            Long commentId = 10L;
+            FeedComment comment = stubComment(feedId, commentId, OTHER_USER_ID);
+            when(feedCommentLikeRepository.findByCommentIdAndUserId(commentId, TEST_USER_ID))
+                    .thenReturn(
+                            Optional.of(
+                                    FeedCommentLike.builder()
+                                            .comment(comment)
+                                            .userId(TEST_USER_ID)
+                                            .build()));
+            when(feedCommentLikeRepository.countByCommentId(commentId)).thenReturn(0);
+            when(gamificationQueryFacadeService.getGivenLikeProgress(TEST_USER_ID))
+                    .thenReturn(new GivenLikeProgressDto(false, 3, null, null, false));
+
+            FeedCommentLikeResponse result =
+                    feedCommandService.toggleCommentLike(feedId, commentId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isFalse();
+            assertThat(result.getGivenLike())
+                    .isEqualTo(new GivenLikeResponse(false, 3, null, null, false));
+            verify(gamificationQueryFacadeService, never())
+                    .recordLikeGiven(anyString(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("LUT-890: 좋아요 주기 반영이 실패해도 댓글 좋아요는 성공하고 given_like 는 null")
+        void toggleCommentLike_gamificationFails_likeStillSucceeds() {
+            Long feedId = 1L;
+            Long commentId = 10L;
+            stubComment(feedId, commentId, OTHER_USER_ID);
+            when(feedCommentLikeRepository.findByCommentIdAndUserId(commentId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(
+                            new UserProfileInfo(TEST_USER_ID, "테스트유저", null, 5, null, null, null));
+            when(feedCommentLikeRepository.countByCommentId(commentId)).thenReturn(1);
+            when(gamificationQueryFacadeService.recordLikeGiven(
+                            TEST_USER_ID, LikeTargetType.COMMENT, commentId))
+                    .thenThrow(new IllegalStateException("gamification_db down"));
+
+            FeedCommentLikeResponse result =
+                    feedCommandService.toggleCommentLike(feedId, commentId, TEST_USER_ID);
+
+            assertThat(result.isLiked()).isTrue();
+            assertThat(result.getLikeCount()).isEqualTo(1);
+            assertThat(result.getGivenLike()).isNull();
+            verify(feedCommentLikeRepository).save(any(FeedCommentLike.class));
+            verify(eventPublisher).publishEvent(any(FeedCommentLikedEvent.class));
         }
     }
 
@@ -2087,6 +2312,149 @@ class FeedCommandServiceTest {
 
             assertThat(feed.getImageUrl()).isNull();
             verify(activityFeedImageRepository).deleteByFeedId(1L);
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-904: 작성자 공개 국가 스냅샷")
+    class AuthorCountrySnapshotTest {
+
+        private UserProfileInfo profileWithCountry(String countryCode) {
+            return new UserProfileInfo(
+                    TEST_USER_ID, "테스트유저", "pic", 5, null, null, null, countryCode);
+        }
+
+        @Test
+        @DisplayName("직접 만든 피드는 프로필의 공개 국가를 스냅샷으로 남기고 응답 country_code 로 내린다")
+        void createFeed_snapshotsCountry() {
+            when(userQueryFacadeService.userExistsById(TEST_USER_ID)).thenReturn(true);
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profileWithCountry("KR"));
+            when(gamificationQueryFacadeService.getCombinedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(new TitleInfoDto(null, null, null));
+            when(gamificationQueryFacadeService.getDetailedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(EMPTY_DETAILED_TITLE);
+            when(activityFeedRepository.save(any(ActivityFeed.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            ActivityFeedResponse result =
+                    feedCommandService.createFeed(TEST_USER_ID, createTestFeedRequest());
+
+            ArgumentCaptor<ActivityFeed> captor = ArgumentCaptor.forClass(ActivityFeed.class);
+            verify(activityFeedRepository).save(captor.capture());
+            assertThat(captor.getValue().getUserCountryCode()).isEqualTo("KR");
+            assertThat(result.getCountryCode()).isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("댓글은 프로필의 공개 국가를 스냅샷으로 남긴다 — 숨긴 작성자는 null")
+        void addComment_snapshotsCountry() {
+            ActivityFeed feed = createTestFeed(1L, OTHER_USER_ID);
+            when(activityFeedRepository.findById(1L)).thenReturn(Optional.of(feed));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profileWithCountry("JP"), profileWithCountry(null));
+            when(feedCommentRepository.save(any(FeedComment.class)))
+                    .thenAnswer(
+                            inv -> {
+                                FeedComment c = inv.getArgument(0);
+                                setId(c, 10L);
+                                return c;
+                            });
+
+            FeedCommentResponse shown =
+                    feedCommandService.addComment(
+                            1L, TEST_USER_ID, createTestCommentRequest("보이는 국기"));
+            FeedCommentResponse hidden =
+                    feedCommandService.addComment(
+                            1L, TEST_USER_ID, createTestCommentRequest("숨긴 국기"));
+
+            assertThat(shown.getCountryCode()).isEqualTo("JP");
+            assertThat(hidden.getCountryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("시스템 활동 피드·미션 공유 피드는 공개 국가만 따로 읽어 남긴다")
+        void systemFeeds_readPublicCountry() {
+            when(userQueryFacadeService.getPublicCountryCode(TEST_USER_ID)).thenReturn("SA");
+            when(gamificationQueryFacadeService.getDetailedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(EMPTY_DETAILED_TITLE);
+            when(activityFeedRepository.save(any(ActivityFeed.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            ActivityFeed activity =
+                    feedCommandService.createActivityFeed(
+                            TEST_USER_ID,
+                            "테스트유저",
+                            null,
+                            5,
+                            null,
+                            null,
+                            null,
+                            ActivityType.MISSION_COMPLETED,
+                            "미션 완료",
+                            null,
+                            null,
+                            null,
+                            null,
+                            FeedVisibility.PUBLIC,
+                            null,
+                            null,
+                            null);
+            ActivityFeed shared =
+                    feedCommandService.createMissionSharedFeed(
+                            TEST_USER_ID,
+                            "테스트유저",
+                            null,
+                            5,
+                            null,
+                            null,
+                            null,
+                            1L,
+                            2L,
+                            "미션",
+                            null,
+                            null,
+                            null,
+                            null,
+                            10,
+                            10);
+
+            assertThat(activity.getUserCountryCode()).isEqualTo("SA");
+            assertThat(shared.getUserCountryCode()).isEqualTo("SA");
+            assertThat(ActivityFeedResponse.from(shared).getCountryCode()).isEqualTo("SA");
+        }
+
+        @Test
+        @DisplayName("공개 국가 조회가 실패해도 피드는 국기 없이 만든다")
+        void systemFeed_countryLookupFails_createsWithoutFlag() {
+            when(userQueryFacadeService.getPublicCountryCode(TEST_USER_ID))
+                    .thenThrow(new RuntimeException("user db down"));
+            when(gamificationQueryFacadeService.getDetailedEquippedTitleInfo(TEST_USER_ID))
+                    .thenReturn(EMPTY_DETAILED_TITLE);
+            when(activityFeedRepository.save(any(ActivityFeed.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            ActivityFeed shared =
+                    feedCommandService.createMissionSharedFeed(
+                            TEST_USER_ID,
+                            "테스트유저",
+                            null,
+                            5,
+                            null,
+                            null,
+                            null,
+                            1L,
+                            2L,
+                            "미션",
+                            null,
+                            null,
+                            null,
+                            null,
+                            10,
+                            10);
+
+            assertThat(shared).isNotNull();
+            assertThat(shared.getUserCountryCode()).isNull();
         }
     }
 }

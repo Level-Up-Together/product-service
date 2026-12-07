@@ -331,6 +331,51 @@ class CommonCodeServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-899: 일본어 로케일이면 일본어 제목 (엔티티 → DTO 실제 매핑)")
+        void getLocalizedTitle_japanese_withRealMapper() {
+            // given — 실제 ModelMapper 로 엔티티의 code_title_ja 가 DTO 까지 오는지 본다
+            CommonCodeService service =
+                    new CommonCodeService(commonCodeRepository, new ModelMapper());
+            String codeId = "EX01";
+            CommonCode code =
+                    CommonCode.builder()
+                            .id(codeId)
+                            .codeTitle("대기중")
+                            .codeTitleEn("Pending")
+                            .codeTitleAr("قيد الانتظار")
+                            .codeTitleJa("待機中")
+                            .codeTitleZh("待機中")
+                            .build();
+            when(commonCodeRepository.findById(codeId)).thenReturn(Optional.of(code));
+
+            // when & then
+            assertThat(service.getLocalizedTitle(codeId, "ja")).isEqualTo("待機中");
+            assertThat(service.getLocalizedTitle(codeId, "ja-JP")).isEqualTo("待機中");
+            assertThat(service.getLocalizedTitle(codeId, "ko")).isEqualTo("대기중");
+            assertThat(service.getLocalizedTitle(codeId, "en")).isEqualTo("Pending");
+        }
+
+        @Test
+        @DisplayName("LUT-899: 전체 조회(Redis 적재 원본)에도 일본어 제목이 실린다")
+        void retrieveAllCommonCode_carriesJapanese() {
+            // given
+            CommonCodeService service =
+                    new CommonCodeService(commonCodeRepository, new ModelMapper());
+            CommonCode code =
+                    CommonCode.builder().id("EX01").codeTitle("대기중").codeTitleJa("待機中").build();
+            when(commonCodeRepository.retrieveAllCommonCode()).thenReturn(List.of(code));
+
+            // when
+            List<CommonCodeDto> result = service.retrieveAllCommonCode();
+
+            // then
+            assertThat(result)
+                    .singleElement()
+                    .extracting(CommonCodeDto::getCodeTitleJa)
+                    .isEqualTo("待機中");
+        }
+
+        @Test
         @DisplayName("존재하지 않는 코드 ID로 조회하면 null을 반환한다")
         void getLocalizedTitle_notFound() {
             // given

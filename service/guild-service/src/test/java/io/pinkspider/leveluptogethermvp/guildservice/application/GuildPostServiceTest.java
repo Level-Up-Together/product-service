@@ -14,9 +14,12 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ReportTargetType;
 import io.pinkspider.global.event.GuildBulletinCreatedEvent;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentResponse;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentUpdateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostListResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostResponse;
@@ -75,6 +78,8 @@ class GuildPostServiceTest {
     @Mock private ReportService reportService;
 
     @Mock private TranslationService translationService;
+
+    @Mock private io.pinkspider.global.facade.UserQueryFacade userQueryFacade;
 
     @InjectMocks private GuildPostService guildPostService;
 
@@ -500,6 +505,43 @@ class GuildPostServiceTest {
             assertThat(response).isNotNull();
             assertThat(testPost.getViewCount()).isEqualTo(initialViewCount + 1);
         }
+
+        @Test
+        @DisplayName("LUT-892: 게시글 번역 요청에 글의 원문 언어를 함께 넘긴다")
+        void getPost_passesSourceLocale() {
+            testPost.setSourceLocale("ko");
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+
+            guildPostService.getPost(1L, 1L, memberId, "en");
+
+            verify(translationService)
+                    .translateContent(ContentType.GUILD_POST, 1L, "테스트 게시글", "테스트 내용", "ko", "en");
+        }
+
+        @Test
+        @DisplayName("LUT-895: 기기·브라우저 언어(pt-BR)가 있으면 게시글을 그 언어(pt)로 번역한다")
+        void getPost_contentLanguageHeader() {
+            testPost.setSourceLocale("ko");
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+
+            ContentLocaleContextHolder.setFromHeader("pt-BR");
+            try {
+                guildPostService.getPost(1L, 1L, memberId, "en");
+            } finally {
+                ContentLocaleContextHolder.reset();
+            }
+
+            verify(translationService)
+                    .translateContent(ContentType.GUILD_POST, 1L, "테스트 게시글", "테스트 내용", "ko", "pt");
+        }
     }
 
     @Nested
@@ -738,6 +780,52 @@ class GuildPostServiceTest {
 
             // then
             assertThat(response).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("LUT-892: 영어 독자도 피드와 같은 규칙 — 댓글의 원문 언어를 함께 넘기고, 삭제된 댓글은 번역하지 않는다")
+        void getComments_passesSourceLocale_skipsDeleted() {
+            // given
+            GuildPostComment live =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(memberId)
+                            .authorNickname("멤버닉네임")
+                            .content("오늘도 길드 미션 완료했어요")
+                            .sourceLocale("ko")
+                            .build();
+            setId(live, 1L);
+            GuildPostComment deleted =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(memberId)
+                            .authorNickname("멤버닉네임")
+                            .content("지운 댓글입니다 지운 댓글")
+                            .sourceLocale("ko")
+                            .isDeleted(true)
+                            .build();
+            setId(deleted, 2L);
+
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+            when(guildPostCommentRepository.findAllByPostId(1L)).thenReturn(List.of(live, deleted));
+            when(guildPostCommentRepository.findRepliesByParentId(any())).thenReturn(List.of());
+
+            // when
+            List<GuildPostCommentResponse> response =
+                    guildPostService.getComments(1L, 1L, memberId, "en-US");
+
+            // then
+            verify(translationService)
+                    .translateContent(
+                            ContentType.GUILD_COMMENT, 1L, null, "오늘도 길드 미션 완료했어요", "ko", "en");
+            verify(translationService, never())
+                    .translateContent(any(), eq(2L), any(), any(), any(), any());
+            assertThat(response.get(1).getTranslation().isTranslated()).isFalse();
+            assertThat(response.get(1).getTranslation().getSourceLocale()).isEqualTo("ko");
         }
     }
 
@@ -1311,6 +1399,154 @@ class GuildPostServiceTest {
             assertThat(result).hasSize(1);
             assertThat(result.get(0).getIsUnderReview()).isTrue();
             verify(reportService).isUnderReviewBatch(eq(ReportTargetType.GUILD_NOTICE), anyList());
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-905: 글·댓글 작성자 국기")
+    class AuthorCountryTest {
+
+        @Test
+        @DisplayName("글 목록·공지·상세는 작성자 ID 로 공개 국가를 읽어 싣는다")
+        void posts_setAuthorCountry() {
+            Pageable pageable = PageRequest.of(0, 10);
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByGuildIdOrderByPinnedAndCreatedAt(1L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(testPost), pageable, 1));
+            when(guildPostRepository.findNotices(1L)).thenReturn(List.of(testPost));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+            when(reportService.isUnderReviewBatch(any(ReportTargetType.class), anyList()))
+                    .thenReturn(Collections.emptyMap());
+            when(userQueryFacade.getPublicCountryCodes(java.util.Set.of(memberId)))
+                    .thenReturn(java.util.Map.of(memberId, "KR"));
+
+            assertThat(guildPostService.getPosts(1L, memberId, pageable, null).getContent())
+                    .extracting(GuildPostListResponse::getAuthorCountryCode)
+                    .containsExactly("KR");
+            assertThat(guildPostService.getNotices(1L, memberId, null))
+                    .extracting(GuildPostListResponse::getAuthorCountryCode)
+                    .containsExactly("KR");
+            assertThat(guildPostService.getPost(1L, 1L, memberId, null).getAuthorCountryCode())
+                    .isEqualTo("KR");
+        }
+
+        @Test
+        @DisplayName("댓글·대댓글 작성자를 한 번에 읽고, 숨긴 작성자는 null")
+        void comments_setAuthorCountry() {
+            GuildPostComment root =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(memberId)
+                            .authorNickname("멤버")
+                            .content("댓글")
+                            .build();
+            setId(root, 1L);
+            GuildPostComment reply =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(masterId)
+                            .authorNickname("마스터")
+                            .content("답글")
+                            .parent(root)
+                            .build();
+            setId(reply, 2L);
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+            when(guildPostCommentRepository.findAllByPostId(1L)).thenReturn(List.of(root, reply));
+            when(guildPostCommentRepository.findRepliesByParentId(1L)).thenReturn(List.of(reply));
+            when(userQueryFacade.getPublicCountryCodes(java.util.Set.of(memberId, masterId)))
+                    .thenReturn(java.util.Map.of(masterId, "JP"));
+
+            List<GuildPostCommentResponse> response =
+                    guildPostService.getComments(1L, 1L, memberId, null);
+
+            assertThat(response).hasSize(1);
+            assertThat(response.get(0).getAuthorCountryCode()).isNull();
+            assertThat(response.get(0).getReplies())
+                    .extracting(GuildPostCommentResponse::getAuthorCountryCode)
+                    .containsExactly("JP");
+        }
+
+        @Test
+        @DisplayName("작성·수정·고정 응답도 작성자 국기를 싣는다")
+        void writes_setAuthorCountry() {
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, memberId))
+                    .thenReturn(Optional.of(normalMember));
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, masterId))
+                    .thenReturn(Optional.of(masterMember));
+            when(guildPostRepository.save(any(GuildPost.class))).thenReturn(testPost);
+            when(guildPostRepository.findByIdAndIsDeletedFalse(1L))
+                    .thenReturn(Optional.of(testPost));
+            GuildPostComment comment =
+                    GuildPostComment.builder()
+                            .post(testPost)
+                            .authorId(memberId)
+                            .authorNickname("멤버")
+                            .content("댓글")
+                            .build();
+            setId(comment, 5L);
+            when(guildPostCommentRepository.save(any(GuildPostComment.class))).thenReturn(comment);
+            when(guildPostCommentRepository.findByIdAndIsDeletedFalse(5L))
+                    .thenReturn(Optional.of(comment));
+            when(userQueryFacade.getPublicCountryCodes(java.util.Set.of(memberId)))
+                    .thenReturn(java.util.Map.of(memberId, "SA"));
+
+            GuildPostCreateRequest createRequest =
+                    GuildPostCreateRequest.builder()
+                            .title("제목")
+                            .content("내용")
+                            .postType(GuildPostType.NORMAL)
+                            .build();
+            assertThat(
+                            guildPostService
+                                    .createPost(1L, memberId, "테스터", createRequest)
+                                    .getAuthorCountryCode())
+                    .isEqualTo("SA");
+            assertThat(
+                            guildPostService
+                                    .updatePost(
+                                            1L,
+                                            1L,
+                                            memberId,
+                                            GuildPostUpdateRequest.builder()
+                                                    .title("새 제목")
+                                                    .content("새 내용")
+                                                    .build())
+                                    .getAuthorCountryCode())
+                    .isEqualTo("SA");
+            assertThat(guildPostService.togglePin(1L, 1L, masterId).getAuthorCountryCode())
+                    .isEqualTo("SA");
+            assertThat(
+                            guildPostService
+                                    .createComment(
+                                            1L,
+                                            1L,
+                                            memberId,
+                                            "멤버",
+                                            GuildPostCommentCreateRequest.builder()
+                                                    .content("댓글")
+                                                    .build())
+                                    .getAuthorCountryCode())
+                    .isEqualTo("SA");
+            assertThat(
+                            guildPostService
+                                    .updateComment(
+                                            1L,
+                                            1L,
+                                            5L,
+                                            memberId,
+                                            GuildPostCommentUpdateRequest.builder()
+                                                    .content("고친 댓글")
+                                                    .build())
+                                    .getAuthorCountryCode())
+                    .isEqualTo("SA");
         }
     }
 }

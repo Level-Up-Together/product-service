@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import io.pinkspider.global.enums.MissionStatus;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionExecutionMode;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionInterval;
@@ -33,10 +34,12 @@ public class MissionResponse {
     private String titleEn;
     private String titleAr;
     private String titleJa;
+    private String titleZh;
     private String description;
     private String descriptionEn;
     private String descriptionAr;
     private String descriptionJa;
+    private String descriptionZh;
     private MissionStatus status;
     private MissionVisibility visibility;
     private MissionType type;
@@ -105,6 +108,22 @@ public class MissionResponse {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean canRejoin;
 
+    /**
+     * LUT-894: 읽는 사람 언어(Accept-Language)로 번역한 제목({@code title})·설명({@code content}) — 피드와 같은 모양. 다른
+     * 사람이 만든 미션이 보이는 응답(미션 상세·길드 미션 목록·다른 유저 미션 목록)에서만 채운다. 내가 만든 미션·어드민이 그 언어 문구를 채운 미션은 원문({@code
+     * is_translated: false}), 나의 미션 등 다른 응답은 null 이라 직렬화하지 않는다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo translation;
+
+    /**
+     * LUT-915: 길드 이름({@code guild_name}) 번역 — {@code title} = 번역된 길드 이름({@code content} 없음). 오늘의 미션
+     * BFF({@code /bff/mission/today})만 채운다. 내가 마스터인 길드·같은 언어는 {@code is_translated: false}, 길드 이름이
+     * 바뀌어 미션에 남은 이름과 다르면 싣지 않는다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo guildTranslation;
+
     public static MissionResponse from(Mission mission) {
         return from(mission, (String) null);
     }
@@ -121,10 +140,12 @@ public class MissionResponse {
                 .titleEn(mission.getTitleEn())
                 .titleAr(mission.getTitleAr())
                 .titleJa(mission.getTitleJa())
+                .titleZh(mission.getTitleZh())
                 .description(mission.getLocalizedDescription(locale))
                 .descriptionEn(mission.getDescriptionEn())
                 .descriptionAr(mission.getDescriptionAr())
                 .descriptionJa(mission.getDescriptionJa())
+                .descriptionZh(mission.getDescriptionZh())
                 .status(mission.getStatus())
                 .visibility(mission.getVisibility())
                 .type(mission.getType())

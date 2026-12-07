@@ -100,4 +100,18 @@ public interface GuildChatMessageRepository extends JpaRepository<GuildChatMessa
     @Query("UPDATE GuildChatMessage m SET m.senderNickname = :nickname WHERE m.senderId = :userId")
     int updateSenderNicknameByUserId(
             @Param("userId") String userId, @Param("nickname") String nickname);
+
+    /**
+     * LUT-894 묶음 번역: 그 길드의 요청한 ID 중 사람이 쓴 메시지(TEXT·IMAGE)만 — 삭제·시스템 메시지·차단한 유저의 메시지는 뺀다(목록 조회와 같은
+     * 기준). 사람 메시지는 senderId 가 늘 있어 NOT IN 이 NULL 로 평가되지 않는다.
+     */
+    @Query(
+            "SELECT m FROM GuildChatMessage m WHERE m.guildId = :guildId AND m.id IN :ids "
+                    + "AND m.isDeleted = false AND m.messageType IN :types "
+                    + "AND m.senderId NOT IN :excludedSenderIds")
+    List<GuildChatMessage> findTranslatableMessages(
+            @Param("guildId") Long guildId,
+            @Param("ids") Collection<Long> ids,
+            @Param("types") Collection<ChatMessageType> types,
+            @Param("excludedSenderIds") List<String> excludedSenderIds);
 }

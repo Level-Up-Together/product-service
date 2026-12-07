@@ -24,6 +24,7 @@ public final class TowerTestFixtures {
                 .name(number + "층")
                 .nameEn("Floor " + number)
                 .nameJa(number + "階")
+                .nameZh(number + "階")
                 .nameAr("الطابق " + number)
                 .entryLevel(entryLevel)
                 .guestAllowed(guest)
@@ -46,6 +47,7 @@ public final class TowerTestFixtures {
                 .name("탑지기")
                 .nameEn("Keeper")
                 .nameJa("塔守")
+                .nameZh("塔守")
                 .nameAr("الحارس")
                 .profileImageUrl("https://cdn.test/tower/npc/" + id + ".png")
                 .statusText("조는 중")
@@ -87,6 +89,52 @@ public final class TowerTestFixtures {
     public static TowerNpc npcWithMotion(Long id, Long floorId) {
         TowerNpc npc = npc(id, floorId, true);
         npc.updateMotion(npcMotion());
+        return npc;
+    }
+
+    /** LUT-879: 걷는 동안의 그림 — 256px 칸 2장(서 있는 그림과 다른 시트), 계속 재생 */
+    public static io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcMotion
+            npcWalkMotion() {
+        return new io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcMotionDto(
+                        "https://cdn.test/tower/npc-motion/cat-walk.webp",
+                        java.util.List.of(
+                                new io.pinkspider.leveluptogethermvp.towerservice.domain.dto
+                                        .TowerNpcMotionFrameDto(0, 0, 256, 256, 96),
+                                new io.pinkspider.leveluptogethermvp.towerservice.domain.dto
+                                        .TowerNpcMotionFrameDto(256, 0, 256, 256, 96)),
+                        120,
+                        244,
+                        50,
+                        64,
+                        false,
+                        io.pinkspider.leveluptogethermvp.towerservice.domain.enums
+                                .TowerNpcMotionPlayMode.LOOP,
+                        6)
+                .toEntityOrNull();
+    }
+
+    /** LUT-879: 켜진 산책 설정 — 칠한 영역 마스크 안, 초당 40px, 3~8초 쉼, 그림은 오른쪽을 본다 */
+    public static io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcWalk
+            npcWalk() {
+        return new io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcWalkDto(
+                        true,
+                        io.pinkspider.leveluptogethermvp.towerservice.domain.enums
+                                .TowerNpcWalkRangeType.MASK,
+                        120,
+                        "https://cdn.test/tower/mask/walk.png",
+                        40,
+                        3,
+                        8,
+                        io.pinkspider.leveluptogethermvp.towerservice.domain.enums
+                                .TowerNpcWalkArtFacing.RIGHT)
+                .toEntity();
+    }
+
+    /** LUT-879: 서 있는 그림·걷는 그림이 있고 산책을 켠 NPC */
+    public static TowerNpc npcWithWalk(Long id, Long floorId) {
+        TowerNpc npc = npcWithMotion(id, floorId);
+        npc.updateWalkMotion(npcWalkMotion());
+        npc.updateWalk(npcWalk());
         return npc;
     }
 
@@ -136,16 +184,22 @@ public final class TowerTestFixtures {
                 "탑지기",
                 "Keeper",
                 "塔守",
+                null,
                 "الحارس",
                 imageUrl,
                 "조는 중",
                 " ",
                 null,
                 null,
+                null,
                 x,
                 y,
-                java.util.List.of(new TowerNpcLineDto(line, "Welcome", "ようこそ", "مرحبا")),
+                java.util.List.of(new TowerNpcLineDto(line, "Welcome", "ようこそ", null, "مرحبا")),
                 true,
+                null,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -170,6 +224,7 @@ public final class TowerTestFixtures {
                 .submitLabel("저장")
                 .submitLabelEn("Save")
                 .submitLabelJa("保存")
+                .submitLabelZh("保存")
                 .submitLabelAr("حفظ")
                 .loginRequired(false)
                 .emailEnabled(false)
@@ -194,16 +249,19 @@ public final class TowerTestFixtures {
                 "A note for the tree",
                 null,
                 null,
+                null,
                 emailEnabled ? 200 : 100,
                 emailEnabled ? "소원 빌기" : "저장",
                 emailEnabled ? "Make a wish" : "Save",
                 emailEnabled ? "願う" : "保存",
+                null,
                 emailEnabled ? "تمنى" : "حفظ",
                 false,
                 emailEnabled,
                 emailEnabled ? "이벤트 안내를 위한 이메일 수집에 동의해요 (이벤트 종료 후 파기)" : null,
                 emailEnabled ? "I agree to email collection for event notices" : null,
                 emailEnabled ? "イベント案内のためのメール収集に同意します" : null,
+                null,
                 emailEnabled ? "أوافق على جمع البريد الإلكتروني" : null,
                 emailEnabled
                         ? io.pinkspider.leveluptogethermvp.towerservice.domain.enums
@@ -220,6 +278,7 @@ public final class TowerTestFixtures {
                 number + "층",
                 "Floor " + number,
                 number + "階",
+                null,
                 "الطابق " + number,
                 entryLevel,
                 guest,

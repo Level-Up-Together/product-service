@@ -84,6 +84,8 @@ class MissionServiceTest {
 
     @Mock private ReportService reportService;
 
+    @Mock private MissionTranslator missionTranslator;
+
     @Captor private ArgumentCaptor<GuildMissionArrivedEvent> eventCaptor;
 
     @InjectMocks private MissionService missionService;
@@ -1405,6 +1407,80 @@ class MissionServiceTest {
             // then
             assertThat(result).hasSize(2);
             verify(missionRepository).findByParticipantUserIdSorted(TEST_USER_ID);
+        }
+
+        @Test
+        @DisplayName("LUT-915: 내 목록에 섞인 남의 미션(길드 미션)만 번역에 넘긴다 — 내가 만든 미션은 넘기지 않는다")
+        @SuppressWarnings("unchecked")
+        void getMyMissions_translatesOthersMissionsOnly() {
+            Mission mine =
+                    Mission.builder()
+                            .title("내 미션")
+                            .status(MissionStatus.OPEN)
+                            .visibility(MissionVisibility.PRIVATE)
+                            .type(MissionType.PERSONAL)
+                            .creatorId(TEST_USER_ID)
+                            .build();
+            setId(mine, 1L);
+            Mission guildMission =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.OPEN)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .guildId("12")
+                            .guildName("朝活クラブ")
+                            .build();
+            setId(guildMission, 2L);
+            when(missionRepository.findByParticipantUserIdSorted(TEST_USER_ID))
+                    .thenReturn(List.of(mine, guildMission));
+
+            List<MissionResponse> result = missionService.getMyMissions(TEST_USER_ID, "ko");
+
+            org.mockito.ArgumentCaptor<java.util.Collection<Mission>> sent =
+                    org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+            verify(missionTranslator).apply(sent.capture(), eq(result), eq(TEST_USER_ID), eq("ko"));
+            assertThat(sent.getValue()).containsExactly(guildMission);
+        }
+
+        @Test
+        @DisplayName("LUT-915: 전부 내가 만든 미션이면 번역을 부르지 않고, 번역이 실패해도 목록은 그대로 응답한다")
+        void getMyMissions_ownOnlyOrTranslationFailure() {
+            Mission mine =
+                    Mission.builder()
+                            .title("내 미션")
+                            .status(MissionStatus.OPEN)
+                            .visibility(MissionVisibility.PRIVATE)
+                            .type(MissionType.PERSONAL)
+                            .creatorId(TEST_USER_ID)
+                            .build();
+            setId(mine, 1L);
+            when(missionRepository.findByParticipantUserIdSorted(TEST_USER_ID))
+                    .thenReturn(List.of(mine));
+
+            assertThat(missionService.getMyMissions(TEST_USER_ID, "ko")).hasSize(1);
+            verify(missionTranslator, never()).apply(any(), any(), any(), any());
+
+            Mission others =
+                    Mission.builder()
+                            .title("朝のランニング")
+                            .status(MissionStatus.OPEN)
+                            .visibility(MissionVisibility.GUILD_ONLY)
+                            .type(MissionType.GUILD)
+                            .creatorId("guild-master")
+                            .build();
+            setId(others, 2L);
+            when(missionRepository.findByParticipantUserIdSorted(TEST_USER_ID))
+                    .thenReturn(List.of(mine, others));
+            org.mockito.Mockito.doThrow(new RuntimeException("번역 캐시 조회 실패"))
+                    .when(missionTranslator)
+                    .apply(any(), any(), any(), any());
+
+            List<MissionResponse> result = missionService.getMyMissions(TEST_USER_ID, "ko");
+
+            assertThat(result).hasSize(2);
+            assertThat(result.get(1).getTranslation()).isNull();
         }
 
         @Test
@@ -4309,6 +4385,7 @@ class MissionServiceTest {
                             "5분 독서",
                             "Read for 5 minutes",
                             "5分間読書",
+                            null,
                             "اقرأ لمدة 5 دقائق",
                             categoryId,
                             io.pinkspider.leveluptogethermvp.missionservice.domain.enums
@@ -4409,6 +4486,66 @@ class MissionServiceTest {
 
             assertThat(saveAndCapture().getCategoryId()).isNull();
             verify(missionCategoryService, never()).getCategory(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-894: 다른 사람이 만든 미션의 번역")
+    class TranslationTest {
+
+        private Mission mission(long id, String creatorId) {
+            Mission mission =
+                    Mission.builder()
+                            .title("아침 달리기")
+                            .description("매일 30분")
+                            .status(MissionStatus.OPEN)
+                            .visibility(MissionVisibility.PUBLIC)
+                            .type(MissionType.GUILD)
+                            .guildId("100")
+                            .creatorId(creatorId)
+                            .build();
+            setId(mission, id);
+            return mission;
+        }
+
+        @Test
+        @DisplayName("미션 상세(읽는 사람 포함)는 번역기를 부르고, 예전 상세(2인자)는 번역하지 않는다")
+        void getMissionWithViewer() {
+            Mission master = mission(1L, "master");
+            when(missionRepository.findByIdAndIsDeletedFalse(1L)).thenReturn(Optional.of(master));
+
+            MissionResponse response = missionService.getMission(1L, "en", TEST_USER_ID);
+            missionService.getMission(1L, "en");
+
+            verify(missionTranslator).apply(List.of(master), List.of(response), TEST_USER_ID, "en");
+            verify(missionTranslator, times(1)).apply(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("길드 미션 목록은 요청자 기준으로 번역한다 (마스터 본인의 미션 원문 처리는 번역기가 한다)")
+        void guildMissions() {
+            Mission master = mission(1L, "master");
+            when(missionRepository.findGuildMissions(eq("100"), any())).thenReturn(List.of(master));
+
+            List<MissionResponse> result =
+                    missionService.getGuildMissions("100", "ja", TEST_USER_ID);
+
+            verify(missionTranslator).apply(List.of(master), result, TEST_USER_ID, "ja");
+        }
+
+        @Test
+        @DisplayName("다른 유저의 미션 목록은 번역하고, 내 목록(본인 조회)은 원문 그대로 둔다")
+        void userMissions() {
+            Mission others = mission(1L, "target");
+            when(missionRepository.findUserMissionsByVisibility(eq("target"), any()))
+                    .thenReturn(List.of(others));
+
+            List<MissionResponse> strangerView =
+                    missionService.getUserMissions("target", null, "en");
+            missionService.getUserMissions("target", "target", "en");
+
+            verify(missionTranslator).apply(List.of(others), strangerView, null, "en");
+            verify(missionTranslator, times(1)).apply(any(), any(), any(), any());
         }
     }
 }

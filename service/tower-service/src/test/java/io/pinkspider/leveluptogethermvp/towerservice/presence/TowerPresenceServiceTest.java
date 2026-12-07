@@ -543,6 +543,123 @@ class TowerPresenceServiceTest {
     }
 
     @Test
+    @DisplayName(
+            "LUT-886 아바타 다시 채우기: 프로필·장착 아이템 조회가 실패하면 그 묶음은 지금 값을 유지한다(빈 값으로 덮지 않는다) · 한쪽만"
+                    + " 실패하면 성공한 쪽만 바뀐다")
+    void refreshAvatarKeepsOldValuesWhenLookupFails() {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, true);
+        TowerPresence old =
+                new TowerPresence(
+                        7L,
+                        9L,
+                        1,
+                        "u1",
+                        "DIRECT",
+                        null,
+                        "옛닉",
+                        "old.png",
+                        3,
+                        List.of(new TowerAvatarItem("BASIC", "old-wing.png", "BACK", null, "RARE")),
+                        150,
+                        250,
+                        "REST",
+                        true,
+                        false,
+                        LocalDateTime.now(),
+                        null,
+                        null);
+        when(store.find(9L, 7L)).thenReturn(Optional.of(old));
+
+        // 전부 실패 — 사진·날개·닉네임·레벨이 그대로 남는다
+        when(userFacade.getUserProfile("u1")).thenThrow(new IllegalStateException("user down"));
+        when(gamificationFacade.getUserLevel("u1"))
+                .thenThrow(new IllegalStateException("gamification down"));
+        when(gamificationFacade.getEquippedItemsByUserId("u1"))
+                .thenThrow(new IllegalStateException("gamification down"));
+        TowerPresence kept = service.refreshAvatar(o);
+        assertThat(kept.nickname()).isEqualTo("옛닉");
+        assertThat(kept.picture()).isEqualTo("old.png");
+        assertThat(kept.level()).isEqualTo(3);
+        assertThat(kept.items())
+                .extracting(TowerAvatarItem::imageUrl)
+                .containsExactly("old-wing.png");
+
+        // 프로필이 null 로 와도(조회 못 함) 사진을 지우지 않는다, 장착 아이템은 성공 — 아이템만 바뀐다
+        org.mockito.Mockito.reset(userFacade, gamificationFacade);
+        when(userFacade.getUserProfile("u1")).thenReturn(null);
+        when(gamificationFacade.getUserLevel("u1"))
+                .thenThrow(new IllegalStateException("gamification down"));
+        when(gamificationFacade.getEquippedItemsByUserId("u1"))
+                .thenReturn(List.of(equipped("HEAD", "new-hat.png")));
+        TowerPresence itemsOnly = service.refreshAvatar(o);
+        assertThat(itemsOnly.picture()).isEqualTo("old.png");
+        assertThat(itemsOnly.nickname()).isEqualTo("옛닉");
+        assertThat(itemsOnly.level()).isEqualTo(3);
+        assertThat(itemsOnly.items())
+                .extracting(TowerAvatarItem::imageUrl)
+                .containsExactly("new-hat.png");
+
+        // 프로필은 성공(사진을 지운 유저 = null 이 맞는 값), 장착 아이템은 실패 — 사진만 바뀐다
+        org.mockito.Mockito.reset(userFacade, gamificationFacade);
+        when(userFacade.getUserProfile("u1"))
+                .thenReturn(new UserProfileInfo("u1", "새닉", null, 4, null, null, null));
+        when(gamificationFacade.getUserLevel("u1")).thenReturn(6);
+        when(gamificationFacade.getEquippedItemsByUserId("u1")).thenReturn(null);
+        TowerPresence profileOnly = service.refreshAvatar(o);
+        assertThat(profileOnly.nickname()).isEqualTo("새닉");
+        assertThat(profileOnly.picture()).isNull();
+        assertThat(profileOnly.level()).isEqualTo(6);
+        assertThat(profileOnly.items())
+                .extracting(TowerAvatarItem::imageUrl)
+                .containsExactly("old-wing.png");
+
+        // 장착을 모두 푼 유저(빈 목록 = 조회 성공)는 비워진다
+        org.mockito.Mockito.reset(userFacade, gamificationFacade);
+        when(userFacade.getUserProfile("u1"))
+                .thenReturn(new UserProfileInfo("u1", "새닉", "new.png", 4, null, null, null));
+        when(gamificationFacade.getEquippedItemsByUserId("u1")).thenReturn(List.of());
+        assertThat(service.refreshAvatar(o).items()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-904 공개 국가: 등록·ENTER·스냅샷에 프로필의 공개 국가 · 다시 채우면 바뀌고(끄면 null) 프로필 조회가 실패하면 유지 ·"
+                    + " 방문객은 없음")
+    void publicCountryCode() {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, true);
+        when(userFacade.getUserProfile("u1"))
+                .thenReturn(new UserProfileInfo("u1", "닉", "pic.png", 3, null, null, null, "KR"));
+
+        TowerPresence registered = service.register(o, true);
+
+        assertThat(registered.countryCode()).isEqualTo("KR");
+        assertThat(registered.toView().countryCode()).isEqualTo("KR");
+        assertThat(published(9L, 0).occupant().countryCode()).isEqualTo("KR");
+        when(store.listByInstance(9L)).thenReturn(List.of(registered));
+        assertThat(service.snapshot(9L, null)).extracting("countryCode").containsExactly("KR");
+
+        // 국기를 끄면(공개 국가 null) 다시 채울 때 지운다
+        when(store.find(9L, 7L)).thenReturn(Optional.of(registered));
+        when(userFacade.getUserProfile("u1"))
+                .thenReturn(new UserProfileInfo("u1", "닉", "pic.png", 3, null, null, null, null));
+        TowerPresence hidden = service.refreshAvatar(o);
+        assertThat(hidden.countryCode()).isNull();
+        assertThat(hidden.toView().countryCode()).isNull();
+
+        // 프로필 조회 실패 — 지금 값 유지
+        when(store.find(9L, 7L))
+                .thenReturn(Optional.of(registered.withAvatar("닉", "pic.png", 3, List.of(), "JP")));
+        when(userFacade.getUserProfile("u1")).thenThrow(new IllegalStateException("user down"));
+        assertThat(service.refreshAvatar(o).countryCode()).isEqualTo("JP");
+
+        // 방문객 — 국가 없음
+        TowerOccupant visitor =
+                TowerOccupant.visitor(9L, 1, "k", 4821, 100, 200, LocalDateTime.now());
+        ReflectionTestUtils.setField(visitor, "id", 8L);
+        assertThat(service.register(visitor, true).countryCode()).isNull();
+    }
+
+    @Test
     @DisplayName("LUT-737 방문객은 아바타 데이터가 없어 그대로 · 장착 변경: 탑에 있으면 다시 채우고 true, 없으면 false")
     void visitorAndAvatarChanged() {
         TowerOccupant visitor = occupant(8L, 9L, 1, null, TowerOccupantKind.VISITOR, false);

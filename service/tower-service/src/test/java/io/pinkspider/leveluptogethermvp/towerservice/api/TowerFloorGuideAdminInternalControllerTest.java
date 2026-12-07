@@ -67,10 +67,11 @@ class TowerFloorGuideAdminInternalControllerTest {
                 10L,
                 true,
                 3L,
-                List.of(new TowerNpcLineDto("어서 와", "Welcome", "ようこそ", "مرحبا")),
+                List.of(new TowerNpcLineDto("어서 와", "Welcome", "ようこそ", null, "مرحبا")),
                 true,
                 "미션 시작하기",
                 "Start a mission",
+                null,
                 null,
                 null,
                 2,
@@ -91,6 +92,10 @@ class TowerFloorGuideAdminInternalControllerTest {
             fieldWithPath("value.lines[].text").description("문장 (한국어)"),
             fieldWithPath("value.lines[].text_en").description("문장 (영어)"),
             fieldWithPath("value.lines[].text_ja").description("문장 (일본어)"),
+            fieldWithPath("value.lines[].text_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("문장 (중국어(간체))")
+                    .optional(),
             fieldWithPath("value.lines[].text_ar").description("문장 (아랍어)"),
             fieldWithPath("value.show_mission_button").description("마지막 문장에 미션 시작 버튼"),
             fieldWithPath("value.mission_button_label")
@@ -104,6 +109,10 @@ class TowerFloorGuideAdminInternalControllerTest {
             fieldWithPath("value.mission_button_label_ja")
                     .type(JsonFieldType.STRING)
                     .description("버튼 문구 (일본어)")
+                    .optional(),
+            fieldWithPath("value.mission_button_label_zh")
+                    .type(JsonFieldType.STRING)
+                    .description("버튼 문구 (중국어(간체))")
                     .optional(),
             fieldWithPath("value.mission_button_label_ar")
                     .type(JsonFieldType.STRING)
@@ -170,6 +179,10 @@ class TowerFloorGuideAdminInternalControllerTest {
                                         fieldWithPath("lines[].text").description("문장 (한국어)"),
                                         fieldWithPath("lines[].text_en").description("문장 (영어)"),
                                         fieldWithPath("lines[].text_ja").description("문장 (일본어)"),
+                                        fieldWithPath("lines[].text_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("문장 (중국어(간체))")
+                                                .optional(),
                                         fieldWithPath("lines[].text_ar").description("문장 (아랍어)"),
                                         fieldWithPath("show_mission_button")
                                                 .type(JsonFieldType.BOOLEAN)
@@ -186,6 +199,10 @@ class TowerFloorGuideAdminInternalControllerTest {
                                         fieldWithPath("mission_button_label_ja")
                                                 .type(JsonFieldType.STRING)
                                                 .description("버튼 문구 (일본어)")
+                                                .optional(),
+                                        fieldWithPath("mission_button_label_zh")
+                                                .type(JsonFieldType.STRING)
+                                                .description("버튼 문구 (중국어(간체))")
                                                 .optional(),
                                         fieldWithPath("mission_button_label_ar")
                                                 .type(JsonFieldType.STRING)

@@ -33,6 +33,7 @@ import io.pinkspider.leveluptogethermvp.userservice.terms.application.UserTermsS
 import io.pinkspider.leveluptogethermvp.userservice.terms.domain.request.AgreementTermsByUserRequestDto;
 import io.pinkspider.leveluptogethermvp.userservice.terms.domain.request.AgreementTermsByUserRequestDto.AgreementTerms;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users;
+import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.NicknameUniqueIndex;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.policy.ReservedNicknamePolicy;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,6 +47,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Service;
@@ -459,7 +461,7 @@ public class Oauth2Service {
         if (nickname == null || nickname.isBlank() || ReservedNicknamePolicy.isReserved(nickname)) {
             return null;
         }
-        if (userRepository.existsByNickname(nickname)) {
+        if (userRepository.existsByNicknameIgnoreCase(nickname)) {
             return generateUniqueNickname(nickname);
         }
         return nickname;
@@ -491,7 +493,7 @@ public class Oauth2Service {
             throw new CustomException("NICKNAME_006", "error.nickname.reserved");
         }
         // 닉네임 중복 체크 (signup 진행 중 다른 사용자가 같은 닉네임을 선점할 수 있음)
-        if (userRepository.existsByNickname(request.getNickname())) {
+        if (userRepository.existsByNicknameIgnoreCase(request.getNickname())) {
             throw new CustomException("NICKNAME_001", "error.nickname.already_in_use");
         }
 
@@ -541,7 +543,17 @@ public class Oauth2Service {
                         .inviteCode(attribution.inviteCode())
                         .build();
 
-        Users savedUser = userRepository.save(newUsers);
+        // LUT-873: 대소문자만 다른 같은 닉네임으로 동시에 가입하면 위 검사를 둘 다 통과한다 — DB 유니크 인덱스가 막고,
+        // 그 위반을 "이미 사용 중인 닉네임"으로 돌려준다(바로 flush 해야 여기서 잡힌다)
+        Users savedUser;
+        try {
+            savedUser = userRepository.saveAndFlush(newUsers);
+        } catch (DataIntegrityViolationException e) {
+            if (NicknameUniqueIndex.isViolatedBy(e)) {
+                throw new CustomException("NICKNAME_001", "error.nickname.already_in_use");
+            }
+            throw e;
+        }
         log.info(
                 "신규 사용자 가입 완료: userId={}, provider={}, channel={}",
                 savedUser.getId(),
@@ -633,7 +645,8 @@ public class Oauth2Service {
             int randomNum = (int) (Math.random() * 10000);
             uniqueNickname = prefix + String.format("%04d", randomNum);
             attempts++;
-        } while (userRepository.existsByNickname(uniqueNickname) && attempts < maxAttempts);
+        } while (userRepository.existsByNicknameIgnoreCase(uniqueNickname)
+                && attempts < maxAttempts);
 
         if (attempts >= maxAttempts) {
             // 극히 드문 경우: UUID 일부 사용

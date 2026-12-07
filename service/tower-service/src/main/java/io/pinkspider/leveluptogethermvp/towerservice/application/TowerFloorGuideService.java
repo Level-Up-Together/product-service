@@ -146,6 +146,7 @@ public class TowerFloorGuideService {
             if (!TowerNpcTextRule.fits(line.text())
                     || !TowerNpcTextRule.fits(line.textEn())
                     || !TowerNpcTextRule.fits(line.textJa())
+                    || !TowerNpcTextRule.fits(line.textZh())
                     || !TowerNpcTextRule.fits(line.textAr())) {
                 throw TowerFloorGuideException.lineTooLong();
             }

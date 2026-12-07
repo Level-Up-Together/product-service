@@ -45,6 +45,9 @@ public class RecommendedMission extends LocalDateTimeBaseEntity {
     @Column(name = "title_ja", length = TITLE_MAX_LENGTH)
     private String titleJa;
 
+    @Column(name = "title_zh", length = TITLE_MAX_LENGTH)
+    private String titleZh;
+
     @Column(name = "title_ar", length = TITLE_MAX_LENGTH)
     private String titleAr;
 
@@ -75,6 +78,7 @@ public class RecommendedMission extends LocalDateTimeBaseEntity {
             String titleKo,
             String titleEn,
             String titleJa,
+            String titleZh,
             String titleAr,
             Long categoryId,
             MissionExecutionMode executionMode,
@@ -87,6 +91,7 @@ public class RecommendedMission extends LocalDateTimeBaseEntity {
                 titleKo,
                 titleEn,
                 titleJa,
+                titleZh,
                 titleAr,
                 categoryId,
                 executionMode,
@@ -102,6 +107,7 @@ public class RecommendedMission extends LocalDateTimeBaseEntity {
             String titleKo,
             String titleEn,
             String titleJa,
+            String titleZh,
             String titleAr,
             Long categoryId,
             MissionExecutionMode executionMode,
@@ -111,6 +117,7 @@ public class RecommendedMission extends LocalDateTimeBaseEntity {
         this.titleKo = titleKo;
         this.titleEn = blankToNull(titleEn);
         this.titleJa = blankToNull(titleJa);
+        this.titleZh = blankToNull(titleZh);
         this.titleAr = blankToNull(titleAr);
         this.categoryId = categoryId;
         this.executionMode = executionMode;
@@ -129,7 +136,7 @@ public class RecommendedMission extends LocalDateTimeBaseEntity {
 
     /** 요청 언어 이름 — 비어 있으면 한국어 (미션 이름과 같은 규칙) */
     public String getLocalizedTitle(String locale) {
-        return LocaleUtils.getLocalizedText(titleKo, titleEn, titleAr, titleJa, locale);
+        return LocaleUtils.getLocalizedText(titleKo, titleEn, titleAr, titleJa, titleZh, locale);
     }
 
     private static String blankToNull(String value) {

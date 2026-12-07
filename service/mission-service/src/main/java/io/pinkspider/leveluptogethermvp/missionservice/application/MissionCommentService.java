@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.missionservice.application;
 
 import io.pinkspider.global.api.ApiStatus;
+import io.pinkspider.global.country.PublicCountryCodes;
 import io.pinkspider.global.event.MissionCommentDeletedEvent;
 import io.pinkspider.global.event.MissionCommentEvent;
 import io.pinkspider.global.exception.CustomException;
@@ -79,7 +80,10 @@ public class MissionCommentService {
                 saved.getId(),
                 userId);
 
-        return MissionCommentResponse.from(saved, userId);
+        MissionCommentResponse response = MissionCommentResponse.from(saved, userId);
+        // LUT-905: 공개 국가(국기 표시를 켠 작성자만) — 프로필 값
+        response.setUserCountryCode(userProfile.countryCode());
+        return response;
     }
 
     /** 댓글 목록 조회 (페이징) */
@@ -95,7 +99,17 @@ public class MissionCommentService {
         Page<MissionComment> comments =
                 missionCommentRepository.findByMissionId(missionId, pageable);
 
-        return comments.map(comment -> MissionCommentResponse.from(comment, currentUserId));
+        Page<MissionCommentResponse> responses =
+                comments.map(comment -> MissionCommentResponse.from(comment, currentUserId));
+        // LUT-905: 작성자 국기 — 댓글 표의 닉네임 스냅샷과 달리 조회 때 공개 국가를 한 번에 읽는다(쿼리 1번)
+        PublicCountryCodes codes =
+                PublicCountryCodes.load(
+                        userQueryFacadeService,
+                        responses.getContent().stream()
+                                .map(MissionCommentResponse::getUserId)
+                                .toList());
+        responses.getContent().forEach(r -> r.setUserCountryCode(codes.of(r.getUserId())));
+        return responses;
     }
 
     /** 어드민 댓글 강제 삭제 (신고 처리용). 본인 검증 없이 삭제하며, missionId 검증도 생략 (commentId만으로 식별). */

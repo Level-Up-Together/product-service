@@ -5,6 +5,7 @@ import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.DailyRewardDto;
 import io.pinkspider.global.facade.dto.GuildMembershipInfo;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.feedservice.application.FeedQueryService;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
@@ -38,10 +39,12 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,6 +70,8 @@ public class MissionExecutionQueryService {
     // LUT-320: 타 유저 주간 캘린더의 공개범위 마스킹 판정용 (친구/길드 관계)
     private final UserQueryFacade userQueryFacade;
     private final GuildQueryFacade guildQueryFacade;
+    // LUT-914: 캘린더 블록의 미션 이름 번역 (다른 사람이 만든 미션)
+    private final MissionTranslator missionTranslator;
 
     public List<MissionExecutionResponse> getExecutionsByParticipant(Long participantId) {
         return toResponsesWithImages(executionRepository.findByParticipantId(participantId));
@@ -196,10 +201,10 @@ public class MissionExecutionQueryService {
         List<MissionExecutionResponse> responses = new ArrayList<>();
 
         // 일반 미션 Execution 조회 (오늘 + 전날 IN_PROGRESS + 전날 시작-오늘 종료된 COMPLETED)
-        List<MissionExecutionResponse> regularExecutions =
-                toResponsesWithImages(
-                        executionRepository.findByUserIdAndTodayOrYesterdayInProgress(
-                                userId, today, yesterday, todayStartUtc, tomorrowStartUtc));
+        List<MissionExecution> executions =
+                executionRepository.findByUserIdAndTodayOrYesterdayInProgress(
+                        userId, today, yesterday, todayStartUtc, tomorrowStartUtc);
+        List<MissionExecutionResponse> regularExecutions = toResponsesWithImages(executions);
         responses.addAll(regularExecutions);
 
         // 고정 미션 DailyMissionInstance 조회 (동일 기준)
@@ -212,6 +217,12 @@ public class MissionExecutionQueryService {
 
         // QA-152: is_shared_to_feed=true 인데 feed_db 에 매칭 피드가 없는 행은 false 로 보정.
         reconcileSharedToFeedFlag(responses, userId);
+
+        // LUT-915: 남이 만든 미션(길드 미션 등)의 이름 번역 — 제목을 현지화하기 전의 원문 제목으로 짝짓는다
+        List<Mission> missions = new ArrayList<>();
+        executions.forEach(e -> missions.add(e.getParticipant().getMission()));
+        dailyInstances.forEach(i -> missions.add(i.getParticipant().getMission()));
+        translateOthersMissionTitles(responses, missions, userId, locale);
 
         localizeMissionFields(responses, locale);
 
@@ -259,6 +270,13 @@ public class MissionExecutionQueryService {
 
         // QA-152: 동일 안전망 — feed 가 없는 행은 is_shared_to_feed=false 로 보정.
         reconcileSharedToFeedFlag(responses, userId);
+
+        // LUT-915: 남이 만든 미션(길드 미션 등)의 이름 번역
+        translateOthersMissionTitles(
+                responses,
+                completedInstances.stream().map(i -> i.getParticipant().getMission()).toList(),
+                userId,
+                locale);
 
         localizeMissionFields(responses, locale);
 
@@ -442,6 +460,8 @@ public class MissionExecutionQueryService {
 
         // 4. 날짜별 미션 그룹화
         Map<String, List<DailyMission>> dailyMissions = new HashMap<>();
+        // LUT-914: 내 캘린더에 섞이는 남의 미션(길드 마스터가 만든 길드 미션 등)의 이름 번역 대상
+        List<TitleTranslationTarget> translationTargets = new ArrayList<>();
 
         // 4-1. 일반 미션 추가 (완료 시각의 사용자 타임존 날짜로 그룹 — daily_exp 와 동일 기준)
         for (MissionExecution execution : completedExecutions) {
@@ -476,6 +496,13 @@ public class MissionExecutionQueryService {
                             .build();
 
             dailyMissions.computeIfAbsent(dateKey, k -> new ArrayList<>()).add(dailyMission);
+            if (!userId.equals(regularMission.getCreatorId())) {
+                translationTargets.add(
+                        new TitleTranslationTarget(
+                                regularMission,
+                                regularMission.getTitle(),
+                                dailyMission::setTranslation));
+            }
         }
 
         // 4-2. 고정 미션 추가 (완료 시각의 사용자 타임존 날짜로 그룹 — daily_exp 와 동일 기준)
@@ -493,25 +520,33 @@ public class MissionExecutionQueryService {
                                         .toMinutes();
             }
 
+            Mission pinnedMission = instance.getParticipant().getMission();
             DailyMission dailyMission =
                     DailyMission.builder()
-                            .missionId(instance.getParticipant().getMission().getId())
+                            .missionId(pinnedMission.getId())
                             .missionTitle(
                                     localizedTitleOrFallback(
-                                            instance.getParticipant().getMission(),
-                                            instance.getMissionTitle(),
-                                            locale))
+                                            pinnedMission, instance.getMissionTitle(), locale))
                             .categoryName(instance.getCategoryName())
                             .expEarned(instance.getExpEarned())
                             .durationMinutes(durationMinutes)
                             .startedAt(instance.getStartedAt())
                             .completedAt(instance.getCompletedAt())
-                            .missionType(missionTypeOf(instance.getParticipant().getMission()))
+                            .missionType(missionTypeOf(pinnedMission))
                             .executionDate(dateKeyOf(instance.getInstanceDate()))
                             .build();
 
             dailyMissions.computeIfAbsent(dateKey, k -> new ArrayList<>()).add(dailyMission);
+            if (!userId.equals(pinnedMission.getCreatorId())) {
+                translationTargets.add(
+                        new TitleTranslationTarget(
+                                pinnedMission,
+                                instance.getMissionTitle(),
+                                dailyMission::setTranslation));
+            }
         }
+
+        applyTitleTranslations(translationTargets, userId, locale);
 
         // 4-3. 날짜별 completedAt 오름차순 정렬 (가장 최근 완료가 맨 아래)
         dailyMissions
@@ -547,7 +582,20 @@ public class MissionExecutionQueryService {
                 .dailyRewards(dailyRewards)
                 .dailyMissions(dailyMissions)
                 .completedDates(completedDates)
+                .shieldedDates(findShieldedDates(userId, startDate, endDate))
                 .build();
+    }
+
+    /** LUT-924: 그 기간에 연속 실천 방어권이 쓰인 날("yyyy-MM-dd") — 조회에 실패해도 캘린더는 그대로 응답한다(빈 목록) */
+    private List<String> findShieldedDates(String userId, LocalDate from, LocalDate to) {
+        try {
+            return gamificationQueryFacade.findPracticeShieldDates(userId, from, to).stream()
+                    .map(LocalDate::toString)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("월별 캘린더 — 방어권 사용일 조회 실패: userId={}, error={}", userId, e.getMessage());
+            return List.of();
+        }
     }
 
     /**
@@ -616,6 +664,8 @@ public class MissionExecutionQueryService {
         boolean sharesGuild = needGuild && safeSharesGuild(viewerUserId, targetUserId);
 
         Map<String, List<CalendarMission>> dailyMissions = new HashMap<>();
+        // LUT-914: 다른 사람의 프로필에서 보이는 미션 이름 번역 대상 (본인 프로필·비노출 미션 제외)
+        List<TitleTranslationTarget> translationTargets = new ArrayList<>();
         for (MissionExecution execution : completedExecutions) {
             String dateKey =
                     toUserZoneDateKey(
@@ -626,28 +676,31 @@ public class MissionExecutionQueryService {
                             visibility, isOwner, viewerUserId, isFriend, sharesGuild);
             Mission mission = execution.getParticipant().getMission();
 
-            dailyMissions
-                    .computeIfAbsent(dateKey, k -> new ArrayList<>())
-                    .add(
-                            CalendarMission.builder()
-                                    .missionId(visible ? mission.getId() : null)
-                                    .missionTitle(
-                                            visible
-                                                    ? localizedTitleOrFallback(
-                                                            mission, mission.getTitle(), locale)
-                                                    : null)
-                                    .categoryName(visible ? mission.getCategoryName() : null)
-                                    .expEarned(execution.getExpEarned())
-                                    .durationMinutes(
-                                            toDurationMinutes(
-                                                    execution.getStartedAt(),
-                                                    execution.getCompletedAt()))
-                                    .startedAt(execution.getStartedAt())
-                                    .completedAt(execution.getCompletedAt())
-                                    .visibility(visibility.name())
-                                    .isVisible(visible)
-                                    .missionType(visible ? missionTypeOf(mission) : null)
-                                    .build());
+            CalendarMission calendarMission =
+                    CalendarMission.builder()
+                            .missionId(visible ? mission.getId() : null)
+                            .missionTitle(
+                                    visible
+                                            ? localizedTitleOrFallback(
+                                                    mission, mission.getTitle(), locale)
+                                            : null)
+                            .categoryName(visible ? mission.getCategoryName() : null)
+                            .expEarned(execution.getExpEarned())
+                            .durationMinutes(
+                                    toDurationMinutes(
+                                            execution.getStartedAt(), execution.getCompletedAt()))
+                            .startedAt(execution.getStartedAt())
+                            .completedAt(execution.getCompletedAt())
+                            .visibility(visibility.name())
+                            .isVisible(visible)
+                            .missionType(visible ? missionTypeOf(mission) : null)
+                            .build();
+            dailyMissions.computeIfAbsent(dateKey, k -> new ArrayList<>()).add(calendarMission);
+            if (visible && !isOwner) {
+                translationTargets.add(
+                        new TitleTranslationTarget(
+                                mission, mission.getTitle(), calendarMission::setTranslation));
+            }
         }
         for (DailyMissionInstance instance : completedInstances) {
             String dateKey =
@@ -657,39 +710,37 @@ public class MissionExecutionQueryService {
             boolean visible =
                     isMissionVisibleToViewer(
                             visibility, isOwner, viewerUserId, isFriend, sharesGuild);
+            Mission mission = instance.getParticipant().getMission();
 
-            dailyMissions
-                    .computeIfAbsent(dateKey, k -> new ArrayList<>())
-                    .add(
-                            CalendarMission.builder()
-                                    .missionId(
-                                            visible
-                                                    ? instance.getParticipant().getMission().getId()
-                                                    : null)
-                                    .missionTitle(
-                                            visible
-                                                    ? localizedTitleOrFallback(
-                                                            instance.getParticipant().getMission(),
-                                                            instance.getMissionTitle(),
-                                                            locale)
-                                                    : null)
-                                    .categoryName(visible ? instance.getCategoryName() : null)
-                                    .expEarned(instance.getExpEarned())
-                                    .durationMinutes(
-                                            toDurationMinutes(
-                                                    instance.getStartedAt(),
-                                                    instance.getCompletedAt()))
-                                    .startedAt(instance.getStartedAt())
-                                    .completedAt(instance.getCompletedAt())
-                                    .visibility(visibility.name())
-                                    .isVisible(visible)
-                                    .missionType(
-                                            visible
-                                                    ? missionTypeOf(
-                                                            instance.getParticipant().getMission())
-                                                    : null)
-                                    .build());
+            CalendarMission calendarMission =
+                    CalendarMission.builder()
+                            .missionId(visible ? mission.getId() : null)
+                            .missionTitle(
+                                    visible
+                                            ? localizedTitleOrFallback(
+                                                    mission, instance.getMissionTitle(), locale)
+                                            : null)
+                            .categoryName(visible ? instance.getCategoryName() : null)
+                            .expEarned(instance.getExpEarned())
+                            .durationMinutes(
+                                    toDurationMinutes(
+                                            instance.getStartedAt(), instance.getCompletedAt()))
+                            .startedAt(instance.getStartedAt())
+                            .completedAt(instance.getCompletedAt())
+                            .visibility(visibility.name())
+                            .isVisible(visible)
+                            .missionType(visible ? missionTypeOf(mission) : null)
+                            .build();
+            dailyMissions.computeIfAbsent(dateKey, k -> new ArrayList<>()).add(calendarMission);
+            if (visible && !isOwner) {
+                translationTargets.add(
+                        new TitleTranslationTarget(
+                                mission,
+                                instance.getMissionTitle(),
+                                calendarMission::setTranslation));
+            }
         }
+        applyTitleTranslations(translationTargets, viewerUserId, locale);
 
         dailyMissions
                 .values()
@@ -709,6 +760,79 @@ public class MissionExecutionQueryService {
                 .dailyMissions(dailyMissions)
                 .completedDates(completedDates)
                 .build();
+    }
+
+    /**
+     * LUT-914: 캘린더 한 칸의 미션 이름 번역 대상.
+     *
+     * @param sourceTitle 그 칸이 보여 주는 원문 제목 — 일반 미션은 지금 제목, 고정 미션은 인스턴스에 남은 제목(스냅샷)
+     * @param setter 번역을 그 칸에 싣는 함수
+     */
+    private record TitleTranslationTarget(
+            Mission mission, String sourceTitle, Consumer<TranslationInfo> setter) {}
+
+    /**
+     * LUT-914: 캘린더 칸들의 미션 이름을 한 번에 번역해 싣는다 (같은 미션은 한 번만, Google 호출은 캐시 미스만 모아 1회). 번역 규칙은 {@link
+     * MissionTranslator#translateTitles} — 읽는 사람이 만든 미션·어드민이 그 언어 제목을 채운 미션은 원문.
+     *
+     * <p>고정 미션의 인스턴스 제목이 지금 제목과 다르면(완료 뒤 이름을 바꿈) 번역을 싣지 않는다 — 번역은 지금 제목으로 만들어져 그 칸의 글과 다른 글이다. 번역이
+     * 실패해도 캘린더는 원문으로 응답한다.
+     */
+    private void applyTitleTranslations(
+            List<TitleTranslationTarget> targets, String viewerId, String locale) {
+        if (targets.isEmpty()) {
+            return;
+        }
+        try {
+            Map<Long, Mission> missions = new LinkedHashMap<>();
+            for (TitleTranslationTarget target : targets) {
+                missions.putIfAbsent(target.mission().getId(), target.mission());
+            }
+            Map<Long, TranslationInfo> translations =
+                    missionTranslator.translateTitles(missions.values(), viewerId, locale);
+            for (TitleTranslationTarget target : targets) {
+                TranslationInfo translation = translations.get(target.mission().getId());
+                if (translation != null
+                        && Objects.equals(target.sourceTitle(), target.mission().getTitle())) {
+                    target.setter().accept(translation);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("캘린더 미션 이름 번역 실패 - 원문만 응답: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * LUT-915: 수행 목록에서 <b>내가 만들지 않은 미션</b>(길드 마스터가 만든 길드 미션 등)의 이름 번역을 싣는다. 내 미션만 있으면 번역을 부르지 않는다.
+     * 응답의 제목이 아직 원문일 때(현지화 전) 불러야 한다 — 고정 미션은 인스턴스에 남은 제목이 지금 제목과 같을 때만 싣는다({@link
+     * #applyTitleTranslations}).
+     *
+     * @param missions 응답을 만든 수행·인스턴스의 미션 (응답과 미션 ID 로 짝짓는다)
+     */
+    private void translateOthersMissionTitles(
+            List<MissionExecutionResponse> responses,
+            List<Mission> missions,
+            String userId,
+            String locale) {
+        Map<Long, Mission> others = new HashMap<>();
+        for (Mission mission : missions) {
+            if (!userId.equals(mission.getCreatorId())) {
+                others.putIfAbsent(mission.getId(), mission);
+            }
+        }
+        if (others.isEmpty()) {
+            return;
+        }
+        List<TitleTranslationTarget> targets = new ArrayList<>();
+        for (MissionExecutionResponse response : responses) {
+            Mission mission = others.get(response.getMissionId());
+            if (mission != null) {
+                targets.add(
+                        new TitleTranslationTarget(
+                                mission, response.getMissionTitle(), response::setTranslation));
+            }
+        }
+        applyTitleTranslations(targets, userId, locale);
     }
 
     /** LUT-434: 미션 유형 문자열 — 값이 없으면(레거시) null (프론트는 기존 색상 유지) */

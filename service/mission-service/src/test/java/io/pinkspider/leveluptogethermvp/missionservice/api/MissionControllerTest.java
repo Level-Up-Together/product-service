@@ -22,6 +22,7 @@ import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.epages.restdocs.apispec.SimpleType;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.pinkspider.global.component.LmObjectMapper;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.missionservice.api.exception.MissionIdempotencyException;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionCommentService;
@@ -288,6 +289,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -306,6 +312,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -561,13 +573,19 @@ class MissionControllerTest {
                 MockUtil.readJsonFileToClass(
                         "fixture/missionservice/missionResponse.json", MissionResponse.class);
 
-        when(missionService.getMission(anyLong(), any())).thenReturn(response);
+        // LUT-894: 다른 사람이 만든 미션은 읽는 사람 언어로 번역해 내린다
+        response.setTranslation(
+                TranslationInfo.translated(
+                        "Morning run", "Run 30 minutes every morning", "ko", "en"));
+        when(missionService.getMission(anyLong(), any(), any())).thenReturn(response);
 
         // when
         ResultActions resultActions =
                 mockMvc.perform(
                                 RestDocumentationRequestBuilders.get(
                                                 "/api/v1/missions/{missionId}", missionId)
+                                        .with(user(MOCK_USER_ID))
+                                        .header("Accept-Language", "en")
                                         .contentType(MediaType.APPLICATION_JSON))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -610,6 +628,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -628,6 +651,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -774,6 +803,49 @@ class MissionControllerTest {
                                                                         .description(
                                                                                 "미션 누적 EXP (탈퇴자 기여"
                                                                                         + " 포함)")
+                                                                        .optional(),
+                                                                fieldWithPath("value.translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 제목(title)·설명(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양. 내가 만든"
+                                                                                    + " 미션·어드민이 그"
+                                                                                    + " 언어 문구를 채운"
+                                                                                    + " 미션은 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
                                                                         .optional())
                                                         .build())));
 
@@ -836,6 +908,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -854,6 +931,12 @@ class MissionControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].status")
                                                                         .type(JsonFieldType.STRING)
@@ -1134,6 +1217,12 @@ class MissionControllerTest {
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -1152,6 +1241,12 @@ class MissionControllerTest {
                                                                                 "value.content[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].status")
@@ -1412,6 +1507,10 @@ class MissionControllerTest {
                 r -> {
                     r.setInMyMissions(false);
                     r.setCanRejoin(true);
+                    // LUT-894: 마스터가 만든 미션을 길드원 언어로
+                    r.setTranslation(
+                            TranslationInfo.translated(
+                                    "Morning run", "Run 30 minutes every morning", "ko", "en"));
                 });
         when(missionService.getGuildMissions(anyString(), any(), any())).thenReturn(responses);
 
@@ -1463,6 +1562,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -1481,6 +1585,12 @@ class MissionControllerTest {
                                                                                 "value[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value[].status")
                                                                         .type(JsonFieldType.STRING)
@@ -1650,6 +1760,49 @@ class MissionControllerTest {
                                                                                     + " 없음·철회·실패"
                                                                                     + " (완료한 일반 미션은"
                                                                                     + " false)")
+                                                                        .optional(),
+                                                                fieldWithPath("value[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-894:"
+                                                                                    + " 제목(title)·설명(content)"
+                                                                                    + " 번역 — 피드와 같은"
+                                                                                    + " 모양. 내가 만든"
+                                                                                    + " 미션·어드민이 그"
+                                                                                    + " 언어 문구를 채운"
+                                                                                    + " 미션은 is_translated"
+                                                                                    + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 제목 (제목이 있을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 본문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "읽는 사람 언어 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
                                                                         .optional())
                                                         .build())));
 
@@ -1828,6 +1981,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -1846,6 +2004,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -2060,6 +2224,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -2078,6 +2247,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -2293,6 +2468,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -2311,6 +2491,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -2526,6 +2712,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -2544,6 +2735,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -2759,6 +2956,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -2777,6 +2979,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -3050,6 +3258,12 @@ class MissionControllerTest {
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -3068,6 +3282,12 @@ class MissionControllerTest {
                                                                                 "value.content[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].visibility")
@@ -3302,7 +3522,7 @@ class MissionControllerTest {
                 MockUtil.readJsonFileToClass(
                         "fixture/missionservice/missionResponse.json", MissionResponse.class);
 
-        when(missionService.getMission(anyLong(), any())).thenReturn(response);
+        when(missionService.getMission(anyLong(), any(), any())).thenReturn(response);
 
         // when
         ResultActions resultActions =
@@ -3313,7 +3533,7 @@ class MissionControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
-        verify(missionService).getMission(eq(1L), eq("en"));
+        verify(missionService).getMission(eq(1L), eq("en"), any());
     }
 
     @Test
@@ -3378,6 +3598,11 @@ class MissionControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
+                                                                fieldWithPath("value.title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
                                                                 fieldWithPath("value.description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -3396,6 +3621,12 @@ class MissionControllerTest {
                                                                                 "value.description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath("value.status")
                                                                         .type(JsonFieldType.STRING)
@@ -3633,6 +3864,12 @@ class MissionControllerTest {
                                                                         .description("미션 제목 (일본어)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].title_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 제목 (중국어(간체))")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].description")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명")
@@ -3651,6 +3888,12 @@ class MissionControllerTest {
                                                                                 "value.content[].description_ja")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("미션 설명 (일본어)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].description_zh")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "미션 설명 (중국어(간체))")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.content[].visibility")
@@ -3905,6 +4148,17 @@ class MissionControllerTest {
                                                                         .description("작성자 닉네임")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 댓글 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
+                                                                        .optional(),
+                                                                fieldWithPath(
                                                                                 "value.content[].user_profile_image_url")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(
@@ -4084,6 +4338,17 @@ class MissionControllerTest {
                                                                 fieldWithPath("value.user_nickname")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("작성자 닉네임")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.user_country_code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-905: 댓글 작성자"
+                                                                                    + " 닉네임 옆 국기 —"
+                                                                                    + " 국기 표시를 켠"
+                                                                                    + " 유저만 ISO"
+                                                                                    + " alpha-2,"
+                                                                                    + " 아니면 null")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.user_profile_image_url")

@@ -2143,4 +2143,140 @@ class RankingServiceTest {
             assertThat(second.getTotalElements()).isEqualTo(4L);
         }
     }
+
+    @Nested
+    @DisplayName("LUT-904: 레벨 랭킹 항목의 공개 국가")
+    class PublicCountryTest {
+
+        private UserProfileInfo profile(String userId, String countryCode) {
+            return new UserProfileInfo(
+                    userId, "닉-" + userId, null, 5, null, null, null, countryCode);
+        }
+
+        @Test
+        @DisplayName("전체 레벨 랭킹: 프로필의 공개 국가(켠 유저만)를 country_code 로 싣는다")
+        void levelRanking() {
+            when(userExperienceRepository.findAllByOrderByCurrentLevelDescTotalExpDesc())
+                    .thenReturn(
+                            List.of(
+                                    createTestUserExperience(1L, "user1", 20, 5000),
+                                    createTestUserExperience(2L, "user2", 15, 3000)));
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of("user1", "user2"));
+            when(userQueryFacadeService.getUserProfiles(List.of("user1", "user2")))
+                    .thenReturn(
+                            Map.of(
+                                    "user1",
+                                    profile("user1", "KR"),
+                                    "user2",
+                                    profile("user2", null)));
+
+            List<LevelRankingResponse> rows =
+                    rankingService.getLevelRanking(PageRequest.of(0, 10)).getContent();
+
+            assertThat(rows.get(0).getCountryCode()).isEqualTo("KR");
+            assertThat(rows.get(1).getCountryCode()).isNull();
+        }
+
+        @Test
+        @DisplayName("내 레벨 랭킹: 프로필의 공개 국가")
+        void myLevelRanking() {
+            UserExperience exp = createTestUserExperience(1L, TEST_USER_ID, 15, 5000);
+            when(userExperienceRepository.findAll()).thenReturn(List.of(exp));
+            when(userQueryFacadeService.getActiveUserIds(any())).thenReturn(List.of(TEST_USER_ID));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profile(TEST_USER_ID, "JP"));
+            when(userExperienceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(exp));
+
+            assertThat(rankingService.getMyLevelRanking(TEST_USER_ID).getCountryCode())
+                    .isEqualTo("JP");
+        }
+
+        @Test
+        @DisplayName("주간 랭킹·주간 내 랭킹: 프로필의 공개 국가")
+        void periodRanking() {
+            List<Object[]> rows = Collections.singletonList(new Object[] {TEST_USER_ID, 800L});
+            when(experienceHistoryRepository.findUserExpRankingByPeriod(any(), any()))
+                    .thenReturn(rows);
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of(TEST_USER_ID));
+            when(userQueryFacadeService.getUserProfiles(List.of(TEST_USER_ID)))
+                    .thenReturn(Map.of(TEST_USER_ID, profile(TEST_USER_ID, "SA")));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profile(TEST_USER_ID, "SA"));
+
+            assertThat(
+                            rankingService
+                                    .getWeeklyLevelRanking(
+                                            PageRequest.of(0, 10), null, null, "Asia/Seoul")
+                                    .getContent()
+                                    .get(0)
+                                    .getCountryCode())
+                    .isEqualTo("SA");
+            assertThat(
+                            rankingService
+                                    .getMyWeeklyLevelRanking(TEST_USER_ID, null, "Asia/Seoul")
+                                    .getCountryCode())
+                    .isEqualTo("SA");
+        }
+
+        @Test
+        @DisplayName("카테고리 랭킹·카테고리 내 랭킹: 프로필의 공개 국가")
+        void categoryRanking() {
+            String category = "HEALTH";
+            Page<Object[]> rankingPage =
+                    new PageImpl<>(Collections.singletonList(new Object[] {TEST_USER_ID, 500L}));
+            when(experienceHistoryRepository.countUsersByCategory(category)).thenReturn(1L);
+            when(experienceHistoryRepository.findUserExpRankingByCategory(
+                            eq(category), any(Pageable.class)))
+                    .thenReturn(rankingPage);
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of(TEST_USER_ID));
+            when(userQueryFacadeService.getUserProfiles(List.of(TEST_USER_ID)))
+                    .thenReturn(Map.of(TEST_USER_ID, profile(TEST_USER_ID, "US")));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(profile(TEST_USER_ID, "US"));
+
+            assertThat(
+                            rankingService
+                                    .getLevelRankingByCategory(category, PageRequest.of(0, 10))
+                                    .getContent()
+                                    .get(0)
+                                    .getCountryCode())
+                    .isEqualTo("US");
+            assertThat(
+                            rankingService
+                                    .getMyLevelRankingByCategory(TEST_USER_ID, category)
+                                    .getCountryCode())
+                    .isEqualTo("US");
+        }
+
+        @Test
+        @DisplayName("실시간 랭킹: 프로필의 공개 국가")
+        void realtimeRanking() {
+            when(missionQueryFacade.findAllInProgressMissions(any()))
+                    .thenReturn(
+                            Map.of(
+                                    "user1",
+                                    new InProgressMissionDto(
+                                            11L,
+                                            1L,
+                                            "운동",
+                                            "달리기",
+                                            "PUBLIC",
+                                            null,
+                                            java.time.LocalDateTime.now())));
+            when(userQueryFacadeService.getActiveUserIds(anyList())).thenReturn(List.of("user1"));
+            when(userQueryFacadeService.getUserProfiles(List.of("user1")))
+                    .thenReturn(Map.of("user1", profile("user1", "KR")));
+
+            assertThat(
+                            rankingService
+                                    .getRealtimeRanking(PageRequest.of(0, 10), null, null)
+                                    .getContent()
+                                    .get(0)
+                                    .getCountryCode())
+                    .isEqualTo("KR");
+        }
+    }
 }
