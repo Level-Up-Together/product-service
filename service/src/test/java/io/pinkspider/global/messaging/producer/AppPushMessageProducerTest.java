@@ -1,5 +1,6 @@
 package io.pinkspider.global.messaging.producer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
@@ -13,9 +14,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.connection.RedisStreamCommands.XAddOptions;
 import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StringRecord;
 import org.springframework.data.redis.core.StreamOperations;
@@ -48,14 +51,15 @@ class AppPushMessageProducerTest {
             when(objectMapper.writeValueAsString(dto)).thenReturn(payload);
             when(stringRedisTemplate.opsForStream())
                     .thenReturn((StreamOperations) streamOperations);
-            when(streamOperations.add(any(StringRecord.class))).thenReturn(recordId);
+            when(streamOperations.add(any(StringRecord.class), any(XAddOptions.class)))
+                    .thenReturn(recordId);
 
             // when
             appPushMessageProducer.sendMessage(dto);
 
             // then
             verify(objectMapper).writeValueAsString(dto);
-            verify(streamOperations).add(any(StringRecord.class));
+            verify(streamOperations).add(any(StringRecord.class), any(XAddOptions.class));
         }
 
         @Test
@@ -105,13 +109,14 @@ class AppPushMessageProducerTest {
             when(objectMapper.writeValueAsString(any(AppPushMessageDto.class))).thenReturn(payload);
             when(stringRedisTemplate.opsForStream())
                     .thenReturn((StreamOperations) streamOperations);
-            when(streamOperations.add(any(StringRecord.class))).thenReturn(recordId);
+            when(streamOperations.add(any(StringRecord.class), any(XAddOptions.class)))
+                    .thenReturn(recordId);
 
             // when
             appPushMessageProducer.sendToUser(userId, title, body);
 
             // then
-            verify(streamOperations).add(any(StringRecord.class));
+            verify(streamOperations).add(any(StringRecord.class), any(XAddOptions.class));
         }
 
         @Test
@@ -125,7 +130,8 @@ class AppPushMessageProducerTest {
             when(objectMapper.writeValueAsString(any(AppPushMessageDto.class))).thenReturn(payload);
             when(stringRedisTemplate.opsForStream())
                     .thenReturn((StreamOperations) streamOperations);
-            when(streamOperations.add(any(StringRecord.class))).thenReturn(recordId);
+            when(streamOperations.add(any(StringRecord.class), any(XAddOptions.class)))
+                    .thenReturn(recordId);
 
             // when
             appPushMessageProducer.sendToUser(userId, "title", "body");
@@ -153,13 +159,14 @@ class AppPushMessageProducerTest {
             when(objectMapper.writeValueAsString(any(AppPushMessageDto.class))).thenReturn(payload);
             when(stringRedisTemplate.opsForStream())
                     .thenReturn((StreamOperations) streamOperations);
-            when(streamOperations.add(any(StringRecord.class))).thenReturn(recordId);
+            when(streamOperations.add(any(StringRecord.class), any(XAddOptions.class)))
+                    .thenReturn(recordId);
 
             // when
             appPushMessageProducer.sendToTopic(topic, title, body);
 
             // then
-            verify(streamOperations).add(any(StringRecord.class));
+            verify(streamOperations).add(any(StringRecord.class), any(XAddOptions.class));
         }
 
         @Test
@@ -172,13 +179,53 @@ class AppPushMessageProducerTest {
             when(objectMapper.writeValueAsString(any(AppPushMessageDto.class))).thenReturn(payload);
             when(stringRedisTemplate.opsForStream())
                     .thenReturn((StreamOperations) streamOperations);
-            when(streamOperations.add(any(StringRecord.class))).thenReturn(recordId);
+            when(streamOperations.add(any(StringRecord.class), any(XAddOptions.class)))
+                    .thenReturn(recordId);
 
             // when
             appPushMessageProducer.sendToTopic("guild-456", "title", "body");
 
             // then
             verify(objectMapper).writeValueAsString(any(AppPushMessageDto.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("스트림 길이 제한 (LUT-930)")
+    class TrimTest {
+
+        @Test
+        @DisplayName("기준 시각에서 24시간 전보다 오래된 기록을 근사(~)로 자르는 옵션을 만든다")
+        void trimOptions_minIdIs24HoursBefore() {
+            long now = 1_765_000_000_000L;
+
+            XAddOptions options = AppPushMessageProducer.trimOptions(now);
+
+            assertThat(options.hasMinId()).isTrue();
+            assertThat(options.getMinId()).isEqualTo(RecordId.of(now - 86_400_000L, 0L));
+            assertThat(options.isApproximateTrimming()).isTrue();
+            assertThat(options.hasMaxlen()).isFalse();
+        }
+
+        @Test
+        @DisplayName("발행할 때 지금 기준 자르기 옵션을 함께 넘긴다")
+        void sendMessage_passesTrimOptions() throws Exception {
+            AppPushMessageDto dto = AppPushMessageDto.forUser("user-1", "제목", "내용");
+            when(objectMapper.writeValueAsString(dto)).thenReturn("{}");
+            when(stringRedisTemplate.opsForStream())
+                    .thenReturn((StreamOperations) streamOperations);
+            when(streamOperations.add(any(StringRecord.class), any(XAddOptions.class)))
+                    .thenReturn(RecordId.of("1-0"));
+
+            long before = System.currentTimeMillis();
+            appPushMessageProducer.sendMessage(dto);
+            long after = System.currentTimeMillis();
+
+            ArgumentCaptor<XAddOptions> captor = ArgumentCaptor.forClass(XAddOptions.class);
+            verify(streamOperations).add(any(StringRecord.class), captor.capture());
+            long minIdMillis = captor.getValue().getMinId().getTimestamp();
+            assertThat(minIdMillis).isBetween(before - 86_400_000L, after - 86_400_000L);
+            assertThat(captor.getValue().isApproximateTrimming()).isTrue();
         }
     }
 }

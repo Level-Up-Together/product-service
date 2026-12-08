@@ -90,7 +90,7 @@ ADR-002 는 서비스 간 통신을 Spring Events 로 정하고 "MSA 전환 시 
 ### Negative
 
 - **소비 단계는 최대 한 번(at-most-once)이다.** `receiveAutoAck` 로 받는 순간 ACK 된다. 컨슈머가 처리 중 예외를 내거나 FCM 이 실패해도 다시 받지 않는다. `8457bfe8` 커밋 메시지는 "Kafka와 동일한 안정성"이라고 적었지만, auto-ack 라서 실패 재처리는 없다.
-- **스트림 길이를 자르지 않는다.** product `AppPushMessageProducer` 와 admin `InquiryReplyPushPublisher` 모두 `MAXLEN` 없이 XADD 한다. 코드에 `XTRIM` 도 없다. 운영 Redis 의 실제 스트림 길이·메모리는 이 ADR 에서 확인하지 않았다(미확인).
+- **스트림 길이 — LUT-930 으로 해결.** 예전엔 product `AppPushMessageProducer` 와 admin `InquiryReplyPushPublisher` 모두 길이 제한 없이 XADD 했고 `XTRIM` 도 없어, 소비한 기록이 스트림에 계속 쌓였다(운영 푸시 적재 2026-08~12-08 최소 9,918건). 지금은 두 생산자가 넣을 때마다 `MINID ~ (지금 − 24시간)` 으로 오래된 기록을 함께 자른다. 개수(`MAXLEN`)가 아니라 시간으로 자르는 이유: 개수 상한은 가장 큰 묶음(전체 대상 어드민 푸시 = 활성 유저 수)보다 커야 해서 유저가 늘 때마다 다시 정해야 하고, 24시간 지난 푸시는 보내도 의미가 없다. `MINID` 는 Redis 6.2 부터다(운영 6.2.20·dev 7.0.15, 2026-12-08 확인). 근사(~) 자르기라 내부 노드 단위(기본 100개)로 지운다.
 - **Redis 가 단일 장애점이다.** Redis 가 멈추면 적재가 실패하고 `is_pushed` 가 되돌려진다. 실시간 표시도 멈춘다(ADR-009). 알림 행은 DB 에 남는다.
 - **순서 보장이 없다.** 메시지가 서버 두 대의 컨슈머로 나뉘므로, 같은 유저의 두 푸시가 보낸 순서와 다르게 도착할 수 있다.
 - **푸시 문장은 발송 시점 언어다.** 유저가 나중에 언어를 바꿔도 이미 쌓인 알림 문장은 그대로다.
@@ -137,7 +137,7 @@ ADR-002 는 서비스 간 통신을 Spring Events 로 정하고 "MSA 전환 시 
 ## Future Considerations
 
 - 실패 재처리가 필요해지면 auto-ack 대신 수동 ACK + `XPENDING`/`XCLAIM` 으로 바꾼다 ❓ 미착수.
-- XADD 에 `MAXLEN ~ N` 을 붙여 스트림 길이를 제한한다 ❓ 미착수.
+- ~~XADD 에 길이 제한을 붙인다~~ — LUT-930 에서 `MINID ~ 24시간` 으로 했다.
 - MSA 전환 때 다시 메시지 브로커를 검토한다(ADR-002·ADR-006).
 
 ## References
