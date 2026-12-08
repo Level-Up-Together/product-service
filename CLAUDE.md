@@ -254,6 +254,8 @@ POST·DELETE 의 쿼리 값은 `.param()` 이 아니라 `.queryParam()` 으로 �
 
 ## 배포 순서 · API 하위호환 (앱 스토어 버전 정합) — 필수
 
+설계 결정: `docs/adr/ADR-014`.
+
 RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 새 백엔드와 몇 주 공존**한다. 심사에 올라간 앱 버전과 백엔드 API 가 어긋나면 되돌릴 방법이
 없다(앱은 즉시 롤백 불가). 그래서:
 
@@ -298,6 +300,8 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 - `ContentLanguageDetector` 는 바꾸지 않았다 — 한자만 있는 글은 지금처럼 "모름"(한자만으로는 중국어·일본어를 가를 수 없다) → Google 감지값(`zh-CN`·`zh-TW`)으로 같은 언어 건너뛰기를 판단한다(주 언어 비교).
 
 ### 콘텐츠 번역 (Google Translation API)
+
+설계 결정: `docs/adr/ADR-011`.
 
 `TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더(기본 언어 밖 기기·브라우저 언어는 `X-Content-Language`, 아래 LUT-895)로 on-demand
 번역, 채팅은 묶음 번역 API(아래 LUT-894). `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`, `GUILD`, `MISSION`, `GUILD_CHAT`, `DM`, `TOWER_CHAT`(이름을 바꾸면 쌓인 캐시를 못 찾는다 — 추가만). 설정: `google.translation.enabled`.
@@ -384,6 +388,8 @@ public void handleEvent(YourEvent event) { ...}
 미션 댓글 `user_level` 이 레벨업 뒤에도 옛 값이었다. 단위 테스트는 publisher 를 mock 해 못 잡으니 실제 트랜잭션 통합 테스트(app `UserLevelUpSnapshotSyncIntegrationTest`)로 확인한다.
 
 ## 알림/푸시 파이프라인 (Kafka 미사용)
+
+설계 결정: `docs/adr/ADR-012`.
 
 도메인 이벤트 → `NotificationEventListener`(AFTER_COMMIT + `@Async`) → `NotificationService`:
 ① 카테고리 off면 전부 스킵 → ② DB 저장 (유저 preferredLocale로 **발송 시점 현지화**) → ③ Redis Pub/Sub
@@ -537,7 +543,7 @@ CAC = 채널별 마케팅비 ÷ 채널별 가입자 — 마케팅비 입력·계
 ## Scheduler & Distributed Lock (ShedLock)
 
 멀티 EC2에서 `@Scheduled` 동시 실행 방지를 위해 **모든 스케줄러는 `@SchedulerLock` 필수**. `ShedLockConfig`가 Redis SETNX 기반 LockProvider 등록 (
-`prefix=lut`). `SchedulerLockCoverageTest`가 누락 락을 컴파일 타임에 검출.
+`prefix=lut`). `SchedulerLockCoverageTest`(단위 테스트, `./gradlew test` 때 실행)가 누락 락과 중복 이름을 검출. 설계 결정: `docs/adr/ADR-013`.
 
 ```java
 
@@ -1122,6 +1128,8 @@ UA 추정은 웹뷰·브라우저 UA(iphone/ipad/android) 외에 **RN 네이티�
 RN 네이티브 호출(푸시 토큰 등록·재발급·구독 검증)은 `X-Device-Type` 를 안 보내는데, web 으로 폴백하면 앱 유저가 매일 web 활동으로도 적립돼 DAU web 이 부풀었다(LUT-667 의 웹 서버 fetch 수정만으로는 절반).
 
 ## Internal API (Admin Backend ↔ MVP)
+
+설계 결정: `docs/adr/ADR-010`.
 
 `/api/internal/**` — VPC 내부 접근 + 공유 시크릿 헤더 인증(LUT-244). `InternalApiKeyFilter`가 `X-Internal-Api-Key` 헤더를
 `app.security.internal-api.key`와 상수시간 비교 (키 미설정 시 fail-open). **운영은 ALB 에서 한 번 더 막는다**(LUT-673, 2026-11-02): `/api/internal/*` 는 **어떤 Host 로 오든** 우리 EC2 EIP 2개(admin 이 도는 lut-ec2-2 포함)에서 온 요청만 호스트별 TG(api→product, admin-api→admin)로 가고 그 외 출발지는 고정 404(infra `alb.tf` 규칙 7·8 허용, 9 차단 — 차단에 host 조건을 두지 않는 건 Host 헤더를 바꿔 기본 액션으로 비켜 가는 걸 막기 위해서). 운영자 수동 호출(KPI 소급·활동 flush·구독 reconcile)은 SSH 로 서버에 들어가 `https://localhost:8443` + 키로 부른다(sql 레포 `kpi_rebuild_prod.sh` 방식) — 노트북에서 공개 도메인으로는 404 가 정상이다. dev(홈서버, ALB 없음)는 키 필터만. 도메인별 베이스 경로, 신고 처리 워크플로우(WARNING/SUSPEND/BAN) 매핑: [

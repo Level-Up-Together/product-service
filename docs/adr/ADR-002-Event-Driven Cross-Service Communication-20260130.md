@@ -1,7 +1,7 @@
 # ADR-002: Event-Driven Cross-Service Communication
 
 **Date:** 2026-01-30
-**Status:** Accepted
+**Status:** Accepted — 푸시 경로의 "MSA 전환 시 Kafka" 는 ADR-012(Redis Stream, Kafka 제거 2026-02-12)가 갱신한다
 **Deciders:** Backend Team
 
 ## Context

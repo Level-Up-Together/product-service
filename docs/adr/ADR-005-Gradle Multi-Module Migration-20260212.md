@@ -1,7 +1,7 @@
 # ADR-005: Gradle Multi-Module Migration
 
 **Date:** 2026-02-12
-**Status:** Accepted (Implemented)
+**Status:** Accepted (Implemented) — 2026-02-13 platform 은 별도 레포로 옮겼다. 맨 아래 "갱신 (2026-12-08)" 참고
 **Deciders:** Backend Team
 **Branch:** `feature/gradle-multi-module`
 
@@ -176,4 +176,33 @@ kernel ← infra ← saga
 ## Related ADRs
 
 - ADR-001: Multi-Service Monolith Architecture (이 ADR의 기반 아키텍처)
-- (Future) ADR-006: 순환 의존 제거 및 서비스 모듈 독립 분리
+- ADR-006: MSA Architecture and Admin Service Strategy (순환 의존 제거·서비스 모듈 분리 진행 상황은 그 문서의 "갱신 (2026-12-08)")
+
+## 갱신 (2026-12-08) — platform 별도 레포 분리
+
+위 본문은 2026-02-12 의 5개 모듈 구조 그대로 둔다. 이 레포에 platform 모듈이 있던 기간은 2026-02-12~15 사흘이었다.
+
+**바뀐 일**
+- 2026-02-12 `c4feb02f`: 이 레포 안에 5개 모듈을 만들었다(위 본문).
+- 2026-02-13 `e1ddd403`: platform 공유 코드를 외부 아티팩트로 바꿨다. 같은 날 별도 레포 `level-up-together-platform` 이 생겼다(`kernel`·`infra`·`saga` 3개 모듈, GitHub Packages 로 발행).
+- 2026-02-15 `771be8e8`: 이 레포에 남아 있던 platform/infra 모듈을 지우고 그 파일을 `service` 로 옮겼다. 같은 커밋에서 `includeBuild` 를 설정했다.
+- 2026-02-21 `3f496057`: platform 버전을 `gradle.properties` 의 값 하나로 정하게 했다.
+
+**지금 구조**
+- 이 레포의 Gradle 모듈은 `:service`·`:app` 2개다(`settings.gradle`).
+- `service`·`app` 은 platform 을 아티팩트 `io.pinkspider:lut-platform-{kernel,infra,saga}` 로 받는다.
+- 옆 폴더 `../level-up-together-platform` 이 있으면 `includeBuild` + `dependencySubstitution` 으로 그 소스를 직접 쓴다. 로컬에서 platform 과 product 를 함께 고칠 때 쓴다.
+- 버전은 `build.gradle` 이 정한다. `-PlutPlatformVersion` 이 있으면 그 값이고, 없으면 `gradle.properties` 의 `lutPlatformReleaseVersion` 에 `-SNAPSHOT` 을 붙인다.
+- 운영 빌드(`gradle-prod.yml`)는 `-PlutPlatformVersion=<lutPlatformReleaseVersion>` 으로 정식 버전을 받는다. dev 빌드는 SNAPSHOT 을 받는다.
+- SNAPSHOT 은 캐시하지 않는다(`414999a5`). 캐시된 옛 SNAPSHOT 때문에 새 Facade 메서드가 없다고 CI 가 실패한 적이 있다.
+
+**platform 발행 규칙** (platform `.github/workflows/publish.yml`)
+- `epic/vX.Y.Z` push: `X.Y.Z-SNAPSHOT` 을 덮어써서 발행한다.
+- `main` push: `platformVersion` 정식 버전을 발행하고 `vX.Y.Z` 태그를 만든다.
+- 핫픽스는 `X.Y.Z.N`(N 은 1부터) 으로 발행한다(LUT-699).
+- 그래서 platform 을 함께 바꾸면 platform 을 먼저 push 해야 한다. product 의 dev 빌드가 그 SNAPSHOT 을 받는다.
+
+**본문과 달라진 점**
+- 본문 "향후" 의 "kernel → Maven Central 배포" 는 GitHub Packages 로 바뀌었다.
+- 본문의 `implementation project(':platform:kernel')` 는 이제 쓰지 않는다. 아티팩트 좌표를 쓴다.
+- 서비스 모듈을 나누는 일은 하지 않았다. 지금도 단일 `service` 모듈이다(ADR-006 갱신 절).

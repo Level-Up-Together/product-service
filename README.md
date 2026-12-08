@@ -181,7 +181,13 @@ graph TB
 `docs/adr/` — ADR-001 Multi-Service Monolith · ADR-002 Event-Driven 통신 · ADR-003 Saga · ADR-004 BFF · ADR-005 Gradle Multi-Module 전환 ·
 ADR-006 MSA/Admin Service 전략 · [ADR-007](docs/adr/ADR-007-Flyway%20Per-Database%20Migrations-20261023.md) DB별 Flyway 마이그레이션 ·
 [ADR-008](docs/adr/ADR-008-KPI%20Read%20Model%20via%20Direct%20Read-Only%20SQL-20261023.md) KPI 읽기 모델(읽기 전용 직접 SQL) ·
-[ADR-009](docs/adr/ADR-009-WebSocket%20Redis%20PubSub%20Relay-20261012.md) WebSocket Redis Pub/Sub 릴레이.
+[ADR-009](docs/adr/ADR-009-WebSocket%20Redis%20PubSub%20Relay-20261012.md) WebSocket Redis Pub/Sub 릴레이 ·
+[ADR-010](docs/adr/ADR-010-Internal%20API%20Authentication%20with%20Shared%20Secret%20and%20ALB%20Source%20Restriction-20261208.md) 내부 API 인증(공유 시크릿 + ALB 출발지 제한) ·
+[ADR-011](docs/adr/ADR-011-User%20Content%20Translation%20On%20Demand%20with%20Layered%20Cache-20261208.md) 사용자 글 번역 ·
+[ADR-012](docs/adr/ADR-012-Notification%20and%20Push%20Pipeline%20on%20Redis%20Streams%20without%20Kafka-20261208.md) 알림·푸시 파이프라인(Kafka 없이 Redis Stream) ·
+[ADR-013](docs/adr/ADR-013-Distributed%20Scheduler%20Lock%20with%20ShedLock%20on%20Redis-20261208.md) 스케줄러 분산 락(ShedLock) ·
+[ADR-014](docs/adr/ADR-014-Backward%20Compatible%20API%20and%20Deploy%20Order%20for%20App%20Store%20Releases-20261208.md) API 하위호환·배포 순서.
+ADR-010~014 는 이미 구현된 결정을 2026-12-08 에 사후 기록한 것이다.
 
 도메인 문서: [`FEATURES`](docs/FEATURES.md)(도메인별 비즈니스 규칙) · [`EVENT_FLOWS`](docs/EVENT_FLOWS.md) · [`INTERNAL_API`](docs/INTERNAL_API.md) ·
 [`SUBSCRIPTION_IAP`](docs/SUBSCRIPTION_IAP.md)(인앱결제·구독) · [`KPI_STATS`](docs/KPI_STATS.md)(DAU·KPI 스냅샷) · [`DB_MIGRATION`](docs/DB_MIGRATION.md)(Flyway) ·
