@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -236,6 +237,49 @@ class NotificationPushBadgeIntegrationTest {
     }
 
     @Test
+    @DisplayName("LUT-929: 전체 삭제는 내 알림만 모두 지우고(읽은 것 포함) 아이콘 숫자를 0 으로 맞춘다 — 다른 유저 알림·숫자는 그대로")
+    void deleteAllRemovesOnlyMyNotificationsAndSyncsBadge() throws Exception {
+        saveIosToken(OTHER, OTHER_TOKEN, 1);
+        Long read = saveUnread(USER, "FRIEND_REQUEST", 1L);
+        saveUnread(USER, "FRIEND_REQUEST", 2L);
+        saveUnread(USER, "LUT891_REF", 3L);
+        saveUnread(OTHER, "FRIEND_REQUEST", 4L);
+        tx.executeWithoutResult(
+                status -> notificationRepository.findById(read).orElseThrow().markAsRead());
+
+        int deleted = notificationService.deleteAllNotifications(USER);
+
+        assertThat(deleted).isEqualTo(3);
+        assertThat(notificationsOf(USER)).isZero();
+        assertThat(notificationsOf(OTHER)).isEqualTo(1);
+        // badge-only 푸시는 나에게만, 남은 미읽음 수(0)로
+        ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+        verify(firebaseMessaging).send(captor.capture());
+        assertThat(tokenOf(captor.getValue())).isEqualTo(USER_TOKEN);
+        assertThat(apsBadge(captor.getValue())).isZero();
+        assertThat(badgeCountOf(USER_TOKEN)).isZero();
+        assertThat(badgeCountOf(OTHER_TOKEN)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("LUT-929: 읽은 알림만 있을 때 전체 삭제는 지우기만 하고 badge-only 푸시를 보내지 않는다")
+    void deleteAllWithOnlyReadNotificationsSendsNoBadgePush() throws Exception {
+        Long first = saveUnread(USER, "FRIEND_REQUEST", 1L);
+        Long second = saveUnread(USER, "FRIEND_REQUEST", 2L);
+        tx.executeWithoutResult(
+                status -> {
+                    notificationRepository.findById(first).orElseThrow().markAsRead();
+                    notificationRepository.findById(second).orElseThrow().markAsRead();
+                });
+
+        int deleted = notificationService.deleteAllNotifications(USER);
+
+        assertThat(deleted).isEqualTo(2);
+        assertThat(notificationsOf(USER)).isZero();
+        verify(firebaseMessaging, never()).send(any(Message.class));
+    }
+
+    @Test
     @DisplayName("참조 삭제는 미읽음을 가진 유저마다 각자의 남은 수로 맞춘다")
     void deleteByReferenceSyncsEachOwner() throws Exception {
         saveIosToken(OTHER, OTHER_TOKEN, 0);
@@ -324,6 +368,14 @@ class NotificationPushBadgeIntegrationTest {
                                                 .referenceId(referenceId)
                                                 .build())
                                 .getId());
+    }
+
+    private long notificationsOf(String userId) {
+        return tx.execute(
+                status ->
+                        notificationRepository.findAll().stream()
+                                .filter(n -> n.getUserId().equals(userId))
+                                .count());
     }
 
     private int badgeCountOf(String fcmToken) {

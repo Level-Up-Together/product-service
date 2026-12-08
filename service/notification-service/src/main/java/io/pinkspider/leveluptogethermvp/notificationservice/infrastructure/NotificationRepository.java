@@ -118,6 +118,11 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     int deleteByReference(
             @Param("referenceType") String referenceType, @Param("referenceId") Long referenceId);
 
+    /** LUT-929: 한 유저의 알림을 모두 지운다 (알림 페이지 '전체 삭제' — 읽음·만료 여부와 상관없이, 다른 유저의 알림은 그대로). */
+    @Modifying
+    @Query("DELETE FROM Notification n WHERE n.userId = :userId")
+    int deleteAllByUserId(@Param("userId") String userId);
+
     /** 동일한 사용자, 알림 타입, 참조 ID로 알림이 존재하는지 확인 (업적, 칭호, 미션 자동종료 경고 등 중복 알림 방지용) */
     boolean existsByUserIdAndNotificationTypeAndReferenceId(
             String userId, NotificationType notificationType, Long referenceId);

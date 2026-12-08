@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
@@ -382,6 +383,49 @@ class NotificationControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/notifications : 알림 전체 삭제")
+    void deleteAllNotificationsTest() throws Exception {
+        // given
+        when(notificationService.deleteAllNotifications(anyString())).thenReturn(12);
+
+        // when
+        ResultActions resultActions =
+                mockMvc.perform(
+                                RestDocumentationRequestBuilders.delete("/api/v1/notifications")
+                                        .with(user(MOCK_USER_ID))
+                                        .contentType(MediaType.APPLICATION_JSON))
+                        .andDo(
+                                MockMvcRestDocumentationWrapper.document(
+                                        "알림-09. 알림 전체 삭제",
+                                        preprocessRequest(prettyPrint()),
+                                        preprocessResponse(prettyPrint()),
+                                        resource(
+                                                ResourceSnippetParameters.builder()
+                                                        .tag("Notification")
+                                                        .description(
+                                                                "내 알림을 읽음 여부와 상관없이 모두 삭제 (JWT 토큰 인증"
+                                                                    + " 필요, LUT-929) — 읽지 않은 알림이"
+                                                                    + " 있었으면 앱 아이콘 숫자도 다시 맞춘다")
+                                                        .responseFields(
+                                                                fieldWithPath("code")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("응답 코드"),
+                                                                fieldWithPath("message")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("응답 메시지"),
+                                                                fieldWithPath("value")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description("삭제된 알림 수"))
+                                                        .build())));
+
+        // then
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value").value(12));
+        verify(notificationService).deleteAllNotifications(MOCK_USER_ID);
     }
 
     @Test

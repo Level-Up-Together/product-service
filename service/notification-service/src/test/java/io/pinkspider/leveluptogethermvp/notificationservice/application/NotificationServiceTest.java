@@ -689,6 +689,62 @@ class NotificationServiceTest {
     }
 
     @Nested
+    @DisplayName("deleteAllNotifications 테스트 (LUT-929)")
+    class DeleteAllNotificationsTest {
+
+        @Test
+        @DisplayName("미읽음 알림이 있었으면 모두 지우고, 지운 뒤 다시 센 미읽음 수로 아이콘 숫자를 맞춘다")
+        void deleteAll_withUnread_syncsBadge() {
+            // given — 지우기 전 미읽음 3, 지운 뒤 0
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(3, 0);
+            when(notificationRepository.deleteAllByUserId(TEST_USER_ID)).thenReturn(7);
+
+            // when
+            int result = notificationService.deleteAllNotifications(TEST_USER_ID);
+
+            // then
+            assertThat(result).isEqualTo(7);
+            verify(notificationRepository).deleteAllByUserId(TEST_USER_ID);
+            verify(deviceTokenService).syncBadgeCount(TEST_USER_ID, 0);
+        }
+
+        @Test
+        @DisplayName("지우는 사이 새 알림이 커밋됐으면 0 이 아니라 그 수로 맞춘다")
+        void deleteAll_newNotificationArrivedMeanwhile_syncsToRecount() {
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(2, 1);
+            when(notificationRepository.deleteAllByUserId(TEST_USER_ID)).thenReturn(2);
+
+            notificationService.deleteAllNotifications(TEST_USER_ID);
+
+            verify(deviceTokenService).syncBadgeCount(TEST_USER_ID, 1);
+        }
+
+        @Test
+        @DisplayName("읽은 알림만 있었으면 미읽음 수가 그대로라 아이콘 숫자를 다시 맞추지 않는다")
+        void deleteAll_onlyRead_noBadgeSync() {
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(0);
+            when(notificationRepository.deleteAllByUserId(TEST_USER_ID)).thenReturn(4);
+
+            int result = notificationService.deleteAllNotifications(TEST_USER_ID);
+
+            assertThat(result).isEqualTo(4);
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
+        }
+
+        @Test
+        @DisplayName("지울 알림이 없으면 0 을 돌려주고 아이콘 숫자를 건드리지 않는다")
+        void deleteAll_nothingToDelete() {
+            when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(0);
+            when(notificationRepository.deleteAllByUserId(TEST_USER_ID)).thenReturn(0);
+
+            int result = notificationService.deleteAllNotifications(TEST_USER_ID);
+
+            assertThat(result).isZero();
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
+        }
+    }
+
+    @Nested
     @DisplayName("deleteByReference 테스트")
     class DeleteByReferenceTest {
 

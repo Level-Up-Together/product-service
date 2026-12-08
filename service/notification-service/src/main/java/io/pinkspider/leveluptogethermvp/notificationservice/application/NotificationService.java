@@ -346,6 +346,25 @@ public class NotificationService {
         }
     }
 
+    /**
+     * 알림 전체 삭제 (LUT-929, 알림 페이지 '전체 삭제'). 그 유저의 알림을 읽음·만료 여부와 상관없이 모두 지우고 지운 개수를 돌려준다.
+     *
+     * <p>summary 미읽음 수에 잡히던 알림이 있었을 때만 아이콘 숫자를 다시 맞춘다 — 읽은·만료 알림만 지웠으면 수가 그대로다 (LUT-891, 한 개 삭제와 같은
+     * 규칙). 맞출 값은 0 으로 단정하지 않고 지운 뒤 다시 센다(지우는 사이 새 알림이 커밋됐을 수 있다).
+     */
+    @Transactional(transactionManager = "notificationTransactionManager")
+    public int deleteAllNotifications(String userId) {
+        boolean hadUnread = notificationRepository.countUnreadByUserId(userId) > 0;
+        int count = notificationRepository.deleteAllByUserId(userId);
+        log.info("알림 전체 삭제: userId={}, count={}", userId, count);
+
+        if (hadUnread) {
+            deviceTokenService.syncBadgeCount(
+                    userId, notificationRepository.countUnreadByUserId(userId));
+        }
+        return count;
+    }
+
     // 참조 정보로 알림 삭제 (친구 요청 등 처리 후 알림 제거용)
     @Transactional(transactionManager = "notificationTransactionManager")
     public int deleteByReference(String referenceType, Long referenceId) {
