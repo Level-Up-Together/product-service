@@ -1,6 +1,6 @@
 # 코드 포맷팅 가이드 (Spotless + google-java-format AOSP)
 
-본 저장소(Java/Gradle)는 **Spotless + google-java-format (AOSP style)**으로 자동 포맷팅을 강제합니다. CI에서 `spotlessCheck`가 실패하면 빌드가 깨지고 PR 머지가 불가능합니다.
+본 저장소(Java/Gradle)는 **Spotless + google-java-format (AOSP style)**으로 자동 포맷팅을 강제합니다. dev·운영 배포 워크플로(`gradle-dev.yml`·`gradle-prod.yml`)가 먼저 `spotlessCheck` 를 돌립니다. 실패하면 배포가 멈춥니다(PR 검사 워크플로는 없습니다).
 
 > Frontend 저장소(`level-up-together-frontend`, `level-up-together-admin-frontend`)는 Prettier를 사용합니다. 각 저장소의 `docs/CODE_FORMATTING.md` 참조.
 
@@ -12,6 +12,7 @@
 | 스타일 | AOSP Java Style (4-space, 100 column) |
 | Import 정렬 | ✓ alphabet + group 분리 자동 |
 | 미사용 import 제거 | ✓ |
+| 긴 문자열 줄바꿈 | ✓ (`reflowLongStrings()`) |
 | trailing whitespace 제거 | ✓ |
 | end-with-newline 강제 | ✓ |
 | 제외 경로 | `**/build/**`, `**/build/generated/**` (QueryDSL Q 클래스 포함) |
@@ -120,7 +121,7 @@ Claude가 본 저장소 Java 코드를 작성/수정하면 마지막에 반드�
 → Custom VM Options에 `--add-exports` 라인 누락. 위 3번 재확인.
 
 ### CI에서 `spotlessCheck FAILED`
-→ 로컬에서 `./gradlew spotlessApply` 돌리고 결과를 커밋. PR 다시 push.
+→ 로컬에서 `./gradlew spotlessApply` 돌리고 결과를 커밋. 다시 push 하면 배포 워크플로가 처음부터 돈다.
 
 ### Spotless가 generated 파일(QueryDSL Q 클래스)을 만지려고 함
 → `build.gradle`의 `targetExclude '**/build/**'`로 이미 제외됨. 새 생성 디렉토리가 생기면 같이 추가.

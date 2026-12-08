@@ -1,8 +1,8 @@
 # 다이아 IAP · 구독 결제 레퍼런스 (LUT-354/401/450~453/498~507/600/617)
 
 앱 안 결제 두 종류를 다룬다. 핑크다이아 묶음(소모성, `gamificationservice/diamond`)과 멤버십 구독(자동갱신, `gamificationservice/subscription`)이다.
-서버 검증, 원장, 스토어 서버 알림, 운영 점검을 정리한다. 상점 아이템 구매·할증·잠금은 CLAUDE.md "상점 · 다이아 경제" 절을 본다.
-코드 기준일은 2026-10-29(`epic/v1.1.3`)이다. 시크릿 값은 적지 않는다.
+서버 검증, 원장, 스토어 서버 알림, 운영 점검을 정리한다. 상점 아이템 구매·잠금은 CLAUDE.md "상점 · 다이아 경제" 절을 본다.
+코드 기준일은 2026-12-08(`epic/v1.2.1`)이다. 시크릿 값은 적지 않는다.
 
 ## 0. 한눈에 보기
 
@@ -66,7 +66,6 @@
   - **Google RTDN**: `voidedPurchaseNotification.productType = 2`(일회성 상품)면 `purchaseToken`(Android 구매의 `store_transaction_id`)으로 다이아 환불. `productType` 이 1 이거나 없으면 예전처럼 구독 행을 찾고, 없을 때만 다이아 결제 건을 본다. 카운터 `lut_rtdn_received_total{kind="voided-product"}`, 맞는 결제 건이 없으면 `lut_rtdn_dropped_total{reason="voided_product_unmatched"}`.
   - **내부 API** `POST /api/internal/diamond-payments/{purchaseId}/refund` — 운영자 수동·알림 누락 대비.
   - ⚠ 실제 스토어 환불 알림으로는 아직 확인하지 못했다(샌드박스 환불 테스트 필요). Apple `REFUND_REVERSED`(환불 취소)는 처리하지 않는다 — 회수한 선물을 되돌리지 않는다.
-- ⚠ 이미 처리된 트랜잭션이면, 원래 지급받은 유저와 요청 유저를 대조하지 않고 요청 유저의 잔액으로 `already_processed=true` 를 응답한다. 이때 지급은 없다(LUT-662, 2026-10-30 미수정).
 - RN(`iapService.ts`): 서버 지급이 성공한 뒤에만 `finishTransaction` 을 부른다. 스토어 결제 대기 상한 `STORE_PURCHASE_TIMEOUT_MS` 는 **60초**다(LUT-502, 이전 4분). 늦게 끝난 트랜잭션은 전역 리스너나 앱 재시작 때 `restorePendingPurchases` 가 멱등하게 다시 처리한다.
 - 어드민 결제이력은 `GET /api/internal/diamond-payments` 다. 필터는 `start_at`, `end_at`, `nickname`, `user_id`, `platform`, `bundle_id`, `status`, `page`, `size` 다.
 
@@ -92,6 +91,8 @@
 - 스티펜드(LUT-453): `SubscriptionStipendScheduler` 가 `0 10 0 * * *` UTC 에 권한 보유 구독마다 블루 1개를 지급한다. 멱등 키는 uk `(subscription_id, stipend_date)` 다.
 - 월간 통계 게이팅: `050301`.
 - 피드 구독자 뱃지: `getEntitledUserIds`.
+- 탑 구독자 전용 NPC 대사(LUT-882): `TowerNpcEntryService.isSubscriber` → `isSubscriptionEntitled`. 판정에 실패하면 가린다.
+- 연속 실천 방어권(LUT-723·924): `UserStatsService.entitledOn` — 놓친 그날 끝에 구독 중이었는가(체험·유예 포함).
 
 ## 4. 구매·복원 검증 `POST /api/v1/subscriptions/verify` (LUT-451)
 
@@ -212,7 +213,7 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
 | 메트릭 | 라벨 |
 |---|---|
 | `lut_rtdn_received_total` | `kind` = `test` / `voided` / `voided-product`(LUT-887 일회성 상품 환불) / `subscription-{type}` / `other` |
-| `lut_rtdn_dropped_total` | `reason` = `empty` / `unparseable` / `not_subscription` / `refetch_rejected` |
+| `lut_rtdn_dropped_total` | `reason` = `empty` / `unparseable` / `not_subscription` / `refetch_rejected` / `unknown_product`(LUT-661) / `voided_product_unmatched`(LUT-887) |
 | `lut_google_order_lookup_failed_total` | `reason` = `transient` / `rejected` / `not_found` |
 | `lut_subscription_ledger_rows_written_total` | `source` = `rtdn` / `reconcile` / `daily`(LUT-677 일일 정합 — **0 이 정상**, 양수면 RTDN 경로 이상) |
 
@@ -275,7 +276,7 @@ RTDN 전달이 끊기면(2026-10-17 dev Pub/Sub 구독 만료) 앱을 열거나 
 
 - 결제일은 `occurred_at` 의 날짜 부분이다(UTC 저장값).
 - Android subscriptionsv2 는 통화도 주지 않는다. 그래서 verify·RTDN 경로는 KRW 정가가 된다.
-- **`REFUND` 행** (LUT-663, 2026-11-02): `SubscriptionRefundAmountResolver` 가 금액을 정한다 — ① iOS 는 환불 알림/스냅샷 거래의 `price`(밀리유닛)·`currency`, Android 는 RTDN `voidedPurchaseNotification.orderId` 로 `orders.get` 의 `total`(`STORE`) → ② 같은 거래/주문 ID 의 원 결제 행 금액 → ③ 그 유저의 최신 결제 행 금액 → ④ 없으면 3번 규칙대로 정가(`LIST`). Android REVOKED(12) 알림은 주문 ID 가 없어 ②③ 로 간다. 주문 조회 실패는 `lut_rtdn_order_lookup_failed_total` 에 남고 권한 종료를 막지 않는다. KPI 에서는 음수로 합산된다. ⚠ 두 스토어 알림 모두 부분 환불 금액은 주지 않아 부분 환불도 전액으로 기록된다(예전엔 통화까지 틀렸다 — 달러 결제 환불이 원화 정가로 빠졌다).
+- **`REFUND` 행** (LUT-663, 2026-11-02): `SubscriptionRefundAmountResolver` 가 금액을 정한다 — ① iOS 는 환불 알림/스냅샷 거래의 `price`(밀리유닛)·`currency`, Android 는 RTDN `voidedPurchaseNotification.orderId` 로 `orders.get` 의 `total`(`STORE`) → ② 같은 거래/주문 ID 의 원 결제 행 금액 → ③ 그 유저의 최신 결제 행 금액 → ④ 없으면 3번 규칙대로 정가(`LIST`). Android REVOKED(12) 알림은 주문 ID 가 없어 ②③ 로 간다. 주문 조회 실패는 `lut_google_order_lookup_failed_total` 에 남고 권한 종료를 막지 않는다. KPI 에서는 음수로 합산된다. ⚠ 두 스토어 알림 모두 부분 환불 금액은 주지 않아 부분 환불도 전액으로 기록된다(예전엔 통화까지 틀렸다 — 달러 결제 환불이 원화 정가로 빠졌다).
 - 시드: 월 4,900 / 연 44,000 KRW × ios·android, `effective_from=2026-01-01` (`db/migration/gamification/V1_1_3_010`·`011`). 정가를 바꿀 때는 새 `effective_from` 행을 **추가**한다(삭제 금지). uk 는 `(plan, platform, currency, effective_from)` 다.
 - 다이아 묶음에는 `price_source` 가 없다. 금액이 null 이면 미상이다.
 - 운영 Android 17건(2026-09-20, Play 라이선스 테스터 결제)은 실매출이 아니라서 null 로 두고 백필하지 않기로 했다(LUT-600).

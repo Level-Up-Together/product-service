@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build
 ./gradlew clean build
 
-# Run service + app tests (5,100+ — platform kernel/infra/saga 테스트는 platform 레포에서 별도 실행)
+# Run service + app tests (7,100+ — platform kernel/infra/saga 테스트는 platform 레포에서 별도 실행)
 ./gradlew test
 
 # Run tests by module
@@ -46,7 +46,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Platform shared library** (`../level-up-together-platform`):
 
 - `kernel` — ApiResult, CustomException, Base Entity, Domain Events, **Facade 인터페이스** (UserQueryFacade,
-  GuildQueryFacade, GamificationQueryFacade, MissionQueryFacade)
+  GuildQueryFacade, GamificationQueryFacade, MissionQueryFacade, TowerQueryFacade)
 - `infra` — RedisConfig, JpaAuditingConfig, QueryDslConfig, JwtAuthenticationFilter, RestExceptionHandler,
   CryptoConverter
 - `saga` — SagaOrchestrator, AbstractSagaStep (실행 로그는 메모리에만 — `saga_db` 는 2026-10-29 삭제, ADR-003·LUT-665)
@@ -62,12 +62,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `metaservice`         | meta_db         | 공통 코드, 캘린더, 레벨/출석 보상·길드 레벨 설정, **어드민 서비스 설정 `app_setting`**(LUT-708) (Redis 캐시), 홈 화면 위젯 문장 `widget_message`(LUT-775). 금칙어·콘텐츠 번역 캐시 저장소도 meta_db |
 | `feedservice`         | feed_db         | 피드 (CQRS Read Model), 좋아요, 댓글              |
 | `notificationservice` | notification_db | 알림 생성/조회, FCM 푸시, 실시간(WS), 디바이스 토큰      |
-| `gamificationservice` | gamification_db | 칭호, 업적, 통계, 경험치, 출석, 이벤트, 시즌, **상점/인벤토리/다이아** |
-| `bffservice`          | -               | BFF API 통합, 통합 검색, 홈 화면 위젯 요약(LUT-775) |
+| `gamificationservice` | gamification_db | 칭호, 업적, 통계, 경험치, 출석, 이벤트, 시즌, **상점/인벤토리/다이아**, 구독, 선물하기(LUT-887), 좋아요 주기 업적(LUT-890), 연속 실천·방어권(LUT-717·924) |
+| `bffservice`          | -               | BFF API 통합, 통합 검색, 홈 화면 위젯 요약(LUT-775), 채팅 묶음 번역 `POST /api/v1/translations`(LUT-894) |
 | `noticeservice`       | -               | 공지/안내 (Admin Feign)                          |
 | `supportservice`      | -               | 1:1 문의 + 신고 처리 (Admin Feign)               |
-| `statsservice`        | stats_db        | **지표 집계(IR KPI)** — 유저 일별 활동(DAU 신호) 수집·적재 (LUT-598) + 일별 KPI 스냅샷·코호트 리텐션·코호트 매출 (LUT-601) + 미션 통계 조회 (LUT-790) + 언어별 사용자 수 (LUT-900) |
-| `towerservice`        | tower_db        | **레벨업 탑**(v1.1.5, LUT-629~) — 층(어드민 CRUD·유저 목록, 저장 규칙 7개), 입장·인스턴스 배정·자동 착석(630), 미션 연동·상태 브로드캐스트·자리 기록(632). presence·채팅·NPC·대기열은 후속 티켓 |
+| `statsservice`        | stats_db        | **지표 집계(IR KPI)** — 유저 일별 활동(DAU 신호) 수집·적재 (LUT-598) + 일별 KPI 스냅샷·코호트 리텐션·코호트 매출 (LUT-601) + 첫날 행동별 리텐션 (LUT-779) + 미션 통계 조회 (LUT-790) + 언어별 사용자 수 (LUT-900) |
+| `towerservice`        | tower_db        | **레벨업 탑**(v1.1.5, LUT-629~) — 층(어드민 CRUD·유저 목록, 저장 규칙 7개), 입장·인스턴스 배정·자동 착석(630), 미션 연동·상태 브로드캐스트·자리 기록(632), presence·실시간 위치(631)·채팅/모더레이션(633)·NPC(693)·대기열(701)·방문객(705)·픽셀아트(727) — 상세는 "레벨업 탑" 절 |
 
 ### Transaction Manager (Critical)
 
@@ -148,15 +148,15 @@ All REST endpoints return `ApiResult<T>`:
 
 | Module            | Tests  | Content                                                       |
 |-------------------|--------|---------------------------------------------------------------|
-| `platform:kernel` | 205    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
+| `platform:kernel` | 288    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 5,100  | all service unit + controller tests (2026-10-30)              |
-| `app`             | 34     | `@SpringBootTest` (full context) + 벤치마크/통합 (2026-11-02, LUT-653 이벤트 전파 통합 테스트 추가) |
+| `service`         | 7,009  | all service unit + controller tests (2026-12-08)              |
+| `app`             | 120    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크 (2026-12-08) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
-두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-09-30 기준 INSTRUCTION 91.8% /
-BRANCH 88.0%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하므로 새 조건 로직에는 양쪽 경로 테스트를 함께 작성할 것.
+두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-08 기준 INSTRUCTION 94.5% /
+BRANCH 90.5%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하므로 새 조건 로직에는 양쪽 경로 테스트를 함께 작성할 것.
 분기 공략 시 `jacocoTestReport.xml`의 `<line nr mb cb>`(mb=미커버 분기 수)로 정확한 라인을 찾을 수 있다. app 모듈의 75% 룰은
 `check` 미연결·측정 대상 없음(무효).
 
@@ -284,7 +284,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 **4개 언어 어긋남 정리 (LUT-899)** — 일본어를 나중에 더할 때 빠뜨린 곳들:
 - **문구 번들은 언어마다 키가 같아야 한다** — 한 언어에 키가 없으면 다른 언어로 떨어지지 않고 **키 이름이 그대로** 나간다(`setFallbackToSystemLocale(false)`·기본 언어 없음). `errors_ar` 6개·`messages_ar` 1개가 빠져 있었다. app `I18nBundleKeyParityTest` 가 errors·notifications·messages 의 ko·en·ja·ar·zh 키 집합을 비교한다 — **키를 더할 때 5개 파일 모두에**. ja·ar·zh 파일은 `\uXXXX` 이스케이프(백슬래시 하나 — `I18nUnicodeEscapeTest`).
 - **공통 코드 일본어**: `common_code.code_title_ja`(칸은 예전부터 있었고 값이 없었다 → meta Flyway `V1_2_0_002` 가 dev 45행 기준 id·code_name 일치 행을 채움, 운영에만 있는 코드는 비어 한국어로 나온다) + platform `CommonCodeDto.codeTitleJa`(`getLocalizedTitle` 이 ja·`ja-JP` 처리, 비면 한국어). 공통 코드 Redis 키는 `CommonCodeRedisConfig` 가 **기동마다 DB 전체로 덮어쓰므로** 배포 뒤 따로 지울 필요 없다.
-- **이벤트 API `Accept-Language` 기본값**: `EventController` 가 `defaultValue = "ko"` 였다 → `SupportedLocale.extractLanguageCode`(헤더 없음·4개 밖 = en, 목록이면 첫 언어)로 전역 규칙과 같게.
+- **이벤트 API `Accept-Language` 기본값**: `EventController` 가 `defaultValue = "ko"` 였다 → `SupportedLocale.extractLanguageCode`(헤더 없음·기본 언어 밖 = en, 목록이면 첫 언어)로 전역 규칙과 같게.
 - **어드민 이름 검색은 5개 언어 이름을 본다**(zh 는 LUT-918): 칭호(`TitleRepository` 2개)·이벤트·상점 아이템·다이아 묶음·아이템 구매이력(`DiamondHistoryRepository` 2개) — 예전엔 ko·en 만. 검증은 app `AdminNameSearchQueryIntegrationTest`(H2). 업적·미션·미션 템플릿·카테고리·시즌·칭호/아이템 부여 이력은 원래 한국어만 보던 검색이라 그대로다.
 
 **5번째 기본 언어 — 중국어(간체) `zh` (LUT-918)**: 언어 코드는 `zh` 하나이고 **간체**다. 번체(`zh-TW`·`zh-HK`·`zh-MO`·`zh-Hant`)는 기본 언어가 아니다 — 지금처럼 화면은 영어, 사용자 글만 `X-Content-Language: zh-TW` 로 번체 번역.
@@ -299,7 +299,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 
 ### 콘텐츠 번역 (Google Translation API)
 
-`TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더(4개 밖 기기·브라우저 언어는 `X-Content-Language`, 아래 LUT-895)로 on-demand
+`TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더(기본 언어 밖 기기·브라우저 언어는 `X-Content-Language`, 아래 LUT-895)로 on-demand
 번역, 채팅은 묶음 번역 API(아래 LUT-894). `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`, `GUILD`, `MISSION`, `GUILD_CHAT`, `DM`, `TOWER_CHAT`(이름을 바꾸면 쌓인 캐시를 못 찾는다 — 추가만). 설정: `google.translation.enabled`.
 
 **원문 언어 판정·같은 언어 건너뛰기** (LUT-892): 피드(제목+설명)·피드 댓글·길드 글(제목+본문)·길드 댓글에 `source_locale`(feed_db·guild_db, NULL = 모름).
@@ -312,7 +312,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 |---|---|
 | 앎 + 읽는 사람 언어와 같음 | 캐시·Google 모두 안 봄 → "번역 안 됨"(실제 원문 언어) |
 | 앎 + 다름 | 캐시 → Google |
-| 모름 | ① 그 글의 같은 원문 해시 행이 `content_translation` 에 감지값(`source_locale`)을 갖고 있으면 그것으로 판단 ② 없으면 Google → 응답 `detectedSourceLanguage` 를 `content_translation.source_locale` 에 저장(지역 표기 `zh-TW` 그대로, 4개 밖 언어도). 조회 경로라 피드·길드 표에는 쓰지 않는다 |
+| 모름 | ① 그 글의 같은 원문 해시 행이 `content_translation` 에 감지값(`source_locale`)을 갖고 있으면 그것으로 판단 ② 없으면 Google → 응답 `detectedSourceLanguage` 를 `content_translation.source_locale` 에 저장(지역 표기 `zh-TW` 그대로, 기본 언어 밖 언어도). 조회 경로라 피드·길드 표에는 쓰지 않는다 |
 
 Google 이 읽는 사람 언어로 감지하면 결과 글자가 조금 달라도 "번역 안 됨". 응답 `translation.source_locale` 은 실제 원문 언어(모르면 없음), 언어 비교는 주 언어(`ko-KR` → `ko`)로.
 
@@ -354,7 +354,7 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   목록 안인데 Google 이 400 을 주면 `TranslationService` 가 그 요청을 "번역 안 됨"으로 둔다(오류 없음, error 로그). `TranslationService` 의 대상 언어 검사도 이 목록(`isTranslatable`)이다.
 - 원문 언어 비교·같은 언어 건너뛰기는 그대로 **주 언어**로 — `zh-CN` 글을 `zh-TW` 독자는 번역하지 않는다. 캐시(Redis 키·`content_translation` 행)는 대상 언어별이라 그대로,
   글 삭제 때는 그 글의 DB 행에 있는 대상 언어의 Redis 키까지 지운다(`deleteTranslationCache`).
-- `Mission.hasLocalizedText` 는 4개 밖 언어에 false — 예전엔 `extractLanguageCode` 가 `es` 를 `en` 으로 바꿔 title_en 이 있는 미션을 스페인어 독자에게 번역하지 않았다.
+- `Mission.hasLocalizedText` 는 기본 언어 밖 언어에 false — 예전엔 `extractLanguageCode` 가 `es` 를 `en` 으로 바꿔 title_en 이 있는 미션을 스페인어 독자에게 번역하지 않았다.
 - 비용: 대상 언어가 늘수록 (글 × 언어) 캐시 미스가 는다(티켓 추정 — 10개 언어여도 월 약 32만 자, 무료 한도 50만 자 안).
 
 ### 유저 언어 설정
@@ -392,7 +392,7 @@ public void handleEvent(YourEvent event) { ...}
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
-- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM만 — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 39종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED`·LUT-924 `PRACTICE_SHIELD_USED` 포함)
+- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM/ITEM_PUSH만(ITEM_PUSH 는 아래 "장착 아이템 푸시" 절) — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 39종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED`·LUT-924 `PRACTICE_SHIELD_USED` 포함)
 - GUILD_DM은 수신자가 DM방 열람 중이면 이벤트 자체 미발행 (`DmPresenceService`, Redis TTL 60초, LUT-263)
 - Consumer 재현지화는 외부 발행 타입(INQUIRY_REPLIED, admin-service 발행)만 — 내부 발행분을 재현지화하면 `{1}` 리터럴 노출 (LUT-262)
 - **앱 아이콘 숫자 = 알림 summary `unread_count` 한 출처** (LUT-891): 푸시의 iOS `aps.badge` 는 보내는 순간의 `NotificationRepository.countUnreadByUserId`
@@ -494,7 +494,7 @@ IR 용 KPI(DAU/WAU/MAU·리텐션)의 원천. 예전엔 "앱을 열었다" 신�
   테스트가 깨진다)가 인증된 요청마다 `UserActivityRecorder.recordAsync` → Redis `SADD active:{KST날짜} userId` + `active:{KST날짜}:{deviceType}`(TTL 40일).
   `WebMvcConfig` 가 `ObjectProvider` 로 있을 때만 등록. 경로 `/api/**`·`/jwt/reissue`·`/graphql`, 제외 `/api/internal/**`·`/api/test/**`·`/api/v1/webhooks/**`·`/api/v1/widget/**`(LUT-777 — 홈 화면 위젯은 앱을 열지 않아도 30분마다 부른다, 가드 `WebMvcConfigActivityPathTest`).
   principal 이 userId 문자열인 인증만 인정(anonymousUser 제외). **어떤 예외도 요청을 막지 않는다**(비동기 + try/catch, Redis 장애 구간은 DAU 결측 허용).
-- **언어도 함께 수집** (LUT-900 — 4개 밖 언어 수요 측정): 같은 요청의 언어 = `ContentLocaleResolver.resolve(X-Content-Language, Accept-Language)`(유효한 기기·브라우저 언어의 정규화 값 `es`·`pt`·`zh-TW` …, 없거나 무효면 화면 언어 ko·en·ja·ar — 번역 대상 언어 LUT-895 와 같은 규칙)를
+- **언어도 함께 수집** (LUT-900 — 기본 언어 밖 언어 수요 측정): 같은 요청의 언어 = `ContentLocaleResolver.resolve(X-Content-Language, Accept-Language)`(유효한 기기·브라우저 언어의 정규화 값 `es`·`pt`·`zh-TW` …, 없거나 무효면 화면 언어 ko·en·ja·ar, 중국어 간체 화면은 `zh-CN` — 번역 대상 언어 LUT-895 와 같은 규칙)를
   `SADD active:lang:{KST날짜}:{언어} userId` + 색인 `active:lang:{KST날짜}`(그날 언어 목록 — flush 가 `KEYS`/`SCAN` 없이 키를 찾는다). 언어 기록은 DAU 기록 다음이라 실패해도 DAU 는 남는다.
 - **적재**: `UserActivityFlushScheduler` 00:20 KST → `UserActivityFlushService.flush(date)` 가 집합을 읽어 `user_daily_activity`(user_id×activity_date 유니크, `device_types` 정렬 쉼표) 에 upsert. 멱등. 이어서 `UserLanguageFlushService.flush(date)`(LUT-900)가 `user_daily_language`(user_id×activity_date×language 유니크 — 하루에 언어가 둘일 수 있다)에 없는 행만 넣는다 — **트랜잭션·try/catch 가 따로**라 한쪽 실패가 다른 쪽을 막지 않는다. 수동: `POST /api/internal/stats/activity/flush?date=YYYY-MM-DD`(둘 다, 응답에 `flushed_language_rows` 추가).
 - **설정** `app.stats.activity.enabled`(기본 true) · `excluded-user-ids`(팀원·운영자·QA·E2E 봇 — config-repository 환경별, 운영 20명 LUT-678). 이 목록은 DAU 수집(인터셉터)뿐 아니라 **KPI 전 지표**에서 뺀다(아래). `DeviceTypeResolver` 는 LUT-598 에서 `global/web` 로 이동(user-service 전용 아님).
@@ -586,9 +586,9 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 
 ## Saga Pattern
 
-미션 완료 등 다단계 비즈니스 로직은 `AbstractSagaStep<Context>` 상속하여 `executeInternal` / `compensateInternal`(보상 트랜잭션) 구현. 오케스트레이터는
-`missionservice/saga/MissionCompletionSaga.java` 참고 — Regular/Pinned 분기 + 10단계 step. 새 step 추가 시 `getStepName()`, 보상 로직,
-멱등성 고려 필수. 각 step 은 자기 서비스 트랜잭션 매니저로 따로 커밋한다.
+미션 완료 등 다단계 비즈니스 로직은 `SagaStep<Context>` 를 구현해 `execute` / `compensate`(보상 트랜잭션) 를 둔다. 오케스트레이터는
+`missionservice/saga/MissionCompletionSaga.java` 참고 — Regular/Pinned 분기 + step 클래스 12개(`saga/steps/`). 새 step 추가 시 `getName()`, 보상 로직,
+멱등성 고려 필수. platform `AbstractSagaStep`(`doExecute`/`doCompensate` 템플릿)도 있지만 지금 상속하는 step 은 없다. 각 step 은 자기 서비스 트랜잭션 매니저로 따로 커밋한다.
 **Saga 실행 상태는 DB 에 저장하지 않는다**(오케스트레이터 메모리 로그만, `saga_db` 는 한 번도 쓰이지 않아 2026-10-29 dev·prod 삭제 — ADR-003·LUT-665).
 그래서 요청 처리 중 서버가 종료되면 일부 step 만 반영된 채 남고 복구 기록이 없다 — 긴 작업·외부 호출을 필수 step 에 넣지 말 것.
 
@@ -614,7 +614,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   `MissionExecutionEndedEvent`(완료 = `MissionCompletionSaga.runSaga` 성공 단일 지점 `COMPLETED`, 4시간 자동 종료 = `MissionAutoCompleteScheduler` `AUTO_COMPLETED`, 진행 중 취소 skip = `SKIPPED`)를 낸다 —
   미션 자체 상태 이벤트(`MissionStateChangedEvent`)와 다르다. `TowerMissionEventListener`(AFTER_COMMIT + `fallbackExecution`) → `TowerSeatService.onMissionStarted(userId, TowerMissionInfo)`: 탑에 있으면 미션 중 + 같은 방에
   `USER_STATE{MISSION}` 브로드캐스트(**공개(PUBLIC) 미션만 미션명·카테고리, 나머지는 "미션 중"만**), 없으면 유저 설정 **"탑 자동 착석"**(`user_ui_preference.tower_auto_seat` 기본 켬 + `tower_auto_seat_notice_seen`, `UserQueryFacade.isTowerAutoSeatEnabled`)이 켜진 유저만 자동 착석.
-  `onMissionEnded(userId, completed)`: 완료면 `MISSION_COMPLETED{cheer_window_seconds:10}` 를 먼저 보내고, 자동 착석자·연결 끊긴 유저(`TowerPresenceGateway` — 631 전까지 `DefaultTowerPresenceGateway` 는 전부 연결로 봄)는 퇴장, 연결된 유저는 `USER_STATE{REST}`.
+  `onMissionEnded(userId, completed)`: 완료면 `MISSION_COMPLETED{cheer_window_seconds:10}` 를 먼저 보내고, 자동 착석자·연결 끊긴 유저(`TowerPresenceGateway` = `TowerPresenceService`, Redis presence 의 `connected`)는 퇴장, 연결된 유저는 `USER_STATE{REST}`.
   자정 일괄 MISSED 처럼 이벤트가 없는 경로는 `TowerSeatReconcileScheduler`(5분, ShedLock)가 `MissionQueryFacade.findInProgressMissions` 로 대조해 정리. 탑 밖에서 시작한 미션도 입장하면 미션 중(`TowerEntryService.enter` 가 `findInProgressMission` 조회).
   **실시간은 Redis 릴레이** `TowerRealtimePublisher`(`tower:instance:realtime`) → `TowerRealtimeRelay` → `/topic/tower/instances/{id}`(`TowerRealtimeConfig`, LUT-631 이 ENTER/LEAVE/MOVE 를 같은 토픽에 보탠다).
   `POST /api/v1/tower/vacate`(로그인) = 자리 직접 비우기(미션은 계속, 자동 착석 자리 포함). `GET /api/v1/tower/me`(로그인) = 내 자리 `{seated, floor_number, auto_seated, mission_active}` — 미션 진행 화면 탑 카드(LUT-713)가 앱을 다시 열어도 서버 값으로 그린다. 미션 단위 자리 기록 `tower_mission_seat`(층·자동 착석·응원 수, 응원은 LUT-633 이 `addCheer`) → 완료 응답 `tower_seat{floor_number, auto_seated, cheer_count}`(`TowerQueryFacade`, 탑에 앉지 않았으면 없음).
@@ -917,7 +917,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **API** `GET /api/v1/widget/summary`(로그인, `BffWidgetController`) → `{practice_streak_days, completed_today, server_time(UTC Instant), timezone, messages[{id, start_hour, end_hour, condition, text}], streak_colors[{min_days, max_days, color}]}`.
   `practice_streak_days` = 프로필 값(`GamificationQueryFacade.getPracticeStreak`, 방어권 반영). `completed_today` = 마지막 실천일(유저 `preferred_timezone` 로컬, 없거나 잘못되면 Asia/Seoul)이 오늘 이후인가 — 유저 자정에 false 로 바뀐다.
   연속 실천 조회가 실패하면 0 으로 덮지 않고 오류를 낸다(위젯은 마지막 값 유지). 비로그인 위젯은 서버를 부르지 않는다(앱 고정 문구).
-- **문장은 전부 내려 주고 위젯이 고른다** — 위젯은 서버를 자주 못 부르므로 시간대 경계마다 저장된 목록으로 다시 그린다. `text` 는 Accept-Language(ko·en·ja·ar, 없거나 모르면 en) 문장, 비면 en → ko. `{streak}` 는 위젯이 바꾼다.
+- **문장은 전부 내려 주고 위젯이 고른다** — 위젯은 서버를 자주 못 부르므로 시간대 경계마다 저장된 목록으로 다시 그린다. `text` 는 Accept-Language(ko·en·ja·ar·zh, 없거나 모르면 en) 문장, 비면 en → ko. `{streak}` 는 위젯이 바꾼다.
   같은 시간대·조건에 여러 개면 위젯이 무작위로 하나.
 - **문장 `widget_message`**(meta_db, Flyway `meta/V1_1_6_001` — 초기 8개 = 아침 6~12·낮 12~18·저녁 18~22·밤 22~6 × 완료 전·후): 시간대는 유저 로컬 `[start_hour, end_hour)`(0~23 / 1~24, 같으면 400), **start > end 면 자정을 넘는 구간**(`WidgetHourRange`). 조건 컬럼 이름은 `done_condition`(API 는 `condition`: `NOT_DONE`·`DONE`·`ALL`). ko 필수·120자.
   어드민 내부 API `/api/internal/widget-messages`(`docs/INTERNAL_API.md`) — 목록 응답 `gaps` 가 완료 전·후 각각 활성 문장이 안 걸리는 시각(어드민 "빈 시간대" 경고, LUT-776).
@@ -1033,7 +1033,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   LUT-577/578 이 `Idempotency-Key` 를 빼먹어 미션 생성이 dev 에서 전부 CORS error 였고, 같이 점검하다 `X-Device-Type`(웹 로그아웃 직접
   호출)도 누락된 것을 발견했다(실패를 try/catch 로 삼켜 증상이 안 보였다). **프론트·RN 에 커스텀 헤더를 추가하면 이 목록과
   `SecurityConfigCorsTest.ALLOWED_CLIENT_HEADERS` 에 함께 추가할 것.** 지금 클라이언트 커스텀 헤더: `X-Timezone`·`X-Signup-Token`·`X-Device-Type`·
-  `Idempotency-Key`·`X-Content-Language`(LUT-895 — 4개 밖 기기·브라우저 언어, 빠지면 4개 밖 언어 사용자의 모든 조회가 CORS error). 에러 응답(401/409 등)에는 CORS 필터가 인가 필터보다 앞이라
+  `Idempotency-Key`·`X-Content-Language`(LUT-895 — 기본 언어 밖 기기·브라우저 언어, 빠지면 그 언어 사용자의 모든 조회가 CORS error). 에러 응답(401/409 등)에는 CORS 필터가 인가 필터보다 앞이라
   헤더가 정상 포함된다. `maxAge=3600` 이므로 수정 배포 후에도 브라우저가 최대 1시간 옛 preflight 를 캐시한다 — 검증은 하드 리로드/시크릿 창.
 - **어드민·웹이 이미지 픽셀을 못 읽음 (`crossOrigin` + 403 Invalid CORS request)** (LUT-731): `crossOrigin="anonymous"` 로 이미지를 받으면 브라우저가 Origin 을 붙인다. 전역 CORS(`/**`)는 웹 출처(`oauth2.allowed-origins`)만 허용해 어드민의 탑 마스크 읽기가 403 이었다.
   `SecurityConfig` 가 **`/uploads/**` 만 따로** 등록한다 — 우리 도메인 패턴(`app.cors.uploads.allowed-origin-patterns`, 기본 `https://level-up-together.com:[*]`·`https://*.level-up-together.com:[*]`·localhost) + 웹 출처, GET/HEAD, 쿠키 없음(`SecurityConfigCorsTest`). 어드민 출처는 API 경로에는 여전히 거부.
@@ -1109,7 +1109,7 @@ JWT 발급/만료/슬라이딩 로직의 백엔드·웹·앱별 동작과 환경
 
 소셜 로그인 연동 해제 정합(탈퇴 시 unlink/revoke, 카카오·Apple 수신 웹훅, 콘솔·config 등록 현황): [`docs/SOCIAL_ACCOUNT_LIFECYCLE.md`](docs/SOCIAL_ACCOUNT_LIFECYCLE.md)
 
-**회원 탈퇴에는 유예 기간이 없다** — `MyPageService.withdrawUser` 가 즉시 `WITHDRAWN` + 익명화(soft delete, 행 보존)하고 토큰 무효화·소셜 해제·`UserWithdrawnEvent` 를 낸다. 유일한 "유예"는 **재가입 cool-down**(QA-115, `app.user.withdrawal.cool-down-days` 기본 7일 — 같은 이메일+provider 가 `030001`). 어드민 **즉시 탈퇴**(LUT-584, `POST /api/internal/users/{id}/withdraw` → `withdrawUserByAdmin`)는 같은 정리를 하되 `users.withdrawal_cooldown_exempt=true` 로 cool-down 을 면제해 바로 재가입할 수 있다(`Oauth2Service.findExistingUser` 가 판정). **완전 삭제**(DB 행 제거)는 `docs/scripts/delete_user/`(10개 DB — LUT-691 2026-11-02 현행화, LUT-629 tower_db 추가) — 결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)는 지우지 않는다(유저 결정, 회계·환불 근거). 새 유저 표를 만들면 그 스크립트의 `count/`·`delete/` 에도 넣을 것.
+**회원 탈퇴에는 유예 기간이 없다** — `MyPageService.withdrawUser` 가 즉시 `WITHDRAWN` + 익명화(soft delete, 행 보존)하고 토큰 무효화·소셜 해제·`UserWithdrawnEvent` 를 낸다. 유일한 "유예"는 **재가입 cool-down**(QA-115, `app.user.withdrawal.cool-down-days` 기본 7일 — 같은 이메일+provider 가 `030001`). 어드민 **즉시 탈퇴**(LUT-584, `POST /api/internal/users/{id}/withdraw` → `withdrawUserByAdmin`)는 같은 정리를 하되 `users.withdrawal_cooldown_exempt=true` 로 cool-down 을 면제해 바로 재가입할 수 있다(`Oauth2Service.findExistingUser` 가 판정). **완전 삭제**(DB 행 제거)는 `docs/scripts/delete_user/`(10개 DB — LUT-691 2026-11-02 현행화, 2026-12-08 tower_db·stats_db 빠진 표 보충) — 결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)와 선물 원장 2표(`shop_gift`·`shop_gift_funding`)는 지우지 않는다(유저 결정, 회계·환불 근거). 신고 이력(`content_report`·탑 신고 2표)도 기본은 남긴다. 새 유저 표를 만들면 그 스크립트의 `sql/count/`·`sql/delete/` 에도 넣을 것.
 
 **닉네임 중복은 대소문자를 구분하지 않는다** (LUT-873) — `kiki` 가 있으면 `Kiki`·`KIKI` 로 가입·변경할 수 없다. 닉네임을 정하는 모든 경로(가입 `completeSignup`·중복 확인 API·변경 `updateNickname`·공급자 닉네임 제안·테스트 로그인)가 `UserRepository.existsByNicknameIgnoreCase[AndIdNot]`(JPQL `LOWER()` 비교)를 쓴다 — **대소문자를 구분하는 `existsByNickname` 을 다시 만들지 말 것**. 내 닉네임의 대소문자만 바꾸는 것은 허용(자신 제외 검사). 동시에 들어온 두 요청은 DB 부분 유니크 인덱스 `uk_users_nickname_lower`(`lower(nickname)`, 탈퇴 유저·닉네임 없는 행 제외 — Flyway user `V1_2_0_001`)가 막고, 가입·변경은 바로 flush 해 그 위반을 `NICKNAME_001` 로 돌려준다(`NicknameUniqueIndex`). 인덱스를 만들 때 이미 있던 중복(운영 `kiki`/`Kiki`)은 정리하지 않는다 — 같은 닉네임 중 나중에 가입한 유저를 인덱스 조건에서 뺀다(그 두 유저도 서로의 닉네임과 대소문자만 다른 이름으로는 못 바꾼다). JPQL 은 app `UserNicknameIgnoreCaseQueryIntegrationTest`(H2)가 실제로 돌린다.
 
@@ -1146,5 +1146,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 58개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`).
-README "Internal API" 절도 같은 40개를 서비스별로 요약한다(2026-10-29).
+베이스 경로는 코드 기준 58개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`).
+README "Internal API" 절도 같은 58개를 서비스별로 요약한다(2026-12-08).

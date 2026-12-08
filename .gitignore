@@ -48,6 +48,8 @@ logs
 /docs/deploy.sh.org
 /docs/test.puml
 /docs/*.xlsx
+# 끝난 계획·QA 메모 보관 — 로컬에만 둔다
+/docs/archive/
 
 ### Claude Code ###
 *-command-message*.txt

@@ -26,8 +26,8 @@ ONNX Runtime 기반 NSFW 이미지 자동 검증 시스템 (`global.moderation`)
 
 | Provider          | 클래스                               | 설명                               |
 |-------------------|-----------------------------------|----------------------------------|
-| `none` (기본값)      | `NoOpImageModerationService`      | 비활성화 (dev/test 환경)               |
-| `onnx-nsfw`       | `OnnxNsfwModerationService`       | ONNX Runtime + OpenNSFW2 모델 ($0) |
+| `none` (기본값)      | `NoOpImageModerationService`      | 비활성화 (test·local — dev 는 2026-11-02 부터 `onnx-nsfw`) |
+| `onnx-nsfw`       | `OnnxNsfwModerationService`       | ONNX Runtime + Yahoo open_nsfw 모델 ($0) |
 | `aws-rekognition` | `AwsRekognitionModerationService` | AWS Rekognition (스켈레톤)           |
 
 ### 설정
@@ -67,11 +67,11 @@ Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 - `PinnedMissionExecutionStrategy` / `RegularMissionExecutionStrategy` — 미션 이미지
 - `ChatImageService.uploadGuildChatImage` / `uploadDirectMessageImage` — 길드 채팅·DM 이미지 (LUT-590)
 
-상점 아이템·다이아 묶음 이미지(`ShopItemAdminService`/`DiamondBundleAdminService` — 어드민 내부 API 업로드, 둘 다 `ShopItemImageStorageService` 사용)는 검증 대상이 아니다.
+상점 아이템·다이아 묶음 이미지(`ShopItemAdminService`/`DiamondBundleAdminService` — 어드민 내부 API 업로드, 둘 다 `ShopItemImageStorageService` 사용), 탑 층·NPC 이미지(`TowerFloorImageService`, LUT-635), 위젯 배경(`WidgetMessageImageService`, LUT-797)은 검수 대상이 아니다. `@ModerateImage` 는 위 7곳(채팅 2·이벤트·길드·마이페이지·고정/일반 미션)에만 있다.
 
 ### 에러 코드
 
-**형식 검증(LUT-710)**: 검수보다 먼저 `ImageContentValidator` 가 앞 32바이트의 시그니처(JPEG `FF D8 FF`, PNG, GIF8, RIFF/WEBP, BM, ftyp heic/avif)로 이미지인지 본다. 아니면 `InvalidImageException.notImage()` → **HTTP 400** `000012 error.image.not_image`. 검수 제공자가 `none` 이어도 동작한다. `ImageIO.read` 를 쓰지 않는 이유: WebP·HEIC 를 못 읽어 정상 사진을 거절하고, 전체 디코딩은 검수 모델이 다시 한다. 빈 파일은 저장소의 `error.image.empty` 몫. 어드민 내부 업로드(`ShopItemAdminService.uploadImage`·`DiamondBundleAdminService.uploadImage`)는 `@ModerateImage` 가 없어 서비스에서 직접 호출한다.
+**형식 검증(LUT-710)**: 검수보다 먼저 `ImageContentValidator` 가 앞 32바이트의 시그니처(JPEG `FF D8 FF`, PNG, GIF8, RIFF/WEBP, BM, ftyp heic/avif)로 이미지인지 본다. 아니면 `InvalidImageException.notImage()` → **HTTP 400** `000012 error.image.not_image`. 검수 제공자가 `none` 이어도 동작한다. `ImageIO.read` 를 쓰지 않는 이유: WebP·HEIC 를 못 읽어 정상 사진을 거절하고, 전체 디코딩은 검수 모델이 다시 한다. 빈 파일은 저장소의 `error.image.empty` 몫. `@ModerateImage` 가 없는 업로드(상점 아이템·다이아 묶음·탑 층/NPC·위젯 배경 — `ShopItemAdminService`·`DiamondBundleAdminService`·`TowerFloorImageService`·`WidgetMessageImageService`)는 서비스에서 직접 호출한다.
 
 부적절 이미지 감지 시: `ImageModerationException.blocked()` → **HTTP 400** `000010 error.moderation.inappropriate_image` (LUT-714 — 예전엔 `CustomException` 이라 플랫폼 핸들러가 500 으로 응답했다. `ImageUploadExceptionHandler`(`@Order(HIGHEST_PRECEDENCE)`, 플랫폼 핸들러는 `+1`)가 이 예외 타입들만 가로챈다. 본문 `code`·`message` 는 그대로라 웹(`fetch-client.ts` 가 `message` 표시)·RN 변경 없음)
 검수 불가로 차단 시(`fail-open: false` 일 때만): `ImageModerationException.unavailable()` → **HTTP 503** `000011 error.moderation.unavailable` (LUT-650·714)
@@ -91,7 +91,7 @@ Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 
 - `S3Config` — `S3Client` Bean (`@Profile("prod")`, EC2 IAM Role 자동 인증)
 - `S3ImageProperties` — `app.upload.s3.bucket` + `app.upload.s3.cdn-base-url`
-- S3 키 패턴: `profile/{userId}/{uuid}.ext`, `guild/{guildId}/{uuid}.ext`, `missions/{userId}/{missionId}/{date}_{uuid}.ext`, `events/{uuid}.ext`, `shop-items/{uuid}.ext`, `chats/{guildId}/{userId}/{uuid}.ext`(LUT-590)
+- S3 키 패턴: `profile/{userId}/{uuid}.ext`, `guild/{guildId}/{uuid}.ext`, `missions/{userId}/{missionId}/{date}_{uuid}.ext`, `events/{uuid}.ext`, `shop-items/{uuid}.ext`, `chats/{guildId}/{userId}/{uuid}.ext`(LUT-590), `tower/{kind}/{uuid}.ext`(배경·마스크·NPC·NPC 움직이는 그림·bgm·pixel, LUT-635), `widget/{uuid}.ext`(LUT-797)
 - CDN URL 반환: `https://images.level-up-together.com/{key}`
 
 ### 서비스별 구현체
@@ -110,7 +110,7 @@ Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 각 서비스가 독립된 인터페이스(`*ImageStorageService`)를 정의하며 공유 상위 타입은 없다 — 프로필·길드·미션·이벤트·상점 5종은 동일 패턴(`store`/`delete`/`isValidImage`)을 반복한다.
 채팅(LUT-590)만 검증·파일명 유틸을 로컬/S3 공용 `ChatImageFileValidator` 로 뽑았고, 인터페이스에 `isOwnedBy` 가 추가돼 있다(아래 절).
 
-**캐시 헤더** (LUT-406): 파일명이 UUID 라 콘텐츠가 불변이므로 6종 모두 공격적 캐시를 허용한다 — 로컬은 `*ImageWebConfig` 리소스 핸들러의
+**캐시 헤더** (LUT-406): 파일명이 UUID 라 콘텐츠가 불변이므로 8종(탑·위젯 포함) 모두 공격적 캐시를 허용한다 — 로컬은 `*ImageWebConfig` 리소스 핸들러의
 `setCacheControl(1년, public, immutable)`(Cache-Control 이 이미 있으면 Spring Security 가 기본 no-cache 헤더로 덮지 않는다), S3 는 `putObject` 의
 `Cache-Control: public, max-age=31536000, immutable` 메타데이터. S3 쪽은 신규 업로드부터 적용된다(기존 객체 소급 없음).
 
@@ -160,14 +160,14 @@ medium:missions/{userId}/{missionId}/{executionDate}_{uuid}_medium.{ext} (긴 �
 - **저장 경로** — 로컬(`!prod`) `{app.upload.chat-image.path}/{guildId}/{userId}/{uuid}.{ext}`(yml 기본 `${user.dir}/uploads/chats`, URL `/uploads/chats/...`,
   `ChatImageWebConfig` 가 정적 서빙) / S3(`prod`) 키 `chats/{guildId}/{userId}/{uuid}.{ext}`(`s3-key-prefix`) → CDN URL.
 - **S3 MIME 고정** — 클라이언트 Content-Type 을 쓰지 않고 확장자별 고정 MIME(`ChatImageFileValidator.contentTypeOf`) + `Content-Disposition: inline`
-  으로 저장한다(`photo.jpg` 에 `image/svg+xml` 을 붙여 올려 CDN 이 SVG 로 서빙하는 것 방지). 다른 5종 S3 구현체는 아직 `file.getContentType()` 을 그대로 쓴다.
+  으로 저장한다(`photo.jpg` 에 `image/svg+xml` 을 붙여 올려 CDN 이 SVG 로 서빙하는 것 방지). 프로필·길드·미션·이벤트·상점·탑 6종 S3 구현체는 아직 `file.getContentType()` 을 그대로 쓴다. 위젯(LUT-797)은 확장자에서 정한다.
 - **삭제** — 메시지 삭제(`GuildChatMessage.delete()` / `GuildDirectMessage.delete()`)가 본문을 `[삭제된 메시지입니다]` 로 바꾸고 `imageUrl=null` 로 걷어낸 뒤,
   `ChatImageService.deleteAfterCommit` 이 **삭제 트랜잭션 커밋 후** 원본+변형 파일을 지운다(롤백 시 파일만 사라지는 일 방지, 트랜잭션 밖이면 즉시).
   메시지 발신자 본인 경로(`isOwnedBy`)가 아닌 URL 은 삭제를 건너뛴다(검증 도입 전 저장된 메시지 대비).
 - **DM 본문 완화** — `DirectMessageRequest` 의 본문 `@NotBlank` 를 "본문 또는 사진" `@AssertTrue`(`isContentOrImagePresent`)로 바꿨다(구앱은 항상 본문을
   보내므로 호환). 사진만 보낸 DM 은 대화방 `lastMessageContent` 가 빈 문자열이다(웹이 "사진" 라벨로 표시).
 - **푸시 미리보기** — 본문 없이 사진만 보낸 길드 채팅·DM 은 `NotificationEventListener` 가 빈 본문 대신 `notification.preview.photo`
-  (ko "사진을 보냈습니다." 등 4개 로케일)를 **수신자 locale** 로 현지화해 넣는다(`sendLocalizedNotification`).
+  (ko "사진을 보냈습니다." 등 5개 로케일)를 **수신자 locale** 로 현지화해 넣는다(`sendLocalizedNotification`).
 
 ### 설정
 

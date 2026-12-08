@@ -402,8 +402,8 @@ kafkaTemplate.send("user-service.grant-exp.command", command);
 
 ## Related ADRs
 
-- [ADR-001: Multi-Service Monolith Architecture](./ADR-001-20260130.md)
-- [ADR-002: Event-Driven Cross-Service Communication](./ADR-002-20260130.md)
+- [ADR-001: Multi-Service Monolith Architecture](./ADR-001-Multi-Service%20Monolith%20Architecture-20260130.md)
+- [ADR-002: Event-Driven Cross-Service Communication](./ADR-002-Event-Driven%20Cross-Service%20Communication-20260130.md)
 - (Future) ADR-004: BFF API Aggregation Strategy
 
 ## 갱신 (2026-10-29) — Persistence(`saga_db`) 폐기

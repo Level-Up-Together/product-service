@@ -2,7 +2,7 @@
 
 IR 용 KPI(DAU/WAU/MAU·리텐션·매출·LTV·CAC 분모)를 모으고 적재하고 노출하는 `statsservice` 를 정리한다.
 범위는 활동 신호 수집(`activity/`), 일별 스냅샷·코호트(`kpi/`), Micrometer 지표, 내부 API 다. 어드민 화면·CAC 계산은 admin-service(LUT-602/603) 담당이다.
-Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-cloud.md` 를 본다. 코드 기준일은 2026-10-29(`epic/v1.1.3`)이다.
+Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-cloud.md` 를 본다. 코드 기준일은 2026-12-08(`epic/v1.2.1`)이다.
 
 ## 0. 파이프라인
 
@@ -56,8 +56,8 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
   - 클라이언트 헤더가 우선이고, 없으면 UA 로 추정하며, 최종 폴백은 `web` 이다.
   - 값은 `web`/`ios`/`ipad`/`android` 넷 중 하나다.
 - 언어(LUT-900)는 `ContentLocaleResolver.resolve(X-Content-Language, Accept-Language)` 로 정한다 — 사용자 글 번역 대상 언어(LUT-895)와 같은 규칙.
-  - 유효한 `X-Content-Language`(웹·앱이 기기·브라우저 언어가 4개 밖일 때만 붙인다)가 있으면 그 정규화 값: 주 언어 소문자(`es-MX`→`es`, `pt-BR`→`pt`), 중국어는 번체·간체 유지(`zh-TW`/`zh-CN`), 옛 코드 정리(`iw`→`he`). 형식이 틀렸거나 Google 지원 목록 밖이면 무효.
-  - 없거나 무효면 화면 언어 = `Accept-Language` 를 `ko`·`en`·`ja`·`ar` 로 줄인 값(`LocaleInterceptor` 와 같은 규칙, 모르면 `en`).
+  - 유효한 `X-Content-Language`(웹·앱이 기기·브라우저 언어가 기본 언어 밖일 때만 붙인다)가 있으면 그 정규화 값: 주 언어 소문자(`es-MX`→`es`, `pt-BR`→`pt`), 중국어는 번체·간체 유지(`zh-TW`/`zh-CN`), 옛 코드 정리(`iw`→`he`). 형식이 틀렸거나 Google 지원 목록 밖이면 무효.
+  - 없거나 무효면 화면 언어 = `Accept-Language` 를 `ko`·`en`·`ja`·`ar`·`zh` 로 줄인 값(`LocaleInterceptor` 와 같은 규칙, 모르면 `en`). 중국어 간체 화면(`zh`)은 번역 대상 코드 `zh-CN` 으로 기록한다(`ContentLocaleResolver.translationTarget`, LUT-918).
 
 ### 2.2 Redis (`UserActivityKeys`, `UserActivityRecorder`)
 
@@ -116,7 +116,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - 이유
   - KPI 는 범위 집계(`COUNT DISTINCT`, `GROUP BY`, 기간 합)를 하는 **읽기 모델**이다. 유저 단건 조회 위주인 Facade 로는 N회 호출하거나 DTO 를 키워야 한다.
   - 다른 서비스의 Repository/Service 를 import 하지 않는다는 경계 규칙은 지킨다.
-  - 테이블 스키마에 결합되는 것은 대가로 받아들인다. MSA 로 전환할 때는 이 세 클래스만 이벤트/API 로 바꾸면 된다.
+  - 테이블 스키마에 결합되는 것은 대가로 받아들인다. MSA 로 전환할 때는 `*SourceReader` 클래스(지금 8개)만 이벤트/API 로 바꾸면 된다.
 - 원천 테이블의 컬럼 이름을 바꾸면 리더 SQL 도 함께 고친다. H2 통합 테스트는 없다(`TestDataSourceConfig` 의 H2 는 같은 빈 이름 주입용). **SQL 을 수정하면 dev DB 에서 먼저 실행해 본다.**
 
 ### 3.3 날짜 경계 (`KpiDates`)
@@ -161,7 +161,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - ⚠ `active_subscriptions`·`churned_subscriptions` 는 **현재** `user_subscription` 행으로 계산한다(`started_at` 조건 없음, 유저당 1행 덮어쓰기). 오래된 날짜를 rebuild 하면 그 뒤에 생긴 구독이 섞이거나 갱신된 만료가 반영돼 **과거 값이 근사치**가 된다. 당일 계산값을 정본으로 본다.
 - **스토어 테스트 결제 제외** (LUT-666): 위 표의 구독 지표(`new_subscriptions`~`churned_subscriptions`)·`paying_users`·매출·코호트 매출은 `test_purchase = FALSE` 인 행만 센다(`subscription_payment_history`·`user_subscription`·`diamond_bundle_purchase`). iOS Sandbox(TestFlight·샌드박스 계정)·Google 라이선스 테스터 결제가 여기에 해당한다. 판정 규칙은 `SUBSCRIPTION_IAP.md` §9. 새 결제 쿼리를 추가하면 `GamificationSourceReaderTest.paymentQueriesExcludeTestPurchases` 목록에도 넣는다. 2026-10-29 이전 운영 스냅샷의 매출(58,800원)·결제 유저는 전부 테스트 결제였다 — 핫픽스 배포·백필 뒤 rebuild 로 다시 계산한다.
 - **매출 규칙**
-  - 구독: `price_amount`·`price_currency`·`price_source` 가 모두 NOT NULL 인 행만 더한다. `STORE`/`LIST`/`TRIAL(0)` 이 모두 포함된다. `REFUND` 는 음수다(환불 행 금액은 보통 정가 `LIST`. `SUBSCRIPTION_IAP.md` §9 참고).
+  - 구독: `price_amount`·`price_currency`·`price_source` 가 모두 NOT NULL 인 행만 더한다. `STORE`/`LIST`/`TRIAL(0)` 이 모두 포함된다. `REFUND` 는 음수다(환불 행 금액은 스토어 금액 → 원 결제 행 → 최신 결제 행 → 정가 순, LUT-663. `SUBSCRIPTION_IAP.md` §9 참고).
   - 다이아: `status='PAID'` 이고 금액·통화가 있는 행만 더한다. LUT-887(2026-12-02)부터 스토어 환불 알림·운영자 수동 처리가 결제 건을 `REFUNDED` 로 바꾼다 — 그 건은 **결제한 날의 매출에서 빠진다**(환불일에 음수로 더하는 구독과 다르다). 스냅샷은 매일 어제·그제만 다시 만들므로 그보다 오래된 결제의 환불은 `kpi/rebuild` 로 소급해야 반영된다.
   - 통화 환산: KRW 는 그대로 더한다. 다른 통화는 그 달의 `fx_rate` 가 있을 때만 환산해 더한다. 없으면 `환율 없음 — revenue_krw 에서 제외` warn 로그를 남기고, 원본은 JSON 에만 남긴다.
 
@@ -192,9 +192,9 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - 누적액은 **KRW 결제만** 더한다(`price_currency='KRW'`). 이 경로는 `fx_rate` 를 쓰지 않으므로 외화 결제는 빠진다. 구독은 `price_source` 가 있는 행만 더하고 환불은 음수다. 다이아는 `PAID` 만 더한다.
 - `paying_users` 는 cutoff 전에 금액 > 0 결제를 한 코호트 유저 수다.
 - 응답의 `ltv_krw` 는 `cumulative_revenue_krw ÷ cohort_size`(소수 2자리)다.
-- 스케줄러 한계는 §3.1 ⚠ 를 본다.
+- 스케줄러가 매일 13개월 전 코호트까지 다시 계산한다(§3.1, LUT-660). 수동 rebuild 는 필요 없다.
 
-### 3.8 가입 채널별 가입자 — CAC 분모 (LUT-599/602)
+### 3.7.1 가입 채널별 가입자 — CAC 분모 (LUT-599/602)
 
 - `GET /api/internal/kpi/signups/by-channel?from_month&to_month` 는 스냅샷이 아니라 user_db 를 직접 집계한다.
   - 월 키는 `to_char(created_at + 9h, 'YYYY-MM')` 다.
@@ -242,9 +242,9 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - **시작 대비 완료율은 없다**: 진행 중 취소(skip)가 `started_at` 을 지워 "시작했다가 그만둔 수행"을 DB 에서 셀 수 없다.
 - **사용자별**: 완료 유저 전원을 한 번에 읽고 검색·정렬·페이지는 메모리에서 한다. 닉네임(user_db)·레벨(gamification_db)은 기본 그 페이지 유저만 읽고, 닉네임 검색·닉네임 정렬이면 닉네임을, 레벨 정렬이면 레벨을 전원 읽는다(500명씩). 검색은 닉네임 일부(대소문자 무시) 또는 유저 ID 전체. 공용 닉네임 검색 파사드는 200명에서 잘라 쓰지 않는다. 정렬 `completions`·`timer_minutes`·`last_completed_at`·`nickname`·`level`[`,asc|desc`], 값이 없는 유저는 맨 뒤, 같으면 완료 많은 순 → 최근 완료 순 → ID 순.
 
-### 3.10 언어별 사용자 수 — 4개 밖 언어 수요 (LUT-900, `statsservice/language`)
+### 3.10 언어별 사용자 수 — 기본 언어 밖 언어 수요 (LUT-900, `statsservice/language`)
 
-화면 언어(ko·en·ja·ar)를 더할지 정하려고 기기·브라우저 언어별 사용자를 센다(LUT-896 결정: 수요를 잰 뒤 더한다). LUT-918 부터 중국어(간체)가 화면 언어다 — 기록 값은 예전과 같은 `zh-CN` 이고 `ui_language` 가 true 로 바뀐다(번체 `zh-TW` 는 false). `users.preferred_locale` 은 4개 중 하나만 저장해서 쓸 수 없다. 어드민 KPI 화면이 읽는다.
+화면 언어(지금 ko·en·ja·ar·zh)를 더할지 정하려고 기기·브라우저 언어별 사용자를 센다(LUT-896 결정: 수요를 잰 뒤 더한다). LUT-918 부터 중국어(간체)가 화면 언어다 — 기록 값은 예전과 같은 `zh-CN` 이고 `ui_language` 가 true 로 바뀐다(번체 `zh-TW` 는 false). `users.preferred_locale` 은 화면 언어 5개 중 하나만 저장해서 쓸 수 없다. 어드민 KPI 화면이 읽는다.
 
 - **원천** `user_daily_language`(§2.2·§2.3) — 인증된 요청의 언어(§2.1). 비로그인 방문(탑 방문객·랜딩)은 범위 밖(필요하면 GA4).
 - **조회** `LanguageStatsService` — 스냅샷 없이 요청 때 집계한다. 기간은 KST `from`~`to`(양끝 포함, 최대 400일 — 넘으면 400 `100101`, 잘라서 다른 기간을 답하지 않는다), from>to 는 바꾼다.
@@ -255,13 +255,13 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 | `languages[].users` | 기간 안 그 언어로 기록된 서로 다른 유저 수. **한 유저가 두 언어면 양쪽에 센다**(웹·앱 기기 언어가 다를 때) — 그래서 `share` 합이 1 을 넘을 수 있다 |
 | `languages[].share` | users ÷ total_users (0~1, 소수 넷째 자리 반올림) |
 | `languages[].avg_dau` | 기간 일평균 그 언어 유저 수 = 일별 유저 수 합 ÷ **기간 일수**(기록 시작 전 날짜도 0 으로 든다 — `data_since` 이후로 기간을 잡을 것). 소수 둘째 자리 반올림 |
-| `languages[].ui_language` | 화면 언어 4개 중 하나인가 |
+| `languages[].ui_language` | 화면 언어 5개(ko·en·ja·ar·zh-CN) 중 하나인가 |
 | `languages` 순서 | users 내림차순, 같으면 언어 코드 순 |
 | `daily[]` | 기간의 **모든 날짜 × `languages` 의 모든 언어**(0 포함) — 날짜 오름차순, 언어는 `languages` 순서 |
 | `data_since` | 언어 기록 첫 날짜(기간과 무관한 전체 최소값), 없으면 null — 그 전 날짜는 0 으로 나온다 |
 
 - **제외 유저**: 인터셉터가 기록하지 않고(DAU 와 같음), 조회 때도 `NOT IN (:excluded)` 로 뺀다 — 목록에 나중에 더한 유저의 지난 기록도 빠진다(KPI 와 같은 규칙). 빈 목록은 센티널 `__none__`(`ExcludedUsers`).
-- **헤더 없는 4개 언어 사용자도 센다**(분모): 4개 밖 언어 비율 = 그 언어 users ÷ total_users.
+- **헤더 없는 기본 언어 사용자도 센다**(분모): 기본 언어 밖 언어 비율 = 그 언어 users ÷ total_users.
 - 쿼리는 JPQL(`UserDailyLanguageRepository`)이고 app `UserDailyLanguageQueryIntegrationTest`(H2)가 실제로 돌린다.
 
 ## 4. 내부 API (`X-Internal-Api-Key`)
@@ -347,6 +347,6 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
       curl -s -X POST -H "X-Internal-Api-Key: $KEY" "$BASE/api/internal/kpi/rebuild?from=<D1>&to=<D2>"
       ```
    3. 응답의 `from`/`to` 가 요청과 다르면 정규화된 것이다(어제까지로 자르기·400일 상한).
-4. **LTV 곡선 갱신**: 매월 초에 코호트 범위를 덮는 rebuild 를 1회 돌린다(§3.1 ⚠). 확인은 `SELECT cohort_month, month_n, cumulative_revenue_krw FROM cohort_revenue ORDER BY 1,2;` 로 한다.
+4. **LTV 곡선 갱신**: 매일 00:40 스케줄러가 13개월 전 코호트까지 다시 계산한다(§3.1, LUT-660) — 수동 rebuild 는 필요 없다. 확인은 `SELECT cohort_month, month_n, cumulative_revenue_krw FROM cohort_revenue ORDER BY 1,2;` 로 한다.
 5. **외화 매출**: 로그에 `환율 없음 — revenue_krw 에서 제외: month=…, currency=…` 가 보이면 `fx_rate(rate_month, currency, krw_per_unit)` 행을 넣고, 그 달 범위를 rebuild 한다.
 6. **파라미터 오류**: 형식이 틀린 호출은 HTTP 400 + `100101`/`100102` 여야 한다. 500 이 나오면 어드바이스가 적용되는 패키지 범위를 점검한다.

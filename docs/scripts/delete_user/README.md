@@ -1,6 +1,6 @@
 # 사용자 데이터 일괄 삭제 스크립트
 
-특정 사용자의 데이터를 9개 DB(product 8개 + `admin_db`)에서 일괄 삭제합니다. `meta_db` 는 유저 데이터가 없습니다. **결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)는 지우지 않습니다**(LUT-691 결정 2026-11-02 — 회계·환불 대응 근거). 평상시 탈퇴는 `MyPageService.withdrawUser` 의 익명화(soft delete)이고, 이 스크립트는 완전 삭제가 꼭 필요할 때만 쓴다.
+특정 사용자의 데이터를 10개 DB(product 9개 + `admin_db`)에서 일괄 삭제합니다. `meta_db` 는 유저 데이터가 없습니다. **결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)는 지우지 않습니다**(LUT-691 결정 2026-11-02 — 회계·환불 대응 근거). 평상시 탈퇴는 `MyPageService.withdrawUser` 의 익명화(soft delete)이고, 이 스크립트는 완전 삭제가 꼭 필요할 때만 쓴다.
 
 > ⚠️ **주의**: 모든 옵션은 destructive 작업입니다. dev에서 검증 후 prod에 적용하고, 실행 전 `--dry-run`으로 영향 범위를 반드시 확인하세요.
 
@@ -20,11 +20,13 @@ docs/scripts/delete_user/
     │   ├── notification_db.sql
     │   ├── gamification_db.sql
     │   ├── stats_db.sql
+    │   ├── tower_db.sql
     │   └── admin_db.sql
     └── count/                    # 사전 검증용 (영향 row 수 출력)
         ├── user_db.sql
         ├── mission_db.sql
         ├── ...
+        ├── tower_db.sql
         └── admin_db.sql
 ```
 
@@ -37,20 +39,21 @@ docs/scripts/delete_user/
 | **guild_db** | `guild_member`, `guild_member_daily_point`, `guild_invitation`, `guild_post`, `guild_post_comment`, `guild_join_request`(requester 행 삭제 · `processed_by` 는 NULL), `guild_experience_history`(`contributor_id` 를 NULL — 길드 이력은 보존) | `user_id`, `inviter_id/invitee_id`, `author_id`, `requester_id`, (NULL) `processed_by`·`contributor_id` |
 | **chat_db** | `guild_chat_participant`, `guild_chat_read_status`, `guild_chat_message`, `guild_direct_conversation`, `guild_direct_message` | `user_id`, `sender_id`, `user_id_1/2` |
 | **feed_db** | `activity_feed`, `feed_comment`, `feed_like`, `feed_comment_like` | `user_id` |
-| **notification_db** | `notification`, `notification_preference`, `device_token` | `user_id` |
+| **notification_db** | `notification`, `notification_preference`, `device_token` · **보존**: 어드민 푸시 발송 이력 `admin_push_campaign`(LUT-508 — 일부 대상 발송이면 `target_user_ids` JSON 에 user_id 가 남는다) | `user_id` |
 | **gamification_db** | `user_experience`, `user_stats`, `user_title`, `user_achievement`, `user_category_experience`, `experience_history`, `attendance_record`, `season_reward_history`, `daily_mvp_history`, `daily_mvp_category_stats`, `user_item`, `item_grant`, `item_push_send_log`, `user_diamond`, `diamond_history`, `subscription_stipend`, `shop_gift_restriction`, `shop_gift_restriction_log`(LUT-887), `like_given_log`(LUT-890 — 누른 사람 기준), `practice_shield_log`(LUT-924) · **보존**: `user_subscription`, `subscription_payment_history`, `diamond_bundle_purchase`, 선물 원장 `shop_gift`·`shop_gift_funding`(LUT-887 — 결제 환불 때 받는 사람 아이템을 회수하는 근거, `sender_id`·`recipient_id`) | `user_id` |
-| **stats_db** | `user_daily_activity` (스냅샷 표는 집계라 유저 행 없음 — 과거 DAU 를 맞추려면 `kpi/rebuild`) | `user_id` |
+| **stats_db** | `user_daily_activity`, `user_daily_language`(LUT-900), `first_day_retention`(LUT-779) (스냅샷 표는 집계라 유저 행 없음 — 과거 DAU 를 맞추려면 `kpi/rebuild`) | `user_id` |
+| **tower_db** | `tower_occupant`(빈 `tower_instance` 는 닫음), `tower_user_state`, `tower_mission_seat`, `tower_floor_visit`, `tower_chat_log`, `tower_npc_entry`(→ 그 글에 달린 신고는 FK CASCADE) · **보존**: 신고 이력 `tower_visitor_report`, `tower_npc_entry_report` | `user_id`, (보존) `reporter_user_id`·`reporter_key = 'u:{uid}'` |
 | **admin_db** | `customer_inquiry`, `featured_player`, (선택) `content_report` | `user_id`, `reporter_id`, `target_user_id` |
 | meta_db | (해당 없음) | - |
 
-2026-11-02(LUT-691) 전 엔티티 대조로 현행화했다(84개 엔티티·9개 DB). 새 유저 표를 만들면 해당 DB 의 `count/`·`delete/` 두 파일에 같이 넣을 것. 남는 흔적: 다른 사용자 행에 복사된 닉네임·프로필 스냅샷(채팅·피드·미션 댓글·MVP 이력)은 그 행이 남는 한 유지되고, 피드·댓글의 `like_count`/`comment_count` 비정규화 값은 갱신되지 않는다. `meta_db.content_translation` 의 번역 캐시는 user_id 로 못 찾는다.
+2026-11-02(LUT-691) 전 엔티티 대조로 현행화했다(84개 엔티티·9개 DB). 2026-12-08 에 tower_db(LUT-629~)·stats_db(LUT-779·900) 빠진 표를 채웠다(엔티티 111개·10개 DB). 새 유저 표를 만들면 해당 DB 의 `count/`·`delete/` 두 파일에 같이 넣을 것. 남는 흔적: 다른 사용자 행에 복사된 닉네임·프로필 스냅샷(채팅·피드·미션 댓글·MVP 이력)은 그 행이 남는 한 유지되고, 피드·댓글의 `like_count`/`comment_count` 비정규화 값은 갱신되지 않는다. `meta_db.content_translation` 의 번역 캐시는 user_id 로 못 찾는다.
 
 ### 정책 결정이 필요한 항목 (기본 미삭제)
 
 | 항목 | 위치 | 기본 동작 |
 |---|---|---|
 | **길드 마스터인 길드** | `guild_db.guild.master_id` | 미삭제 — `delete/guild_db.sql`이 사전에 해당 길드 목록 출력 → 마스터 위임/통째 삭제/보존 중 수동 결정 |
-| **신고 이력** | `admin_db.content_report` (reporter_id, target_user_id) | 미삭제 — 감사용 보존 권장. 필요 시 `delete/admin_db.sql`의 주석 해제 |
+| **신고 이력** | `admin_db.content_report` (reporter_id, target_user_id) · `tower_db.tower_visitor_report`(reporter_user_id) · `tower_db.tower_npc_entry_report`(reporter_key `u:{uid}`) | 미삭제 — 감사용 보존 권장. 필요 시 `delete/admin_db.sql`·`delete/tower_db.sql` 의 주석 해제. NPC 글 신고를 지워도 글의 `report_count` 는 그대로다 |
 | **결제 기록** | `gamification_db.user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase` | **미삭제(결정 완료, LUT-691 2026-11-02)** — 회계·환불·스토어 분쟁 대응 근거. `user_id` 는 그대로 남지만 users 행이 없어 사람을 특정할 수 없다. 스토어 키 유니크 제약도 유지돼 같은 스토어 구독을 다른 계정이 이어받는 규칙(LUT-507)이 그대로 동작한다. `user_diamond`·`diamond_history` 는 지운다(구매 사실은 `diamond_bundle_purchase` 에 남는다) |
 
 ## 환경별 DB 위치
@@ -161,13 +164,14 @@ DBS='feed_db notification_db' PGPASSWORD=... DB_HOST=... ./delete_user.sh <uuid>
      -F custom -f backup_user_$(date +%Y%m%d).dump
    ```
 6. **길드 마스터 처리** — `guild_db` SQL이 사전에 마스터 길드 목록을 출력하므로 그 결과를 보고 정책 결정
-7. **Redis 캐시 정리** — DB 삭제 후 Redis 키도 함께 정리:
+7. **Redis 캐시 정리** — DB 삭제 후 Redis 키도 함께 정리. Spring 캐시 키는 `캐시이름::키` 형식이다(`RedisConfig` 의 `defaultCacheConfig`, 접두어 설정 없음):
    ```bash
    USER_ID='abc-123-uuid'
-   redis-cli --scan --pattern "userProfile:$USER_ID"        | xargs -r redis-cli del
-   redis-cli --scan --pattern "friendIds:$USER_ID"          | xargs -r redis-cli del
-   redis-cli --scan --pattern "userTitleInfo:$USER_ID"      | xargs -r redis-cli del
-   redis-cli --scan --pattern "userSessions:$USER_ID"       | xargs -r redis-cli del
+   redis-cli --scan --pattern "userProfile::$USER_ID"       | xargs -r redis-cli del
+   redis-cli --scan --pattern "userFriendIds::$USER_ID"     | xargs -r redis-cli del
+   redis-cli --scan --pattern "userTitleInfo::$USER_ID"     | xargs -r redis-cli del
+   redis-cli --scan --pattern "userExists::$USER_ID"        | xargs -r redis-cli del
+   redis-cli --scan --pattern "userSessions:$USER_ID"       | xargs -r redis-cli del   # 캐시가 아니라 직접 쓰는 키(콜론 하나)
    # OAuth 세션 (session:* 는 hash, 직접 매칭 어려움 — TTL 만료 대기 또는 별도 정리)
    ```
 
@@ -176,7 +180,7 @@ DBS='feed_db notification_db' PGPASSWORD=... DB_HOST=... ./delete_user.sh <uuid>
 | 시나리오 | 명령 |
 |---|---|
 | QA 테스트 계정 정리 (dev) | `--dry-run` → 결과 확인 → 실제 실행 |
-| 회원 탈퇴 처리 (수동, 임시) | App에서 회원 탈퇴 API 미구현 시 임시 운영 도구로 사용 |
+| 완전 삭제 요청 (수동) | 평상시 탈퇴는 `MyPageService.withdrawUser` 의 익명화다. 행까지 지워야 할 때만 쓴다 |
 | GDPR/개인정보 삭제 요청 | 백업 후 실제 삭제, 신고 이력은 보존 (`content_report` 미삭제 기본 동작) |
 | 잘못 생성된 테스트 계정 | `--yes` 자동 모드로 일괄 처리 |
 

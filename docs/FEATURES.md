@@ -74,6 +74,8 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 - 응답: 완료 응답에 `milestone_bonus_exp`/`milestone_count`(미도달 시 필드 생략). 월간 캘린더(`/executions/monthly`)에
   `daily_rewards: { "yyyy-MM-dd": [ {type: ATTENDANCE|DAILY_MISSION_MILESTONE, exp, milestone?} ] }` — 경험치 이력(EVENT=출석,
   DAILY_MISSION_MILESTONE)을 (날짜·출처·sourceId) 순합으로 복원(환수된 건은 합 ≤ 0 이라 제외). `daily_exp` 는 유지(구버전 폴백).
+  같은 응답의 `shielded_dates[]` = 그 달 연속 실천 방어권으로 덮인 날(유저 `preferred_timezone` 로컬 날짜, 조회 실패는 빈 목록, LUT-924),
+  `daily_missions[날짜][].translation` = 내가 만들지 않은 미션의 이름 번역(제목만, LUT-914).
 - 스케줄러 자동 종료(4시간 초과, 목표 없는 레거시) EXP 는 `autoCompleteExp(base-exp)` = `min(설정값, timedExp(240)=144)` — 설정 120 은
   그대로 120 이다(LUT-696 전엔 96 으로 클램프). "정상 완료의 절반" 패널티를 유지하려면 config `mission.execution.base-exp` 를 72 로 내릴 것(코드 변경 불필요).
 - 길드 EXP 는 유저 EXP 와 같은 값(체크 10)이라 길드 포인트(`floor(min(일 EXP,60)/10)`)는 체크 6개로 상한 6점. 마일스톤 보너스는 길드 EXP 에 포함하지 않는다.
@@ -126,10 +128,10 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 
 가입 직후 미션 0개인 빈 화면 대신 **누르면 바로 시작되는 추천 미션**을 준다(웹 환영 모달·미션 탭 빈 화면 LUT-784, 어드민 관리 LUT-783).
 
-- 표 `recommended_mission`(mission_db, Flyway `mission/V1_1_6_001`): 이름 ko(필수)·en·ja·ar · 카테고리 ID(meta_db, FK 없음) · `execution_mode` TIMED·SIMPLE · 타이머 목표 분(1~240, 체크는 NULL — DB 제약) · 이모지 · 활성 · 순서.
+- 표 `recommended_mission`(mission_db, Flyway `mission/V1_1_6_001`): 이름 ko(필수)·en·ja·zh·ar(zh 는 LUT-918) · 카테고리 ID(meta_db, FK 없음) · `execution_mode` TIMED·SIMPLE · 타이머 목표 분(1~240, 체크는 NULL — DB 제약) · 이모지 · 활성 · 순서.
   초기 6개(물 한 잔·5분 독서·10분 산책·책상 정리·5분 스트레칭·오늘 할 일 3개 — 카테고리 1·5·10 은 dev·prod 같은 ID).
 - `GET /api/v1/missions/recommended`(로그인) — 켜진 것만 순서대로, 이름은 Accept-Language(비면 한국어).
-- `POST /api/v1/missions/recommended/{id}/start`(로그인, `Idempotency-Key` 선택) — **한 트랜잭션**에서 내 미션 생성(일반·공개·`source=USER` — 미션북 다이아 없음, 이름 4개 언어 복사, 꺼진 카테고리는 빼고 생성, 생성 한도 20개 동일) + 오늘 수행 시작.
+- `POST /api/v1/missions/recommended/{id}/start`(로그인, `Idempotency-Key` 선택) — **한 트랜잭션**에서 내 미션 생성(일반·공개·`source=USER` — 미션북 다이아 없음, 이름 5개 언어 복사, 꺼진 카테고리는 빼고 생성, 생성 한도 20개 동일) + 오늘 수행 시작.
   진행 중인 미션이 있으면 기존 시작과 같은 오류이고 만든 미션도 롤백된다(생성 이벤트는 AFTER_COMMIT 이라 안 나감). 체크 미션도 시작만 — 완료는 기존 완료 API. 없거나 꺼진 추천 **404** `050501`. 응답 `{mission, execution}`(기존 미션 조회·시작 응답 모양).
   멱등 키는 미션 생성과 같은 표·규칙(`MissionIdempotencyService.runOnce`) — 재요청은 저장된 응답, 본문을 못 읽으면 미션만(실행 null).
 - `POST /api/v1/missions/recommended/{id}/complete`(로그인, `Idempotency-Key` 선택, LUT-803) — **체크(SIMPLE) 추천 전용 원탭 완료**: 내 미션 생성 + 오늘 수행 시작 + 완료를 한 요청에서 한다.
@@ -154,7 +156,7 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
   미션북 추가(`createMissionFromTemplate`) 양쪽에서 호출
 - 카운트 쿼리: `MissionRepository.countActivePersonalByCreatorId(creatorId)` — `type=PERSONAL AND isDeleted=false` + **본인 참여 상태
   PENDING/ACCEPTED/IN_PROGRESS** 만(완료·이탈·실패 제외 → "나의 미션" 목록과 같은 정의)
-- 초과 시: `CustomException("050104", "error.mission.creation_limit_exceeded")` (i18n ko/en/ja/ar)
+- 초과 시: `CustomException("050104", "error.mission.creation_limit_exceeded")` (i18n ko/en/ja/ar/zh)
 - 미션북에서 추가한 미션(`source=SYSTEM, type=PERSONAL, creatorId=본인`)도 카운트에 포함
 
 ## Feed Visibility at Execution (피드 공개범위)
@@ -283,6 +285,7 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 
 **통계·스트릭**: 총 완료 수 −1(Saga 로 완료된 수행만 — 자동 종료(`is_auto_completed`)는 애초에 올리지 않았다). 연속 실천·활동 스트릭은 그날의 첫 실천·첫 활동이 값을 바꾸기 직전 상태를
 `user_stats.practice_undo_state`·`streak_undo_state` 에 남겨 두었다가(방어권 사용 포함), 취소 뒤 그날(유저 로컬) 다른 미션 완료가 없으면 그 값으로 되돌린다. 그날 출석했으면 활동 스트릭은 그대로 둔다.
+연속 실천을 되돌리면 그 실천 뒤로 덮였던 방어일 기록(`practice_shield_log`)도 지운다(LUT-924, 다시 덮이면 새로 남는다).
 
 **되돌리지 않는 것**: 레벨, 레벨업 다이아·알림·피드, 업적·칭호, 미션북 다이아, 탑의 "오늘 완료" 흔적. 지운 피드에 달렸던 좋아요·댓글 수 통계도 그대로다.
 
@@ -392,7 +395,8 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 
 ## Browse-First (비로그인 열람) — QA-110/QA-111
 
-비로그인 상태에서도 홈/피드/길드의 GET 요청을 허용 (작성/수정/삭제는 인증 필요). `SecurityConfig`에서 `HttpMethod.GET`만 `permitAll`로 화이트리스트:
+비로그인 상태에서도 홈/피드/길드의 GET 요청을 허용 (작성/수정/삭제는 인증 필요). `SecurityConfig`에서 `HttpMethod.GET`만 `permitAll`로 화이트리스트.
+예외: 탑(방문객)·NPC 쪽지·채팅 묶음 번역은 POST·DELETE 도 비로그인 허용이다(LUT-630·633·701·705·738·760·894 — 아래 두 번째 목록).
 
 ```
 /api/v1/bff/home, /api/v1/bff/home/mvp (LUT-252), /api/v1/bff/guild/list, /api/v1/bff/guild/{guildId}
@@ -405,6 +409,19 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 /api/v1/notices, /api/v1/notices/{id} (QA-117)
 /api/v1/rankings, /rankings/{missions,streaks,achievements,realtime}, /rankings/level, /rankings/level/** (LUT-297)
 /api/v1/shop-items (LUT-350), /api/v1/diamond-bundles (LUT-356)
+/api/v1/bff/season/current, /api/v1/bff/season/{seasonId} (LUT-804)
+/api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/chat, /tower/chat/reactions,
+/tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
+```
+
+GET 이 아닌 비로그인 허용(방문객이 쓰는 탑·NPC 쪽지·채팅 묶음 번역):
+
+```
+POST   /api/v1/tower/floors/*/enter, /tower/leave (LUT-630)
+POST   /api/v1/tower/instances/*/chat, /tower/instances/*/reactions (LUT-633), /tower/instances/*/move-in (LUT-738)
+POST   /api/v1/tower/npcs/*/entries, /tower/npcs/entries/*/reports (LUT-760)
+DELETE /api/v1/tower/queue/* (LUT-701)
+POST   /api/v1/translations (LUT-894 — 탑 채팅 방문객)
 ```
 
 - `GET /api/v1/guilds/my` 는 `{guildId}` permitAll 보다 **먼저** `authenticated()` 로 선언돼 있다(QA-201 — 리터럴 `my` 가 `{guildId}` 에 매칭돼 인증을 우회하던 문제).
@@ -415,7 +432,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 ## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
 
 국적 칸이 없던 자리에 **사용자가 직접 고른 국가**를 둔다(로그인 IP 국가 `users.last_login_country_code` 는 접속 위치라 쓰지 않는다).
-**국가를 고르고 "국기 표시"를 켠 사람만** 1단계 화면(프로필·피드 글·댓글·랭킹·길드원·탑 이름표)의 닉네임 옆에 국기가 보인다. 2단계(채팅·DM·알림·친구 목록 등)는 LUT-905.
+**국가를 고르고 "국기 표시"를 켠 사람만** 1단계 화면(프로필·피드 글·댓글·랭킹·길드원·탑 이름표)의 닉네임 옆에 국기가 보인다. 2단계(채팅·DM·친구 목록·게시판 등)는 LUT-905 — 알림 목록은 대상 아님.
 
 - **저장**: `users.country_code`(ISO 3166-1 alpha-2 대문자, NULL = 안 고름) · `users.show_country_flag`(기본 false). DB CHECK 두 개(대문자 두 글자 · 국가 없이 표시 금지). 탈퇴 익명화 때 지운다.
 - **설정 API** `PUT /api/v1/mypage/country {country_code, show_country_flag}` → `{country_code, show_country_flag}`(내 값).
@@ -473,6 +490,8 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 - **캐시**: `todayPlayers`·`todayPlayersByCategory`(2분)·`seasonMvpData`(10분)는 `UserProfileChangedEvent`(국기 설정도 낸다) 때 `HomeCacheEvictListener.handleProfileChanged` 가 비운다(`fallbackExecution` — 레벨업 재발행 경로).
 - **넣지 않은 곳**: 알림 목록(보낸 사람 필드가 없고 닉네임은 문장 안), 레벨 외 랭킹 `RankingResponse`(닉네임이 늘 null), 보낸 친구 요청(닉네임 없음), 관리자·내부 API, 일별 MVP 기록(어드민 전용).
 
+## Signup Token Flow (QA-108) — 회원가입 흐름
+
 OAuth 콜백 시점에 `Users` row를 곧바로 INSERT하지 않고 **임시 signup token**으로 Redis 세션을 만든다. 닉네임/약관 동의가 모두 완료된 시점에 비로소 INSERT → 중도 이탈 시 잔여 row가 남지 않는다.
 
 - `SignupTokenService` (TTL 30분, Redis)
@@ -484,8 +503,9 @@ OAuth 콜백 시점에 `Users` row를 곧바로 INSERT하지 않고 **임시 sig
   getter `isNewUser()` 라 JSON 키는 `new_user` — REST Docs `Oauth2ControllerTest` 기준)
 - 가입 완료: `POST /oauth/complete-signup` — 헤더 `X-Signup-Token` + 본문 `CompleteSignupRequestDto`(`nickname` 2~10자, `agreed_terms[]`,
   optional `device_type`·`device_id`·`preferred_locale`, LUT-599 optional `utm_source/medium/campaign`·`invite_code`) → users INSERT + JWT(`CreateJwtResponseDto`)
-  - 서버 검증 순서(`Oauth2Service.completeSignup`): 필수 약관 전부 동의(LUT-366) → 닉네임 중복(`NICKNAME_001`) → 같은 (provider, email) 활성 유저 존재
-    (`error.signup.already_completed`). `preferred_locale` 은 지원 언어면 요청값, 아니면 세션값(QA-207)
+  - 서버 검증 순서(`Oauth2Service.completeSignup`): 필수 약관 전부 동의(LUT-366) → 예약 닉네임(`NICKNAME_006`, LUT-705) → 닉네임 중복, 대소문자 무시
+    (`NICKNAME_001`, LUT-873) → 같은 (provider, email) 활성 유저 존재(`error.signup.already_completed`). 저장 직후 flush 해 부분 유니크 인덱스
+    `uk_users_nickname_lower` 위반(동시 가입)도 `NICKNAME_001` 로 돌려준다. `preferred_locale` 은 지원 언어면 요청값, 아니면 세션값(QA-207)
   - 유입 채널(`signup_channel` 등)은 클라이언트가 아니라 `SignupChannelPolicy` 가 결정해 1회 기록(규칙은 CLAUDE.md "가입 유입 채널")
 - 토큰 생존 확인: `GET /oauth/signup-session/check` (헤더 `X-Signup-Token`, 새로고침·재진입용 `{valid}`)
 - 닉네임 중복 체크: `GET /api/v1/mypage/nickname/check` (비인증 허용)
@@ -515,7 +535,7 @@ return userStatsRepository.findByUserId(userId).orElseThrow(...);
 | Creator 빈 | 호출 지점 | 중복 시 |
 |---|---|---|
 | `UserStatsCreator` (LUT-538) | `UserStatsService.getOrCreateUserStats` | 재조회 |
-| `UserAchievementCreator` (LUT-538) | `AchievementService.getOrCreateUserAchievement` | 재조회 |
+| `UserAchievementCreator` (LUT-538·719) | `AchievementService.getOrCreateUserAchievement` | `ON CONFLICT DO NOTHING` — 0행이면 false → 재조회 |
 | `AttendanceRecordCreator` | `AttendanceService.checkIn` | 재조회 후 `alreadyCheckedIn` 응답 |
 | `GuildMemberDailyPointCreator` | `GuildPointService.findOrCreateDaily` | 재조회 |
 | `UserItemCreator` | `UserItemService.grantItem` | `null` 반환(중복 지급 스킵) |
@@ -523,4 +543,6 @@ return userStatsRepository.findByUserId(userId).orElseThrow(...);
 | `DailyMissionInstanceCreator` (id 반환) | `CreateNextPinnedInstanceStep.createWithRetry` | seq 재조회 후 최대 3회 재시도 |
 
 LUT-539 미표기 행은 전부 LUT-539 에서 전환. 미션 생성 멱등 키 선점(`MissionIdempotencyTxService`, LUT-577)도 같은 이유로 REQUIRES_NEW 다.
+경합이 잦은 지점은 insert 를 `ON CONFLICT DO NOTHING` 네이티브 쿼리로 해 중복 키 ERROR 로그를 없앤다(LUT-719 — catch 로 흡수해도 Hibernate·log4jdbc 가 중복마다 ERROR 를 남긴다).
+반환 행 수(1/0)로 생성 여부를 안다. 같은 방식: `like_given_log`(LUT-890)·`practice_shield_log`(LUT-924)·`shop_gift_restriction`(LUT-887)·`tower_floor_visit`(LUT-634)·NPC 글 신고(LUT-760).
 트레이드오프: 내부 트랜잭션이 먼저 커밋되므로 호출자가 이후 실패하면 생성된 행은 남는다 — 빈 행·멱등 행만 이 방식으로 만들 것.

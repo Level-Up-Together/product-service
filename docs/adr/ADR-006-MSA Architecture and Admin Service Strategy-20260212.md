@@ -1,7 +1,7 @@
 # ADR-006: MSA Architecture and Admin Service Strategy
 
 **Date:** 2026-02-12
-**Status:** Proposed
+**Status:** Accepted (일부 구현) — 2026-12-08 진행 상황은 맨 아래 "갱신 (2026-12-08)" 참고
 **Deciders:** Backend Team
 
 ## Context
@@ -404,5 +404,18 @@ MSA 전환 시 HomeBanner/FeaturedContent 엔티티는 admin-service(별도 레�
 
 - ADR-001: Multi-Service Monolith Architecture (기반 아키텍처)
 - ADR-005: Gradle Multi-Module Migration (Phase 1 완료)
-- (Future) ADR-007: 순환 의존 제거 전략
-- (Future) ADR-008: AWS 인프라 구성
+- 예정이던 "ADR-007 순환 의존 제거 전략"·"ADR-008 AWS 인프라 구성"은 쓰지 않았다. 실제 ADR-007 은 DB별 Flyway, ADR-008 은 KPI 읽기 모델이다.
+
+## 갱신 (2026-12-08) — 로드맵 진행 상황
+
+위 "전환 로드맵 요약" 표는 2026-02-12 계획 그대로 둔다. 2026-12-08 코드 기준 실제 상태는 다음과 같다.
+
+| 단계 | 실제 상태 |
+|------|----------|
+| **Phase 1** | ✅ 완료 (ADR-005) |
+| **Phase 2** | 일부 — 다른 서비스 Repository·Service 직접 참조는 platform kernel 의 Facade 인터페이스로 바꿨다(2026-02-15). Entity·Enum import 는 남아 있어 서비스별 Gradle 모듈로는 나누지 않았다. 지금도 단일 `service` 모듈이다 |
+| **Phase 3** | ✅ 완료 — 서비스마다 `/api/internal/**` 내부 API 를 둔다(베이스 경로 58개, `docs/INTERNAL_API.md`) |
+| **Phase 4** | ✅ 완료 — Admin Backend 는 별도 레포 `admin-service` 이고 Feign 으로 내부 API 를 부른다. 공유 시크릿 `X-Internal-Api-Key` 로 양쪽을 인증한다(LUT-244·686) |
+| **Phase 5** | 미착수 — 이 레포 빌드에는 Gateway·Discovery 의존성이 없다. 운영은 ALB 가 Host 로 product·admin 을 나누고 내부 API 출발지를 막는다(LUT-673) |
+| **Phase 6** | 대부분 완료 — EC2 2대 + ALB + RDS + Redis 에 배포하고, 이미지는 S3 + CloudFront 로 서빙한다. 이미지 검수는 Rekognition 외에 jar 동봉 ONNX 모델(`onnx-nsfw`, LUT-651)도 고를 수 있다(`docs/IMAGE_INFRA.md`) |
+| **Phase 7** | 방향 변경 — 결제·구독은 별도 서비스가 아니라 `gamificationservice` 안의 shop·diamond·subscription 패키지로 들어갔다(`docs/SUBSCRIPTION_IAP.md`) |

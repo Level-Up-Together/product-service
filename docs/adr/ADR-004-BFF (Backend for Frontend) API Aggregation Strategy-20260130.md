@@ -403,6 +403,6 @@ GET /api/v1/bff/home?fields=feeds,rankings,myGuilds
 
 ## Related ADRs
 
-- [ADR-001: Multi-Service Monolith Architecture](./ADR-001-20260130.md)
-- [ADR-002: Event-Driven Cross-Service Communication](./ADR-002-20260130.md)
-- [ADR-003: Saga Pattern for Distributed Transactions](./ADR-003-20260130.md)
+- [ADR-001: Multi-Service Monolith Architecture](./ADR-001-Multi-Service%20Monolith%20Architecture-20260130.md)
+- [ADR-002: Event-Driven Cross-Service Communication](./ADR-002-Event-Driven%20Cross-Service%20Communication-20260130.md)
+- [ADR-003: Saga Pattern for Distributed Transactions](./ADR-003-Saga%20Pattern%20for%20Distributed%20Transactions-20260130.md)
