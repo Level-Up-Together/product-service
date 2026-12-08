@@ -395,6 +395,7 @@ public void handleEvent(YourEvent event) { ...}
 ① 카테고리 off면 전부 스킵 → ② DB 저장 (유저 preferredLocale로 **발송 시점 현지화**) → ③ Redis Pub/Sub
 `notification:realtime` → WebSocket `/user/queue/notifications` 실시간 릴레이 → ④ `pushEnabled` && 방해금지 아님이면
 **알림 행 커밋 뒤**(afterCommit, LUT-891) Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`(FCM).
+스트림은 넣을 때마다 24시간보다 오래된 기록을 함께 자른다(XADD `MINID ~`, LUT-930 — product `AppPushMessageProducer`·admin `InquiryReplyPushPublisher` 둘 다. 소비해도 스트림 기록은 지워지지 않는다).
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
