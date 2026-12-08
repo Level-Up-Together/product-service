@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.pinkspider.global.exception.MessagingSendFailException;
+import io.pinkspider.global.messaging.PushMetrics;
 import io.pinkspider.global.messaging.dto.AppPushMessageDto;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -31,6 +32,8 @@ class AppPushMessageProducerTest {
     @Mock private StringRedisTemplate stringRedisTemplate;
 
     @Mock private ObjectMapper objectMapper;
+
+    @Mock private PushMetrics pushMetrics;
 
     @Mock private StreamOperations<String, Object, Object> streamOperations;
 
@@ -60,6 +63,7 @@ class AppPushMessageProducerTest {
             // then
             verify(objectMapper).writeValueAsString(dto);
             verify(streamOperations).add(any(StringRecord.class), any(XAddOptions.class));
+            verify(pushMetrics).published(true);
         }
 
         @Test
@@ -73,6 +77,7 @@ class AppPushMessageProducerTest {
             // when & then
             assertThatThrownBy(() -> appPushMessageProducer.sendMessage(dto))
                     .isInstanceOf(MessagingSendFailException.class);
+            verify(pushMetrics).published(false);
         }
 
         @Test
@@ -88,6 +93,7 @@ class AppPushMessageProducerTest {
             // when & then
             assertThatThrownBy(() -> appPushMessageProducer.sendMessage(dto))
                     .isInstanceOf(MessagingSendFailException.class);
+            verify(pushMetrics).published(false);
         }
     }
 

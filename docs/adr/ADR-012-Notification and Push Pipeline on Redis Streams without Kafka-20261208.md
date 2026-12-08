@@ -105,6 +105,7 @@ ADR-002 는 서비스 간 통신을 Spring Events 로 정하고 "MSA 전환 시 
 | 서버 두 대의 consumer 이름이 겹침 | 호스트명 기반 이름 `consumer-{hostname}` (QA-224) |
 | 내부 발행 푸시를 컨슈머가 다시 현지화해 `{1}` 노출 | 재현지화 대상은 `EXTERNALLY_PUBLISHED_TYPES` 만 (LUT-262) |
 | 중복 이벤트로 같은 알림이 두 번 생김 | `requiresDeduplication` 타입은 존재 조회 + DB 제약, insert 는 REQUIRES_NEW (LUT-539) |
+| 처리량·실패율을 몰라 유실·재시도 필요성을 판단할 수 없음 | LUT-931 지표(`/showmethemoney/prometheus`): `lut_push_stream_published_total{result}`·`lut_push_consumed_total{result=sent\|skipped\|failed}`·`lut_push_fcm_sent_total`·`lut_push_fcm_failed_total{code}`(FCM `MessagingErrorCode` 이름, 모르면 `UNKNOWN`) 카운터 + `lut_push_stream_length`(XLEN)·`lut_push_stream_pending`(XPENDING) 게이지(30초 캐시, 실패 NaN). 배지만 맞추는 silent push 는 세지 않는다 |
 
 ## Alternatives Considered
 
