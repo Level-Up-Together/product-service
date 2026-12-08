@@ -29,8 +29,17 @@ public class PushMetrics {
     /** 소비 결과 — 보낼 대상·내용이 없어 건너뛰었다. */
     public static final String CONSUMED_SKIPPED = "skipped";
 
-    /** 소비 결과 — 처리 중 예외로 끝났다. */
+    /** 소비 결과 — 다시 해도 소용없는 실패(형식 오류 등)로 끝났다. 확인 처리한다. */
     public static final String CONSUMED_FAILED = "failed";
+
+    /** 소비 결과 — 일시 실패라 확인하지 않고 다시 처리 대상으로 남겼다(LUT-932). */
+    public static final String CONSUMED_RETRY = "retry";
+
+    /** 소비 결과 — 적재 뒤 너무 오래돼 보내지 않고 확인했다(LUT-932). */
+    public static final String CONSUMED_STALE = "stale";
+
+    /** 소비 결과 — 여러 번 받아도 처리하지 못해 포기하고 확인했다(LUT-932). */
+    public static final String CONSUMED_EXHAUSTED = "exhausted";
 
     /** FCM 오류 코드를 알 수 없을 때의 라벨 값. */
     public static final String UNKNOWN_CODE = "UNKNOWN";

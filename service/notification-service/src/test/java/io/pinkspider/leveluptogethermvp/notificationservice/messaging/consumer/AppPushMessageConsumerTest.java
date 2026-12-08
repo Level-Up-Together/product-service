@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,6 +17,7 @@ import io.pinkspider.global.messaging.dto.AppPushMessageDto;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.FcmPushService;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationService;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.PushMessageRequest;
+import io.pinkspider.leveluptogethermvp.notificationservice.messaging.AppPushStream;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +28,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.RecordId;
+import org.springframework.data.redis.core.StreamOperations;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AppPushMessageConsumer 테스트")
@@ -39,15 +45,30 @@ class AppPushMessageConsumerTest {
 
     @Mock private PushMetrics pushMetrics;
 
+    @Mock private StringRedisTemplate stringRedisTemplate;
+
+    @Mock private StreamOperations<String, Object, Object> streamOperations;
+
+    private static final long NOW = 1_765_000_000_000L;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private AppPushMessageConsumer consumer;
 
     @BeforeEach
+    @SuppressWarnings({"unchecked", "rawtypes"})
     void setUp() {
+        lenient()
+                .when(stringRedisTemplate.opsForStream())
+                .thenReturn((StreamOperations) streamOperations);
         consumer =
                 new AppPushMessageConsumer(
-                        fcmPushService, notificationService, objectMapper, pushMetrics);
+                        fcmPushService,
+                        notificationService,
+                        objectMapper,
+                        pushMetrics,
+                        stringRedisTemplate,
+                        () -> NOW);
     }
 
     private MapRecord<String, String, String> toRecord(AppPushMessageDto message) throws Exception {
@@ -189,5 +210,135 @@ class AppPushMessageConsumerTest {
         verify(fcmPushService).sendToTopic(eq("guild-1"), any());
         verify(fcmPushService).sendToUsers(eq(List.of("a", "b")), any());
         verify(pushMetrics, org.mockito.Mockito.times(2)).consumed(PushMetrics.CONSUMED_SENT);
+    }
+
+    // ---- LUT-932: 처리 뒤 확인(XACK) · 다시 처리 · 오래된 메시지 ----
+
+    private MapRecord<String, String, String> withId(AppPushMessageDto message, long ageMillis)
+            throws Exception {
+        return toRecord(message).withId(RecordId.of(NOW - ageMillis, 0L));
+    }
+
+    @Test
+    @DisplayName("LUT-932: 보낸 메시지는 확인(XACK)한다")
+    void sent_isAcknowledged() throws Exception {
+        MapRecord<String, String, String> record =
+                withId(AppPushMessageDto.forUser(USER_ID, "t", "b"), 1_000);
+
+        consumer.onMessage(record);
+
+        verify(fcmPushService).sendToUser(eq(USER_ID), any());
+        verify(streamOperations)
+                .acknowledge(AppPushStream.STREAM_KEY, AppPushStream.GROUP_NAME, record.getId());
+    }
+
+    @Test
+    @DisplayName("LUT-932: 형식 오류·payload 없음은 다시 해도 소용없어 확인하고 끝낸다")
+    void permanentFailures_areAcknowledged() {
+        MapRecord<String, String, String> invalid =
+                MapRecord.create(STREAM_KEY, Map.of("payload", "{not json"))
+                        .withId(RecordId.of(NOW, 1L));
+        MapRecord<String, String, String> empty =
+                MapRecord.create(STREAM_KEY, Map.of("other", "x")).withId(RecordId.of(NOW, 2L));
+
+        consumer.onMessage(invalid);
+        consumer.onMessage(empty);
+
+        verify(streamOperations)
+                .acknowledge(AppPushStream.STREAM_KEY, AppPushStream.GROUP_NAME, invalid.getId());
+        verify(streamOperations)
+                .acknowledge(AppPushStream.STREAM_KEY, AppPushStream.GROUP_NAME, empty.getId());
+    }
+
+    @Test
+    @DisplayName("LUT-932: 일시 실패(예외)는 확인하지 않고 다시 처리 대상으로 남긴다")
+    void transientFailure_isLeftPending() throws Exception {
+        MapRecord<String, String, String> record =
+                withId(AppPushMessageDto.forUser(USER_ID, "t", "b"), 1_000);
+        doThrow(new RuntimeException("DB down"))
+                .when(fcmPushService)
+                .sendToUser(eq(USER_ID), any());
+
+        consumer.onMessage(record);
+
+        verify(pushMetrics).consumed(PushMetrics.CONSUMED_RETRY);
+        verify(streamOperations, never())
+                .acknowledge(
+                        anyString(), anyString(), org.mockito.ArgumentMatchers.<RecordId>any());
+    }
+
+    @Test
+    @DisplayName("LUT-932: 적재 뒤 10분이 지난 메시지는 보내지 않고 확인한다")
+    void stale_isAcknowledgedWithoutSending() throws Exception {
+        MapRecord<String, String, String> record =
+                withId(
+                        AppPushMessageDto.forUser(USER_ID, "t", "b"),
+                        AppPushMessageConsumer.STALE_AFTER.toMillis() + 1);
+
+        consumer.onMessage(record);
+
+        verify(fcmPushService, never()).sendToUser(anyString(), any());
+        verify(pushMetrics).consumed(PushMetrics.CONSUMED_STALE);
+        verify(streamOperations)
+                .acknowledge(AppPushStream.STREAM_KEY, AppPushStream.GROUP_NAME, record.getId());
+    }
+
+    @Test
+    @DisplayName("LUT-932: 정확히 10분 된 메시지는 아직 보낸다")
+    void exactlyStaleBoundary_isSent() throws Exception {
+        consumer.onMessage(
+                withId(
+                        AppPushMessageDto.forUser(USER_ID, "t", "b"),
+                        AppPushMessageConsumer.STALE_AFTER.toMillis()));
+
+        verify(fcmPushService).sendToUser(eq(USER_ID), any());
+    }
+
+    @Test
+    @DisplayName("LUT-932: 다시 처리할 때는 외부 발행 타입의 in-app 저장을 다시 하지 않는다")
+    void redelivery_skipsInAppSave() throws Exception {
+        AppPushMessageDto message =
+                AppPushMessageDto.builder()
+                        .userId(USER_ID)
+                        .title("문의 답변")
+                        .body("환불 문의")
+                        .notificationType(NotificationType.INQUIRY_REPLIED.name())
+                        .data(Map.of("inquiry_id", "42"))
+                        .build();
+
+        consumer.handle(withId(message, 70_000), true);
+
+        verify(notificationService, never()).saveInquiryRepliedInApp(anyString(), any(), any());
+        verify(fcmPushService).sendToUser(eq(USER_ID), any());
+    }
+
+    @Test
+    @DisplayName("LUT-932: 첫 처리에서는 외부 발행 타입의 in-app 저장을 한다")
+    void firstDelivery_savesInApp() throws Exception {
+        AppPushMessageDto message =
+                AppPushMessageDto.builder()
+                        .userId(USER_ID)
+                        .title("문의 답변")
+                        .body("환불 문의")
+                        .notificationType(NotificationType.INQUIRY_REPLIED.name())
+                        .data(Map.of("inquiry_id", "42"))
+                        .build();
+
+        consumer.handle(withId(message, 1_000), false);
+
+        verify(notificationService).saveInquiryRepliedInApp(USER_ID, 42L, "환불 문의");
+    }
+
+    @Test
+    @DisplayName("LUT-932: 확인(XACK)이 실패해도 예외를 밖으로 내지 않는다")
+    void acknowledgeFailure_isSwallowed() throws Exception {
+        MapRecord<String, String, String> record =
+                withId(AppPushMessageDto.forUser(USER_ID, "t", "b"), 1_000);
+        when(streamOperations.acknowledge(
+                        AppPushStream.STREAM_KEY, AppPushStream.GROUP_NAME, record.getId()))
+                .thenThrow(new RuntimeException("redis down"));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> consumer.onMessage(record))
+                .doesNotThrowAnyException();
     }
 }
