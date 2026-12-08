@@ -396,6 +396,7 @@ public void handleEvent(YourEvent event) { ...}
 `notification:realtime` → WebSocket `/user/queue/notifications` 실시간 릴레이 → ④ `pushEnabled` && 방해금지 아님이면
 **알림 행 커밋 뒤**(afterCommit, LUT-891) Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`(FCM).
 스트림은 넣을 때마다 24시간보다 오래된 기록을 함께 자른다(XADD `MINID ~`, LUT-930 — product `AppPushMessageProducer`·admin `InquiryReplyPushPublisher` 둘 다. 소비해도 스트림 기록은 지워지지 않는다).
+소비는 **처리 뒤 확인(XACK)** 이다(LUT-932 — 예전 auto-ack 는 배포·재시작 때 푸시를 잃었다): 일시 실패(예외)는 대기 목록에 남고 30초 워치독의 `PushStreamRecovery` 가 60초 넘게 남은 메시지를 XCLAIM 해 다시 처리한다(3번 받으면 포기, 적재 뒤 10분 지나면 보내지 않음, 다시 처리 땐 INQUIRY_REPLIED in-app 저장 생략). 형식 오류·대상 없음은 바로 확인. **소비자에서 다시 해도 소용없는 실패를 예외로 던지지 말 것** — 대기 목록에 남아 3번 반복된다. FCM 토큰별 실패는 `FcmPushService` 가 삼키므로 다시 보내지 않는다.
 지표(LUT-931, `global/messaging/PushMetrics`·`PushStreamMetrics`): `lut_push_stream_published_total{result}`·`lut_push_consumed_total{result}`·`lut_push_fcm_sent_total`·`lut_push_fcm_failed_total{code}` + 게이지 `lut_push_stream_length`·`lut_push_stream_pending`(30초 캐시). 라벨은 고정 집합만 — 새 결과 값을 더할 때도 상수로.
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
