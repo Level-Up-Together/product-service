@@ -26,8 +26,8 @@ import org.springframework.data.redis.stream.Subscription;
 @RequiredArgsConstructor
 public class RedisStreamConfig {
 
-    private static final String STREAM_KEY = "stream:app-push";
-    private static final String GROUP_NAME = "app-push-group";
+    static final String STREAM_KEY = "stream:app-push";
+    static final String GROUP_NAME = "app-push-group";
     private static final long WATCHDOG_INTERVAL_SECONDS = 30;
 
     private final RedisConnectionFactory redisConnectionFactory;

@@ -396,6 +396,7 @@ public void handleEvent(YourEvent event) { ...}
 `notification:realtime` → WebSocket `/user/queue/notifications` 실시간 릴레이 → ④ `pushEnabled` && 방해금지 아님이면
 **알림 행 커밋 뒤**(afterCommit, LUT-891) Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`(FCM).
 스트림은 넣을 때마다 24시간보다 오래된 기록을 함께 자른다(XADD `MINID ~`, LUT-930 — product `AppPushMessageProducer`·admin `InquiryReplyPushPublisher` 둘 다. 소비해도 스트림 기록은 지워지지 않는다).
+지표(LUT-931, `global/messaging/PushMetrics`·`PushStreamMetrics`): `lut_push_stream_published_total{result}`·`lut_push_consumed_total{result}`·`lut_push_fcm_sent_total`·`lut_push_fcm_failed_total{code}` + 게이지 `lut_push_stream_length`·`lut_push_stream_pending`(30초 캐시). 라벨은 고정 집합만 — 새 결과 값을 더할 때도 상수로.
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)

@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.notificationservice.messaging.consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.pinkspider.global.enums.NotificationType;
+import io.pinkspider.global.messaging.PushMetrics;
 import io.pinkspider.global.messaging.dto.AppPushMessageDto;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.FcmPushService;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationService;
@@ -36,6 +37,7 @@ public class AppPushMessageConsumer
     private final FcmPushService fcmPushService;
     private final NotificationService notificationService;
     private final ObjectMapper objectMapper;
+    private final PushMetrics pushMetrics;
 
     @Override
     public void onMessage(MapRecord<String, String, String> record) {
@@ -43,15 +45,14 @@ public class AppPushMessageConsumer
             String payload = record.getValue().get("payload");
             if (payload == null) {
                 log.warn("Redis Stream 메시지 payload가 null: id={}", record.getId());
+                pushMetrics.consumed(PushMetrics.CONSUMED_SKIPPED);
                 return;
             }
             AppPushMessageDto message = objectMapper.readValue(payload, AppPushMessageDto.class);
             log.info("Redis Stream 메시지 수신: id={}, message={}", record.getId(), message);
 
-            // 외부 서비스(admin-service)에서 들어온 type별 후속 처리 (QA-94: in-app DB 저장)
             handleExternalNotificationType(message);
 
-            // QA-94: 일부 type은 사용자 locale로 push 텍스트 i18n 재구성
             String[] localizedText = localizePushTextIfNeeded(message);
             String title = localizedText != null ? localizedText[0] : message.getTitle();
             String body = localizedText != null ? localizedText[1] : message.getBody();
@@ -64,27 +65,34 @@ public class AppPushMessageConsumer
                             message.getClickAction(),
                             message.getData());
 
-            // 토픽 기반 전송
-            if (message.getTopic() != null && !message.getTopic().isEmpty()) {
-                fcmPushService.sendToTopic(message.getTopic(), pushRequest);
-                return;
-            }
-
-            // 여러 사용자 전송
-            List<String> userIds = message.getUserIds();
-            if (userIds != null && !userIds.isEmpty()) {
-                fcmPushService.sendToUsers(userIds, pushRequest);
-                return;
-            }
-
-            // 단일 사용자 전송
-            if (message.getUserId() != null && !message.getUserId().isEmpty()) {
-                fcmPushService.sendToUser(message.getUserId(), pushRequest);
-            }
-
+            pushMetrics.consumed(
+                    send(message, pushRequest)
+                            ? PushMetrics.CONSUMED_SENT
+                            : PushMetrics.CONSUMED_SKIPPED);
         } catch (Exception e) {
             log.error("푸시 메시지 처리 실패: record={}", record.getId(), e);
+            pushMetrics.consumed(PushMetrics.CONSUMED_FAILED);
         }
+    }
+
+    /** 토픽 → 여러 유저 → 한 유저 순으로 대상을 골라 보낸다. 대상이 없으면 false. */
+    private boolean send(AppPushMessageDto message, PushMessageRequest pushRequest) {
+        if (message.getTopic() != null && !message.getTopic().isEmpty()) {
+            fcmPushService.sendToTopic(message.getTopic(), pushRequest);
+            return true;
+        }
+
+        List<String> userIds = message.getUserIds();
+        if (userIds != null && !userIds.isEmpty()) {
+            fcmPushService.sendToUsers(userIds, pushRequest);
+            return true;
+        }
+
+        if (message.getUserId() != null && !message.getUserId().isEmpty()) {
+            fcmPushService.sendToUser(message.getUserId(), pushRequest);
+            return true;
+        }
+        return false;
     }
 
     /**

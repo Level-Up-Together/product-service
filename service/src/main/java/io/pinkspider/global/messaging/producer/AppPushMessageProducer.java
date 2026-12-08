@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.pinkspider.global.api.ApiStatus;
 import io.pinkspider.global.exception.MessagingSendFailException;
+import io.pinkspider.global.messaging.PushMetrics;
 import io.pinkspider.global.messaging.dto.AppPushMessageDto;
 import java.time.Duration;
 import java.util.Map;
@@ -32,6 +33,7 @@ public class AppPushMessageProducer {
 
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
+    private final PushMetrics pushMetrics;
 
     /** 푸시 알림 메시지를 Redis Stream에 발행 */
     public void sendMessage(AppPushMessageDto appPushMessageDto) {
@@ -44,6 +46,7 @@ public class AppPushMessageProducer {
                     stringRedisTemplate
                             .opsForStream()
                             .add(record, trimOptions(System.currentTimeMillis()));
+            pushMetrics.published(true);
             log.info(
                     "Redis Stream 메시지 발행: stream={}, id={}, message={}",
                     STREAM_KEY,
@@ -51,11 +54,13 @@ public class AppPushMessageProducer {
                     appPushMessageDto);
         } catch (JsonProcessingException e) {
             log.error("메시지 직렬화 실패: {}", appPushMessageDto, e);
+            pushMetrics.published(false);
             throw new MessagingSendFailException(
                     ApiStatus.MESSAGING_SEND_FAIL.getResultCode(),
                     ApiStatus.MESSAGING_SEND_FAIL.getResultMessage());
         } catch (Exception e) {
             log.error("Redis Stream 메시지 발행 실패: {}", appPushMessageDto, e);
+            pushMetrics.published(false);
             throw new MessagingSendFailException(
                     ApiStatus.MESSAGING_SEND_FAIL.getResultCode(),
                     ApiStatus.MESSAGING_SEND_FAIL.getResultMessage());
