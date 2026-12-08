@@ -400,7 +400,7 @@ public void handleEvent(YourEvent event) { ...}
   `device_token.badge_count` 는 같은 값으로 맞춰 두는 기록(`DeviceTokenResponse.badge_count` 응답 호환)일 뿐 아무도 읽지 않는다.
   - 푸시 적재는 **알림 행 커밋 뒤** — 컨슈머는 다른 스레드라 커밋 전에 적재하면 새 알림이 숫자에서 빠진다. 트랜잭션 안에서 `AppPushMessageProducer` 를 부르지 말 것(app `NotificationPushBadgeIntegrationTest` 가 막는다).
   - 알림 행 없이 나가는 푸시(테스트 푸시 `POST /device-tokens/test-push`, 토픽 푸시, `user_ids` 다중 푸시 — 뒤 둘은 지금 발행처 없음)는 숫자를 올리지 않는다(= 미읽음 수 그대로, 토픽은 badge 를 아예 안 싣는다).
-  - 다시 맞추는 경로: 읽음·전체 읽음·**미읽음 알림 삭제**(단건 `DELETE /notifications/{id}` — 웹 길드 채팅 묶음 삭제도 이걸 건별로 부른다, 참조 삭제 `deleteByReference` 는 유저마다) → `DeviceTokenService.syncBadgeCount` = 카운터 + badge-only silent push(iOS, content-available 없음, LUT-291). 읽은·만료 알림 삭제는 수가 그대로라 생략.
+  - 다시 맞추는 경로: 읽음·전체 읽음·**미읽음 알림 삭제**(단건 `DELETE /notifications/{id}` — 웹 길드 채팅 묶음 삭제도 이걸 건별로 부른다, 전체 삭제 `DELETE /notifications`(LUT-929 — 내 알림을 읽음 여부와 상관없이 모두 지우고 `value` 로 지운 개수, 미읽음이 있었을 때만 지운 뒤 다시 센 수로 맞춘다), 참조 삭제 `deleteByReference` 는 유저마다) → `DeviceTokenService.syncBadgeCount` = 카운터 + badge-only silent push(iOS, content-available 없음, LUT-291). 읽은·만료 알림 삭제는 수가 그대로라 생략.
   - `POST /device-tokens/badge/reset` 은 이름과 달리 **0 이 아니라 미읽음 수로 맞추기** — 구 앱은 콜드 스타트에 이걸 부르고 응답 뒤 아이콘을 0 으로 지우므로, badge-only push 를 응답 `notification.badge.reset-push-delay-ms`(기본 3초) 뒤에 그 순간의 미읽음 수로 보내 숫자를 되살린다(`DeferredBadgeUpdater`). Android 는 트레이 기반이라 서버가 되살릴 수 없다.
   - 웹·새 앱은 summary `unread_count` 로 아이콘을 맞춘다(웹→앱 `badgeSync` 브릿지 — Android 유일 해제 경로).
 - `Notification.is_pushed/pushed_at`은 "푸시 스트림 적재 성공" — FCM 실제 전달 여부가 아니라 "푸시가 나갔어야 하는 알림" 판별용 (LUT-301). 적재가 커밋 뒤라 커밋에 실리도록 미리 마킹하고, 커밋 뒤 적재가 실패하면 `NotificationPushMarkReverter`(REQUIRES_NEW)가 되돌린다 (LUT-891)

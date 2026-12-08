@@ -80,6 +80,13 @@ public class NotificationController {
         return ResponseEntity.ok(ApiResult.getBase());
     }
 
+    // 알림 전체 삭제 (LUT-929) — 지운 개수를 돌려준다
+    @DeleteMapping
+    public ResponseEntity<ApiResult<Integer>> deleteAllNotifications(@CurrentUser String userId) {
+        int count = notificationService.deleteAllNotifications(userId);
+        return ResponseEntity.ok(ApiResult.<Integer>builder().value(count).build());
+    }
+
     // 알림 설정 조회
     @GetMapping("/preferences")
     public ResponseEntity<ApiResult<NotificationPreferenceResponse>> getPreferences(
