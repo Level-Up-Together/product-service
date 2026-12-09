@@ -18,6 +18,9 @@ import io.pinkspider.global.event.FriendRequestRejectedEvent;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.dto.FriendRequestResponse;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.dto.FriendResponse;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.entity.Friendship;
@@ -53,6 +56,8 @@ class FriendServiceTest {
     @Mock private UserRepository userRepository;
 
     @Mock private GamificationQueryFacade gamificationQueryFacadeService;
+
+    @Mock private UserMessageTranslator userMessageTranslator;
 
     @InjectMocks private FriendService friendService;
 
@@ -1008,10 +1013,39 @@ class FriendServiceTest {
 
             // when
             List<FriendRequestResponse> result =
-                    friendService.getPendingRequestsReceived(TEST_USER_ID);
+                    friendService.getPendingRequestsReceived(TEST_USER_ID, null);
 
             // then
             assertThat(result).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("LUT-938: 메시지가 있는 요청만 묶어 번역하고 결과를 싣는다")
+        void getPendingRequestsReceived_translatesMessages() {
+            Friendship withMessage =
+                    Friendship.builder()
+                            .userId(FRIEND_USER_ID)
+                            .friendId(TEST_USER_ID)
+                            .status(FriendshipStatus.PENDING)
+                            .message("같이 해요")
+                            .build();
+            setId(withMessage, 1L);
+            Friendship noMessage =
+                    createTestFriendship(2L, "other-user", TEST_USER_ID, FriendshipStatus.PENDING);
+            when(friendshipRepository.findPendingRequestsReceived(TEST_USER_ID))
+                    .thenReturn(List.of(withMessage, noMessage));
+            when(userRepository.findAllById(any())).thenReturn(List.of());
+            when(gamificationQueryFacadeService.getUserLevelMap(any())).thenReturn(Map.of());
+            TranslationInfo translated = TranslationInfo.translated("Let's do it", "ko", "en");
+            when(userMessageTranslator.translate(
+                            ContentType.FRIEND_REQUEST, Map.of(1L, "같이 해요"), "en"))
+                    .thenReturn(Map.of(1L, translated));
+
+            List<FriendRequestResponse> result =
+                    friendService.getPendingRequestsReceived(TEST_USER_ID, "en");
+
+            assertThat(result.get(0).getTranslation()).isEqualTo(translated);
+            assertThat(result.get(1).getTranslation()).isNull();
         }
     }
 
@@ -1458,7 +1492,7 @@ class FriendServiceTest {
                     .thenReturn(Map.of());
 
             List<FriendRequestResponse> result =
-                    friendService.getPendingRequestsReceived(TEST_USER_ID);
+                    friendService.getPendingRequestsReceived(TEST_USER_ID, null);
 
             assertThat(result).hasSize(1);
             assertThat(result.get(0).getRequesterNickname()).isNull();
@@ -1528,7 +1562,7 @@ class FriendServiceTest {
                             List.of(FRIEND_USER_ID, "gone-user")))
                     .thenReturn(Map.of());
 
-            assertThat(friendService.getPendingRequestsReceived(TEST_USER_ID))
+            assertThat(friendService.getPendingRequestsReceived(TEST_USER_ID, null))
                     .extracting(FriendRequestResponse::getRequesterCountryCode)
                     .containsExactly("SA", null);
         }
