@@ -1346,6 +1346,8 @@ class MyPageControllerTest {
                         .imageUrl("https://example.com/other-guild.jpg")
                         .level(5)
                         .memberCount(10)
+                        // LUT-945: 길드 이름 번역
+                        .translation(TranslationInfo.translated("Another Guild", null, "ko", "en"))
                         .build();
 
         PublicProfileResponse response =
@@ -1561,6 +1563,41 @@ class MyPageControllerTest {
                                                                                 "value.guilds[].member_count")
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("길드 멤버 수")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guilds[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-945: 길드 이름 번역"
+                                                                                    + " (title = 길드"
+                                                                                    + " 이름, 소개 없음)"
+                                                                                    + " — 번역하지 않았거나"
+                                                                                    + " 내 프로필의 내가"
+                                                                                    + " 마스터인 길드면"
+                                                                                    + " 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guilds[].translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 길드 이름 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guilds[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guilds[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description("번역한 언어")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.guilds[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description("번역했는가")
                                                                         .optional(),
                                                                 fieldWithPath("value.is_owner")
                                                                         .type(JsonFieldType.BOOLEAN)
