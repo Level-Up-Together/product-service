@@ -7,6 +7,7 @@ import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionParti
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionSource;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionType;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.MissionVisibility;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -294,4 +295,10 @@ public interface MissionRepository extends JpaRepository<Mission, Long> {
             "UPDATE Mission m SET m.sourceLocale = :sourceLocale WHERE m.id IN :ids AND"
                     + " m.sourceLocale IS NULL")
     int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
+
+    /** LUT-947: ids 중 지워지지 않은 미션 ID — 원문 없는 번역문 정리 */
+    @Query(
+            "SELECT m.id FROM Mission m WHERE m.id IN :ids AND (m.isDeleted IS NULL OR"
+                    + " m.isDeleted = false)")
+    List<Long> findLiveIds(@Param("ids") Collection<Long> ids);
 }

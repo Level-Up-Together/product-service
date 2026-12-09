@@ -5,6 +5,8 @@ import io.pinkspider.global.event.GuildChatMessageEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.GuildBasicInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.ChatMessageRequest;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.ChatMessageResponse;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.ChatParticipantResponse;
@@ -232,6 +234,9 @@ public class GuildChatService {
         String imageUrl = message.getImageUrl();
         message.delete();
         chatImageService.deleteAfterCommit(imageUrl, message.getGuildId(), message.getSenderId());
+        // LUT-947: 지운 메시지의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.GUILD_CHAT, messageId));
         log.info("채팅 메시지 삭제: messageId={}, deletedBy={}", messageId, userId);
     }
 

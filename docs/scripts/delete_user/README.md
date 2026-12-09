@@ -46,7 +46,7 @@ docs/scripts/delete_user/
 | **admin_db** | `customer_inquiry`, `featured_player`, (선택) `content_report` | `user_id`, `reporter_id`, `target_user_id` |
 | meta_db | (해당 없음) | - |
 
-2026-11-02(LUT-691) 전 엔티티 대조로 현행화했다(84개 엔티티·9개 DB). 2026-12-08 에 tower_db(LUT-629~)·stats_db(LUT-779·900) 빠진 표를 채웠다(엔티티 111개·10개 DB). 새 유저 표를 만들면 해당 DB 의 `count/`·`delete/` 두 파일에 같이 넣을 것. 남는 흔적: 다른 사용자 행에 복사된 닉네임·프로필 스냅샷(채팅·피드·미션 댓글·MVP 이력)은 그 행이 남는 한 유지되고, 피드·댓글의 `like_count`/`comment_count` 비정규화 값은 갱신되지 않는다. `meta_db.content_translation` 의 번역 캐시는 user_id 로 못 찾는다.
+2026-11-02(LUT-691) 전 엔티티 대조로 현행화했다(84개 엔티티·9개 DB). 2026-12-08 에 tower_db(LUT-629~)·stats_db(LUT-779·900) 빠진 표를 채웠다(엔티티 111개·10개 DB). 새 유저 표를 만들면 해당 DB 의 `count/`·`delete/` 두 파일에 같이 넣을 것. 남는 흔적: 다른 사용자 행에 복사된 닉네임·프로필 스냅샷(채팅·피드·미션 댓글·MVP 이력)은 그 행이 남는 한 유지되고, 피드·댓글의 `like_count`/`comment_count` 비정규화 값은 갱신되지 않는다. `meta_db.content_translation` 의 번역 캐시는 user_id 로 못 찾는다 — 이 스크립트가 원문 글을 지우면 그 번역문은 매일 04:30 KST 원문 없는 번역문 정리(LUT-947)가 지운다(탈퇴처럼 글이 남으면 번역문도 남는다).
 
 ### 정책 결정이 필요한 항목 (기본 미삭제)
 

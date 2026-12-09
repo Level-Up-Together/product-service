@@ -28,12 +28,15 @@ import io.pinkspider.global.translation.repository.ContentTranslationRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -1003,16 +1006,17 @@ class TranslationServiceTest {
     }
 
     @Nested
-    @DisplayName("deleteTranslationCache")
+    @DisplayName("deleteTranslationCache / deleteTranslationCaches (LUT-947)")
     class DeleteCache {
 
         @Test
-        @DisplayName("DB 와 모든 언어의 Redis 키(새·옛 형식)를 지운다")
+        @DisplayName("글 하나: DB 와 모든 언어의 Redis 키(새·옛 형식)를 지운다")
         @SuppressWarnings("unchecked")
         void deletesDbAndRedisKeys() {
             translationService.deleteTranslationCache(ContentType.FEED, 7L);
 
-            verify(translationRepository).deleteByContentTypeAndContentId(ContentType.FEED, 7L);
+            verify(translationRepository)
+                    .deleteByContentTypeAndContentIdIn(ContentType.FEED, List.of(7L));
             ArgumentCaptor<Collection<String>> captor = ArgumentCaptor.forClass(Collection.class);
             verify(redisTemplate).delete(captor.capture());
             assertThat(captor.getValue())
@@ -1024,10 +1028,11 @@ class TranslationServiceTest {
         }
 
         @Test
-        @DisplayName("LUT-895: DB 행에 있는 4개 밖 대상 언어(es·zh-TW)의 Redis 키도 지운다")
+        @DisplayName("LUT-895: DB 행에 있는 기본 언어 밖 대상 언어(es·zh-TW)의 Redis 키도 지운다")
         @SuppressWarnings("unchecked")
         void deletesForeignTargetKeys() {
-            when(translationRepository.findByContentTypeAndContentId(ContentType.FEED, 7L))
+            when(translationRepository.findByContentTypeAndContentIdIn(
+                            ContentType.FEED, List.of(7L)))
                     .thenReturn(
                             List.of(
                                     row(7L, "es", "ko", "h", "Hola."),
@@ -1044,7 +1049,60 @@ class TranslationServiceTest {
                             "translation:v2:FEED:7:content:es",
                             "translation:v2:FEED:7:title:zh-TW",
                             "translation:FEED:7:content:es");
-            verify(translationRepository).deleteByContentTypeAndContentId(ContentType.FEED, 7L);
+        }
+
+        @Test
+        @DisplayName("여러 글: 글마다 그 글의 대상 언어 키만 더하고, 지운 행 수를 돌려준다")
+        @SuppressWarnings("unchecked")
+        void deletesSeveralContents() {
+            when(translationRepository.findByContentTypeAndContentIdIn(
+                            ContentType.GUILD_POST, List.of(1L, 2L)))
+                    .thenReturn(List.of(row(2L, "es", "ko", "h", "Hola.")));
+            when(translationRepository.deleteByContentTypeAndContentIdIn(
+                            ContentType.GUILD_POST, List.of(1L, 2L)))
+                    .thenReturn(3);
+
+            int deleted =
+                    translationService.deleteTranslationCaches(
+                            ContentType.GUILD_POST, Arrays.asList(1L, null, 2L, 1L));
+
+            assertThat(deleted).isEqualTo(3);
+            ArgumentCaptor<Collection<String>> captor = ArgumentCaptor.forClass(Collection.class);
+            verify(redisTemplate).delete(captor.capture());
+            assertThat(captor.getValue())
+                    .hasSize((SupportedLocale.values().length * 2 + 1) * 4)
+                    .contains("translation:v2:GUILD_POST:2:content:es")
+                    .doesNotContain("translation:v2:GUILD_POST:1:content:es");
+        }
+
+        @Test
+        @DisplayName("500개씩 나눠 지운다")
+        void deletesInChunks() {
+            List<Long> ids = LongStream.rangeClosed(1, 501).boxed().toList();
+            when(translationRepository.deleteByContentTypeAndContentIdIn(
+                            eq(ContentType.FEED), anyCollection()))
+                    .thenReturn(1);
+
+            int deleted = translationService.deleteTranslationCaches(ContentType.FEED, ids);
+
+            assertThat(deleted).isEqualTo(2);
+            verify(translationRepository)
+                    .deleteByContentTypeAndContentIdIn(ContentType.FEED, ids.subList(0, 500));
+            verify(translationRepository)
+                    .deleteByContentTypeAndContentIdIn(ContentType.FEED, List.of(501L));
+        }
+
+        @Test
+        @DisplayName("종류·목록이 비었으면 아무것도 하지 않는다")
+        void ignoresEmptyInput() {
+            assertThat(translationService.deleteTranslationCaches(null, List.of(1L))).isZero();
+            assertThat(translationService.deleteTranslationCaches(ContentType.FEED, null)).isZero();
+            assertThat(
+                            translationService.deleteTranslationCaches(
+                                    ContentType.FEED, Arrays.asList((Long) null)))
+                    .isZero();
+
+            verifyNoInteractions(translationRepository, redisTemplate);
         }
 
         @Test
@@ -1056,7 +1114,22 @@ class TranslationServiceTest {
 
             translationService.deleteTranslationCache(ContentType.FEED, 7L);
 
-            verify(translationRepository).deleteByContentTypeAndContentId(ContentType.FEED, 7L);
+            verify(translationRepository)
+                    .deleteByContentTypeAndContentIdIn(ContentType.FEED, List.of(7L));
+        }
+
+        @Test
+        @DisplayName("기간이 지난 번역문 행을 종류별로 지운다 (탑 채팅 정리)")
+        void deletesRowsCreatedBefore() {
+            LocalDateTime before = LocalDateTime.of(2026, 12, 2, 0, 0);
+            when(translationRepository.deleteByContentTypeAndCreatedAtBefore(
+                            ContentType.TOWER_CHAT, before))
+                    .thenReturn(4);
+
+            assertThat(
+                            translationService.deleteTranslationsCreatedBefore(
+                                    ContentType.TOWER_CHAT, before))
+                    .isEqualTo(4);
         }
     }
 

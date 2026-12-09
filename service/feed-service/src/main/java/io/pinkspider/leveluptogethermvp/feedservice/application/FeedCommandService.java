@@ -18,7 +18,9 @@ import io.pinkspider.global.facade.dto.TitleInfoDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.translation.TitleNameUtils;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.enums.SupportedLocale;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.ActivityFeedResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.CreateFeedRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentLikeResponse;
@@ -396,6 +398,9 @@ public class FeedCommandService {
 
         comment.update(request.getContent());
         FeedComment saved = feedCommentRepository.save(comment);
+        // LUT-947: 고친 댓글의 옛 번역문은 커밋 뒤 지운다 (다음 조회 때 새로 번역)
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, commentId));
 
         log.info("Comment updated: feedId={}, commentId={}, userId={}", feedId, commentId, userId);
         FeedCommentResponse response = FeedCommentResponse.from(saved, null, userId);
@@ -555,6 +560,9 @@ public class FeedCommandService {
         boolean firstDeletion = !comment.getIsDeleted();
         comment.delete();
         feedCommentRepository.save(comment);
+        // LUT-947: 지운 댓글의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, comment.getId()));
 
         // QA-150: 피드 표시용 comment_count 는 삭제된 댓글도 포함하므로 decrement 하지 않는다.
         // LUT-418: 업적 소스(user_stats.total_comments_received)는 별개 — 작성 이벤트와 대칭으로 감소시킨다.
@@ -589,6 +597,9 @@ public class FeedCommandService {
         boolean firstDeletion = !comment.getIsDeleted();
         comment.delete();
         feedCommentRepository.save(comment);
+        // LUT-947: 지운 댓글의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, comment.getId()));
 
         // QA-150: 피드 표시용 comment_count 는 삭제된 댓글도 포함하므로 decrement 하지 않는다.
         // LUT-418: 업적 소스(user_stats.total_comments_received)는 별개 — 작성 이벤트와 대칭으로 감소시킨다.
@@ -611,6 +622,19 @@ public class FeedCommandService {
         }
     }
 
+    /**
+     * LUT-947: 커밋 뒤 이 피드와 딸린 댓글의 번역문을 지운다. 피드를 지우면 DB 가 댓글도 함께 지우므로(ON DELETE CASCADE) 지우기 전에 댓글 ID
+     * 를 읽어 둔다.
+     */
+    private void invalidateFeedTranslations(Long feedId) {
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, feedId));
+        List<Long> commentIds = feedCommentRepository.findIdsByFeedId(feedId);
+        if (!commentIds.isEmpty()) {
+            eventPublisher.publishEvent(
+                    TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, commentIds));
+        }
+    }
+
     /** 피드 삭제 */
     @Transactional(transactionManager = "feedTransactionManager")
     public void deleteFeed(Long feedId, String userId) {
@@ -628,6 +652,7 @@ public class FeedCommandService {
                     ApiStatus.INVALID_ACCESS.getResultCode(), "error.feed.not_owner");
         }
 
+        invalidateFeedTranslations(feed.getId());
         activityFeedRepository.delete(feed);
         log.info("Feed deleted: feedId={}, userId={}", feedId, userId);
     }
@@ -826,6 +851,7 @@ public class FeedCommandService {
     /** 피드 삭제 (ID로 직접 삭제 - 보상 처리용) */
     @Transactional(transactionManager = "feedTransactionManager")
     public void deleteFeedById(Long feedId) {
+        invalidateFeedTranslations(feedId);
         activityFeedRepository.deleteById(feedId);
         log.info("Feed deleted by id: feedId={}", feedId);
     }
@@ -879,6 +905,7 @@ public class FeedCommandService {
                 .findFirstByExecutionIdAndUserIdOrderByCreatedAtDesc(executionId, userId)
                 .ifPresent(
                         feed -> {
+                            invalidateFeedTranslations(feed.getId());
                             activityFeedRepository.delete(feed);
                             log.info(
                                     "Feed deleted by executionId: executionId={}, feedId={}",
@@ -952,6 +979,9 @@ public class FeedCommandService {
                         feed -> {
                             feed.setDescription(description);
                             activityFeedRepository.save(feed);
+                            // LUT-947: 고친 피드의 옛 번역문은 커밋 뒤 지운다
+                            eventPublisher.publishEvent(
+                                    TranslationInvalidatedEvent.of(ContentType.FEED, feed.getId()));
                             log.info(
                                     "Feed description updated by executionId: executionId={},"
                                             + " descLength={}",
@@ -993,6 +1023,9 @@ public class FeedCommandService {
                                 feed.setGuildName(null);
                             }
                             activityFeedRepository.save(feed);
+                            // LUT-947: 설명이 바뀌었을 수 있다 — 옛 번역문은 커밋 뒤 지운다
+                            eventPublisher.publishEvent(
+                                    TranslationInvalidatedEvent.of(ContentType.FEED, feed.getId()));
                             log.info(
                                     "Feed content updated by executionId: executionId={},"
                                             + " visibility={}, guildId={}",
@@ -1057,6 +1090,7 @@ public class FeedCommandService {
                                                 "error.feed.not_found"));
 
         log.info("Admin 피드 삭제: feedId={}, adminInfo={}, reason={}", id, adminInfo, reason);
+        invalidateFeedTranslations(feed.getId());
         activityFeedRepository.delete(feed);
     }
 }

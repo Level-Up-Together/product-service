@@ -8,6 +8,8 @@ import io.pinkspider.global.event.MissionStateChangedEvent;
 import io.pinkspider.global.exception.CustomException;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.dto.GuildPermissionCheck;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionCreateRequest;
@@ -785,11 +787,20 @@ public class MissionService {
         }
         boolean fullEdit = mission.getStatus().isModifiable();
 
-        if (request.getTitle() != null) {
+        boolean textChanged = false;
+        if (request.getTitle() != null && !request.getTitle().equals(mission.getTitle())) {
             mission.setTitle(request.getTitle());
+            textChanged = true;
         }
-        if (request.getDescription() != null) {
+        if (request.getDescription() != null
+                && !request.getDescription().equals(mission.getDescription())) {
             mission.setDescription(request.getDescription());
+            textChanged = true;
+        }
+        if (textChanged) {
+            // LUT-947: 제목·설명이 바뀌면 옛 번역문은 커밋 뒤 지운다 (다음 조회 때 새로 번역)
+            eventPublisher.publishEvent(
+                    TranslationInvalidatedEvent.of(ContentType.MISSION, mission.getId()));
         }
         if (request.getVisibility() != null) {
             // LUT-257: 길드 미션 공개범위는 길드 공개여부로 강제되므로 변경 요청 무시
@@ -1029,6 +1040,9 @@ public class MissionService {
             }
             mission.delete();
             missionRepository.save(mission);
+            // LUT-947: 지운 미션의 번역문은 커밋 뒤 지운다
+            eventPublisher.publishEvent(
+                    TranslationInvalidatedEvent.of(ContentType.MISSION, missionId));
             log.info(
                     "미션 소프트 삭제: id={}, deletedBy={}, guildAdmin={}",
                     missionId,

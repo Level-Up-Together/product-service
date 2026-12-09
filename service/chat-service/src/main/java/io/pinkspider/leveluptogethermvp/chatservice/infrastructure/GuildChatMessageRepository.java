@@ -114,4 +114,10 @@ public interface GuildChatMessageRepository extends JpaRepository<GuildChatMessa
             @Param("ids") Collection<Long> ids,
             @Param("types") Collection<ChatMessageType> types,
             @Param("excludedSenderIds") List<String> excludedSenderIds);
+
+    /** LUT-947: ids 중 지워지지 않은 길드 채팅 메시지 ID — 원문 없는 번역문 정리 */
+    @Query(
+            "SELECT m.id FROM GuildChatMessage m WHERE m.id IN :ids AND (m.isDeleted IS NULL OR"
+                    + " m.isDeleted = false)")
+    List<Long> findLiveIds(@Param("ids") Collection<Long> ids);
 }

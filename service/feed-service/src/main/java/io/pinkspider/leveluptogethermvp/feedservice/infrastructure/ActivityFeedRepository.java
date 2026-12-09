@@ -6,6 +6,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeed;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.ActivityType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -337,4 +338,8 @@ public interface ActivityFeedRepository extends JpaRepository<ActivityFeed, Long
             "UPDATE ActivityFeed f SET f.sourceLocale = :sourceLocale WHERE f.id IN :ids AND"
                     + " f.sourceLocale IS NULL")
     int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
+
+    /** LUT-947: ids 중 있는 피드 ID — 원문 없는 번역문 정리 */
+    @Query("SELECT f.id FROM ActivityFeed f WHERE f.id IN :ids")
+    List<Long> findExistingIds(@Param("ids") Collection<Long> ids);
 }
