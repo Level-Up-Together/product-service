@@ -22,6 +22,7 @@ public class DeviceTokenService {
     private final FcmPushService fcmPushService;
     private final NotificationRepository notificationRepository;
     private final DeferredBadgeUpdater deferredBadgeUpdater;
+    private final AfterCommitBadgePusher afterCommitBadgePusher;
 
     /** 디바이스 토큰 등록/업데이트 - 한 유저당 하나의 활성 디바이스만 유지 - 새 디바이스 등록 시 기존 디바이스 비활성화 */
     @Transactional(transactionManager = "notificationTransactionManager")
@@ -166,12 +167,17 @@ public class DeviceTokenService {
         deferredBadgeUpdater.schedule(userId);
     }
 
-    /** 배지 카운트를 실제 읽지 않은 알림 수에 맞춰 동기화 + silent push 전송 */
+    /**
+     * 배지 카운트를 실제 읽지 않은 알림 수에 맞춰 기록하고 badge-only 푸시를 보낸다.
+     *
+     * <p>LUT-949: 푸시는 트랜잭션 커밋 뒤 다른 스레드에서 나간다({@link AfterCommitBadgePusher} — 숫자는 보내는 순간 다시 센다).
+     * 예전엔 여기서 FCM 을 동기로 불러 알림 삭제·읽음 응답이 그만큼 늦었다.
+     */
     @Transactional(transactionManager = "notificationTransactionManager")
     public void syncBadgeCount(String userId, int unreadCount) {
         log.debug("Syncing badge count for user: {}, unreadCount={}", userId, unreadCount);
         saveBadgeCount(userId, unreadCount);
-        fcmPushService.sendBadgeUpdate(userId, unreadCount);
+        afterCommitBadgePusher.push(userId);
     }
 
     private void saveBadgeCount(String userId, int unreadCount) {

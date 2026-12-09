@@ -36,6 +36,8 @@ class DeviceTokenServiceTest {
 
     @Mock private DeferredBadgeUpdater deferredBadgeUpdater;
 
+    @Mock private AfterCommitBadgePusher afterCommitBadgePusher;
+
     @InjectMocks private DeviceTokenService deviceTokenService;
 
     private static final String TEST_USER_ID = "test-user-123";
@@ -315,21 +317,23 @@ class DeviceTokenServiceTest {
     class SyncBadgeCountTest {
 
         @Test
-        @DisplayName("미읽음 수로 카운터를 맞추고 badge-only 푸시를 바로 보낸다")
+        @DisplayName("LUT-949: 미읽음 수로 카운터를 맞추고, badge-only 푸시는 직접 보내지 않고 커밋 뒤 푸시에 맡긴다")
         void syncBadgeCount_positive() {
             deviceTokenService.syncBadgeCount(TEST_USER_ID, 4);
 
             verify(deviceTokenRepository).setBadgeCountByUserId(TEST_USER_ID, 4);
-            verify(fcmPushService).sendBadgeUpdate(TEST_USER_ID, 4);
+            verify(afterCommitBadgePusher).push(TEST_USER_ID);
+            verify(fcmPushService, never()).sendBadgeUpdate(anyString(), anyInt());
         }
 
         @Test
-        @DisplayName("0 이면 카운터를 초기화하고 0 으로 푸시한다")
+        @DisplayName("0 이면 카운터를 초기화하고 커밋 뒤 푸시에 맡긴다")
         void syncBadgeCount_zero() {
             deviceTokenService.syncBadgeCount(TEST_USER_ID, 0);
 
             verify(deviceTokenRepository).resetBadgeCountByUserId(TEST_USER_ID);
-            verify(fcmPushService).sendBadgeUpdate(TEST_USER_ID, 0);
+            verify(afterCommitBadgePusher).push(TEST_USER_ID);
+            verify(fcmPushService, never()).sendBadgeUpdate(anyString(), anyInt());
         }
     }
 

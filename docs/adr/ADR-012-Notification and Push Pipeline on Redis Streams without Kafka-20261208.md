@@ -68,7 +68,9 @@
 - 푸시의 iOS `aps.badge` 는 **보내는 순간의 미읽음 수**(`NotificationRepository.countUnreadByUserId`)다. 웹 헤더가 읽는 summary `unread_count` 와 같은 쿼리다(LUT-891).
 - 예전에는 디바이스 토큰 카운터를 푸시마다 +1 했다. 읽음·삭제·인앱 알림 없는 푸시에서 카운터가 미읽음 수와 어긋났다. 그래서 "다 읽었는데 아이콘 1" 이 남았다.
 - 알림 행 없이 나가는 푸시(테스트 푸시 등)는 숫자를 올리지 않는다.
-- 읽음·전체 읽음·미읽음 알림 삭제 뒤에는 `DeviceTokenService.syncBadgeCount` 가 숫자를 다시 맞춘다. 이 경로는 스트림을 거치지 않고 `FcmPushService.sendBadgeUpdate` 를 바로 부른다.
+- 읽음·전체 읽음·미읽음 알림 삭제 뒤에는 `DeviceTokenService.syncBadgeCount` 가 숫자를 다시 맞춘다. 이 경로는 스트림을 거치지 않는다.
+  - 트랜잭션 커밋 뒤 다른 스레드에서 `FcmPushService.sendBadgeUpdate` 를 부른다(`AfterCommitBadgePusher`, LUT-949). 숫자는 보내는 순간 다시 센다.
+  - 예전에는 트랜잭션 안에서 FCM 을 동기로 불렀다. 그래서 알림 삭제·읽음 응답이 FCM 호출만큼 늦었다. 알림 화면에서 응답을 기다리다 X 를 다시 눌러 같은 알림 삭제가 두 번 나갔다.
 - 다시 맞추는 푸시는 `content-available` 없는 badge-only 푸시다. background 푸시는 APNs 가 미루거나 버릴 수 있기 때문이다(LUT-291 `cfb89125`).
 - `POST /api/v1/device-tokens/badge/reset` 은 구앱 호환 때문에 경로 이름을 유지한다. 실제로는 0 이 아니라 미읽음 수로 맞추고, `DeferredBadgeUpdater` 가 응답 뒤 `notification.badge.reset-push-delay-ms`(기본 3000ms)에 보낸다(ADR-014).
 - `device_token.badge_count` 는 같은 값을 적어 두는 기록이다. 응답 호환(`DeviceTokenResponse.badge_count`)용이고 아무도 읽지 않는다.

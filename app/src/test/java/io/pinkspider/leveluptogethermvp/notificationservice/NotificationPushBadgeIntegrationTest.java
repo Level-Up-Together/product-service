@@ -1,13 +1,14 @@
 package io.pinkspider.leveluptogethermvp.notificationservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -230,10 +232,59 @@ class NotificationPushBadgeIntegrationTest {
 
         notificationService.deleteNotification(USER, first);
 
+        // LUT-949: badge-only 푸시는 커밋 뒤 다른 스레드에서 나간다
         ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
-        verify(firebaseMessaging).send(captor.capture());
+        verify(firebaseMessaging, timeout(10_000)).send(captor.capture());
         assertThat(apsBadge(captor.getValue())).isEqualTo(1);
         assertThat(badgeCountOf(USER_TOKEN)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("LUT-949: 삭제 응답은 badge-only 푸시를 기다리지 않는다 — FCM 이 멈춰 있어도 삭제는 먼저 끝나고 커밋돼 있다")
+    void deleteDoesNotWaitForBadgePush() throws Exception {
+        Long first = saveUnread(USER, "FRIEND_REQUEST", 1L);
+        saveUnread(USER, "FRIEND_REQUEST", 2L);
+        CountDownLatch fcmStarted = new CountDownLatch(1);
+        CountDownLatch releaseFcm = new CountDownLatch(1);
+        when(firebaseMessaging.send(any(Message.class)))
+                .thenAnswer(
+                        invocation -> {
+                            fcmStarted.countDown();
+                            releaseFcm.await(10, TimeUnit.SECONDS);
+                            return "ok";
+                        });
+
+        try {
+            // 예전 코드(트랜잭션 안에서 FCM 동기 호출)라면 FCM 이 풀릴 때까지 여기서 멈춘다
+            CompletableFuture.runAsync(() -> notificationService.deleteNotification(USER, first))
+                    .get(5, TimeUnit.SECONDS);
+
+            assertThat(fcmStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            // FCM 이 아직 멈춰 있는 동안에도 삭제는 이미 커밋돼 다른 트랜잭션에서 보인다
+            assertThat(notificationsOf(USER)).isEqualTo(1);
+        } finally {
+            releaseFcm.countDown();
+        }
+        ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+        verify(firebaseMessaging, timeout(10_000)).send(captor.capture());
+        assertThat(apsBadge(captor.getValue())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("LUT-949: 같은 알림을 두 번 지워도 오류가 없고, 두 번째는 아이콘 숫자를 다시 맞추지 않는다")
+    void deletingSameNotificationTwiceSucceeds() throws Exception {
+        Long first = saveUnread(USER, "FRIEND_REQUEST", 1L);
+        saveUnread(USER, "FRIEND_REQUEST", 2L);
+
+        notificationService.deleteNotification(USER, first);
+        verify(firebaseMessaging, timeout(10_000)).send(any(Message.class));
+
+        assertThatCode(() -> notificationService.deleteNotification(USER, first))
+                .doesNotThrowAnyException();
+
+        assertThat(notificationsOf(USER)).isEqualTo(1);
+        // 두 번째 삭제는 푸시를 더 보내지 않는다 (잠시 기다려도 1번 그대로)
+        verify(firebaseMessaging, after(500).times(1)).send(any(Message.class));
     }
 
     @Test
@@ -252,9 +303,9 @@ class NotificationPushBadgeIntegrationTest {
         assertThat(deleted).isEqualTo(3);
         assertThat(notificationsOf(USER)).isZero();
         assertThat(notificationsOf(OTHER)).isEqualTo(1);
-        // badge-only 푸시는 나에게만, 남은 미읽음 수(0)로
+        // badge-only 푸시는 나에게만, 남은 미읽음 수(0)로 (LUT-949: 커밋 뒤 다른 스레드)
         ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
-        verify(firebaseMessaging).send(captor.capture());
+        verify(firebaseMessaging, timeout(10_000)).send(captor.capture());
         assertThat(tokenOf(captor.getValue())).isEqualTo(USER_TOKEN);
         assertThat(apsBadge(captor.getValue())).isZero();
         assertThat(badgeCountOf(USER_TOKEN)).isZero();
@@ -291,7 +342,7 @@ class NotificationPushBadgeIntegrationTest {
 
         assertThat(deleted).isEqualTo(2);
         ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
-        verify(firebaseMessaging, times(2)).send(captor.capture());
+        verify(firebaseMessaging, timeout(10_000).times(2)).send(captor.capture());
         Map<String, Integer> badgeByToken = new HashMap<>();
         for (Message message : captor.getAllValues()) {
             badgeByToken.put(tokenOf(message), apsBadge(message));
