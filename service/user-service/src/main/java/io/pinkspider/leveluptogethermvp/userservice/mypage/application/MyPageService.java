@@ -17,6 +17,11 @@ import io.pinkspider.global.facade.dto.UserStatsDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.moderation.annotation.ModerateImage;
 import io.pinkspider.global.policy.LevelRarityPolicy;
+import io.pinkspider.global.translation.TranslationCacheIds;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.application.UserLevelConfigCacheService;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.domain.entity.UserLevelConfig;
 import io.pinkspider.leveluptogethermvp.userservice.core.application.UserExistsCacheService;
@@ -76,6 +81,7 @@ public class MyPageService {
             missionCategoryService;
     private final ContentReviewChecker contentReviewChecker;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserMessageTranslator userMessageTranslator;
     private final UserProfileCacheService userProfileCacheService;
     private final UserExistsCacheService userExistsCacheService;
     private final MultiDeviceTokenService multiDeviceTokenService;
@@ -251,6 +257,8 @@ public class MyPageService {
                 .nickname(user.getDisplayName())
                 .profileImageUrl(user.getPicture())
                 .bio(user.getBio())
+                // LUT-937: 다른 사람 프로필에서만 자기소개 번역 (본인은 원문)
+                .translation(isOwner ? null : translateBio(targetUserId, user.getBio(), locale))
                 .leftTitle(leftTitle)
                 .rightTitle(rightTitle)
                 // LUT-904: 표시를 켠 경우에만 — 숨긴 국가는 본인 프로필 조회에도 내리지 않는다(내 값은 마이페이지 user_info)
@@ -463,8 +471,15 @@ public class MyPageService {
             throw new CustomException("BIO_001", "error.bio.too_long");
         }
 
+        boolean bioChanged = !java.util.Objects.equals(user.getBio(), bio);
         user.updateBio(bio);
         userRepository.save(user);
+        if (bioChanged) {
+            // LUT-937: 고친 자기소개의 옛 번역문은 커밋 뒤 지운다 (다음 조회 때 새로 번역)
+            eventPublisher.publishEvent(
+                    TranslationInvalidatedEvent.of(
+                            ContentType.USER_BIO, TranslationCacheIds.ofString(userId)));
+        }
 
         log.info("자기소개 변경: userId={}", userId);
 
@@ -799,6 +814,10 @@ public class MyPageService {
 
         // LUT-287: 크로스 서비스 정리(길드 멤버십 정리, DM 대화방 비활성화)를 위한 탈퇴 이벤트 발행
         eventPublisher.publishEvent(new UserWithdrawnEvent(userId));
+        // LUT-937: 탈퇴는 자기소개를 지운다 — 그 번역문도 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(
+                        ContentType.USER_BIO, TranslationCacheIds.ofString(userId)));
 
         if (byAdmin) {
             log.info(
@@ -812,6 +831,17 @@ public class MyPageService {
     }
 
     // ============== Private Helper Methods ==============
+
+    /** LUT-937: 자기소개 번역 — 비었거나 번역이 꺼져 있거나 실패하면 null(필드 없음) */
+    private TranslationInfo translateBio(String userId, String bio, String acceptLanguage) {
+        if (bio == null || bio.isBlank()) {
+            return null;
+        }
+        long cacheId = TranslationCacheIds.ofString(userId);
+        return userMessageTranslator
+                .translate(ContentType.USER_BIO, Map.of(cacheId, bio), acceptLanguage)
+                .get(cacheId);
+    }
 
     private Users findUserOrThrow(String userId) {
         return userRepository

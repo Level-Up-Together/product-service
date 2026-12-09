@@ -1,8 +1,10 @@
 package io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import java.time.LocalDate;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,6 +25,11 @@ public class PublicProfileResponse {
     private String nickname;
     private String profileImageUrl;
     private String bio;
+
+    /** LUT-937: 다른 사람 프로필에서만 — 자기소개를 읽는 사람 언어로 번역한 결과(번역하지 않았으면 필드가 없다). 본인 프로필은 원문이다. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo translation;
+
     private EquippedTitleInfo leftTitle;
     private EquippedTitleInfo rightTitle;
 

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.domain.ContentReviewChecker;
@@ -28,6 +29,11 @@ import io.pinkspider.global.facade.dto.UserExperienceDto;
 import io.pinkspider.global.facade.dto.UserStatsDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.test.TestReflectionUtils;
+import io.pinkspider.global.translation.TranslationCacheIds;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.application.UserLevelConfigCacheService;
@@ -54,6 +60,7 @@ import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.Use
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -88,6 +95,8 @@ class MyPageServiceTest {
     @Mock private ContentReviewChecker contentReviewChecker;
 
     @Mock private ApplicationEventPublisher eventPublisher;
+
+    @Mock private UserMessageTranslator userMessageTranslator;
 
     @Mock private UserProfileCacheService userProfileCacheService;
 
@@ -428,6 +437,43 @@ class MyPageServiceTest {
 
             // then
             assertThat(result.getIsOwner()).isTrue();
+            // LUT-937: 본인 프로필의 자기소개는 원문 — 번역하지 않는다
+            assertThat(result.getTranslation()).isNull();
+            verifyNoInteractions(userMessageTranslator);
+        }
+
+        @Test
+        @DisplayName("LUT-937: 다른 사람 프로필의 자기소개를 읽는 사람 언어로 번역해 싣는다")
+        void getPublicProfile_translatesBio() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            stubPublicProfileDefaults(TEST_USER_ID);
+            long cacheId = TranslationCacheIds.ofString(TEST_USER_ID);
+            TranslationInfo translated = TranslationInfo.translated("Test bio", "ko", "en");
+            when(userMessageTranslator.translate(
+                            ContentType.USER_BIO, Map.of(cacheId, "테스트 자기소개"), "en"))
+                    .thenReturn(Map.of(cacheId, translated));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, "viewer-1", "en");
+
+            assertThat(result.getTranslation()).isEqualTo(translated);
+            assertThat(result.getBio()).isEqualTo("테스트 자기소개");
+        }
+
+        @Test
+        @DisplayName("LUT-937: 자기소개가 비어 있으면 번역하지 않는다")
+        void getPublicProfile_blankBio_noTranslation() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            user.updateBio("  ");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            stubPublicProfileDefaults(TEST_USER_ID);
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, "viewer-1", "en");
+
+            assertThat(result.getTranslation()).isNull();
+            verifyNoInteractions(userMessageTranslator);
         }
 
         @Test
@@ -1013,6 +1059,26 @@ class MyPageServiceTest {
             // then
             assertThat(result).isNotNull();
             verify(userRepository).save(any(Users.class));
+            // LUT-937: 고친 자기소개의 옛 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(
+                                    ContentType.USER_BIO,
+                                    TranslationCacheIds.ofString(TEST_USER_ID)));
+        }
+
+        @Test
+        @DisplayName("LUT-937: 같은 자기소개로 저장하면 번역문을 지우지 않는다")
+        void updateBio_same_keepsTranslation() {
+            Users user = createTestUser(TEST_USER_ID, "테스터");
+            when(userRepository.findById(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(userRepository.save(any(Users.class))).thenReturn(user);
+            when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
+                    .thenReturn(Collections.emptyList());
+
+            myPageService.updateBio(TEST_USER_ID, "테스트 자기소개");
+
+            verify(eventPublisher, never()).publishEvent(any(TranslationInvalidatedEvent.class));
         }
 
         @Test
@@ -1582,6 +1648,12 @@ class MyPageServiceTest {
             verify(userProfileCacheService).evictUserProfileCache(TEST_USER_ID);
             // LUT-476: 탈퇴 시 소셜 연동 해제 시도 (best-effort)
             verify(socialUnlinkService).unlinkOnWithdrawal(user);
+            // LUT-937: 탈퇴는 자기소개를 지운다 — 그 번역문도 지운다
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(
+                                    ContentType.USER_BIO,
+                                    TranslationCacheIds.ofString(TEST_USER_ID)));
         }
 
         @Test

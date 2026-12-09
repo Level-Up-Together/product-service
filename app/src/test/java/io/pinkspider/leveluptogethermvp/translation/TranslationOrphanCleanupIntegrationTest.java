@@ -173,7 +173,8 @@ class TranslationOrphanCleanupIntegrationTest {
                             save(ContentType.DM, MISSING_ID, "en"),
                             save(ContentType.FRIEND_REQUEST, MISSING_ID, "en"),
                             save(ContentType.GIFT_MESSAGE, MISSING_ID, "en"),
-                            save(ContentType.GUILD_INVITATION, MISSING_ID, "en"));
+                            save(ContentType.GUILD_INVITATION, MISSING_ID, "en"),
+                            save(ContentType.USER_BIO, MISSING_ID, "en"));
             long oldTower = save(ContentType.TOWER_CHAT, OTHER_MISSING_ID, "en");
             new JdbcTemplate(metaDataSource)
                     .update(
