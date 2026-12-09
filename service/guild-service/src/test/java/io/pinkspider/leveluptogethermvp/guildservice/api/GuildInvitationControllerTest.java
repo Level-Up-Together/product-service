@@ -18,6 +18,7 @@ import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.epages.restdocs.apispec.SimpleType;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.pinkspider.global.component.LmObjectMapper;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildInvitationService;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationRequest;
@@ -309,7 +310,15 @@ class GuildInvitationControllerTest {
                 MockUtil.readJsonFileToClassList(
                         FIXTURE_BASE + "mockReceivedInvitationResponseList.json",
                         new TypeReference<List<GuildInvitationResponse>>() {});
-        when(guildInvitationService.getMyPendingInvitations(anyString())).thenReturn(responseList);
+        // LUT-944: 첫 초대 메시지만 번역됨
+        responseList.set(
+                0,
+                responseList
+                        .get(0)
+                        .withTranslation(
+                                TranslationInfo.translated("Join our guild!", "ko", "en")));
+        when(guildInvitationService.getMyPendingInvitations(anyString(), any()))
+                .thenReturn(responseList);
 
         // when
         ResultActions resultActions =
@@ -368,11 +377,55 @@ class GuildInvitationControllerTest {
                                                                                 "길드 현재 레벨 (받은 초대"
                                                                                     + " 카드용,"
                                                                                     + " LUT-519)")
+                                                                        .optional(),
+                                                                fieldWithPath("value[].translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-944: 초대 메시지 번역"
+                                                                                    + " (피드와 같은 모양,"
+                                                                                    + " 제목 없음) —"
+                                                                                    + " 메시지가 없거나"
+                                                                                    + " 번역이 꺼져 있으면"
+                                                                                    + " 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 언어 —"
+                                                                                    + " X-Content-Language"
+                                                                                    + " 가 있으면 그 언어,"
+                                                                                    + " 없으면 Accept-Language"
+                                                                                    + " (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역했는가 — 같은 언어·글자"
+                                                                                        + " 2개 미만이면"
+                                                                                        + " false")
                                                                         .optional())
                                                         .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value[0].translation.content")
+                                .value("Join our guild!"));
     }
 
     // =========================================================================

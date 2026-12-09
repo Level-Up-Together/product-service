@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.guildservice.domain.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildInvitation;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildInvitationStatus;
 import java.time.LocalDateTime;
@@ -31,7 +32,11 @@ public record GuildInvitationResponse(
 
         // LUT-905: 초대한 사람·받은 사람 닉네임 옆 국기 — 국기 표시를 켠 유저만 ISO alpha-2, 아니면 null
         @JsonProperty("inviter_country_code") String inviterCountryCode,
-        @JsonProperty("invitee_country_code") String inviteeCountryCode) {
+        @JsonProperty("invitee_country_code") String inviteeCountryCode,
+
+        // LUT-944: 받은 초대 목록에서만 — 초대 메시지를 받는 사람 언어로 번역한 결과(번역하지 않았으면 생략)
+        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("translation")
+                TranslationInfo translation) {
     public static GuildInvitationResponse from(
             GuildInvitation invitation, String inviterNickname, String inviteeNickname) {
         return GuildInvitationResponse.builder()
@@ -48,6 +53,11 @@ public record GuildInvitationResponse(
                 .expiresAt(invitation.getExpiresAt())
                 .createdAt(invitation.getCreatedAt())
                 .build();
+    }
+
+    /** LUT-944: 초대 메시지 번역을 붙인다 */
+    public GuildInvitationResponse withTranslation(TranslationInfo translation) {
+        return toBuilder().translation(translation).build();
     }
 
     /** LUT-905: 초대한 사람·받은 사람의 공개 국가를 붙인다 */

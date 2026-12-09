@@ -304,7 +304,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 설계 결정: `docs/adr/ADR-011`.
 
 `TranslationService` — 3-tier 캐시 (Redis 7일 → DB → Google API). Feed/Guild 게시판·댓글·길드·미션 조회 시 `Accept-Language` 헤더(기본 언어 밖 기기·브라우저 언어는 `X-Content-Language`, 아래 LUT-895)로 on-demand
-번역, 채팅은 묶음 번역 API(아래 LUT-894). `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`, `GUILD`, `MISSION`, `GUILD_CHAT`, `DM`, `TOWER_CHAT`, `FRIEND_REQUEST`(LUT-938), `GIFT_MESSAGE`(LUT-939)(이름을 바꾸면 쌓인 캐시를 못 찾는다 — 추가만). 설정: `google.translation.enabled`.
+번역, 채팅은 묶음 번역 API(아래 LUT-894). `ContentType` enum: `FEED`, `FEED_COMMENT`, `GUILD_POST`, `GUILD_COMMENT`, `GUILD`, `MISSION`, `GUILD_CHAT`, `DM`, `TOWER_CHAT`, `FRIEND_REQUEST`(LUT-938), `GIFT_MESSAGE`(LUT-939), `GUILD_INVITATION`(LUT-944)(이름을 바꾸면 쌓인 캐시를 못 찾는다 — 추가만). 설정: `google.translation.enabled`.
 
 **원문 언어 판정·같은 언어 건너뛰기** (LUT-892): 피드(제목+설명)·피드 댓글·길드 글(제목+본문)·길드 댓글에 `source_locale`(feed_db·guild_db, NULL = 모름).
 엔티티 `@PrePersist`·`@PreUpdate` 가 저장·수정 때 `ContentLanguageDetector` 로 판정한다 — **라이브러리 없이 문자 종류(유니코드 스크립트)로**: 한글 → `ko`,
@@ -341,7 +341,7 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   - **운영 스위치 `app.translation.messages.enabled`(기본 true, 이 레포 `application-prod.yml` 에서 false)**: 채팅·DM 내용이 Google 로 나가므로 개인정보 처리방침의 번역 위탁 항목을 확인하기 전에는 운영에서 끈다(티켓 "확인 필요"). 꺼져 있으면 권한·메시지 확인은 그대로 하고 모든 항목을 `is_translated: false` 로 돌려준다(Google 호출 없음). 켤 때는 config-repository `product-service-prod.yml` 에 `true` 를 넣는다(원격 설정이 로컬 yml 보다 우선).
   - **짧은 사용자 메시지 번역** (LUT-938~, `translation/message/UserMessageTranslator`): 받은 친구 요청 메시지(`ContentType.FRIEND_REQUEST`, 캐시 ID = `friendship.id`) 같은 목록 속 짧은 글을 묶어 번역한다 —
     원문 언어는 요청 때 `ContentLanguageDetector.detect`, 대상 언어는 `ContentLocaleContextHolder.targetLocale`, 빈 메시지는 빼고, 실패하면 빈 결과(목록은 원문). **위 스위치를 같이 따른다**(꺼져 있으면 Google 을 부르지 않고 `translation` 필드 없음) —
-    개인정보 처리방침(LUT-943)이 게시되면 스위치 하나로 채팅·DM·탑 채팅과 함께 켜진다. 받은 요청 목록 `GET /api/v1/friends/requests/received` 의 `translation`(NON_NULL, 보낸 요청 목록은 원문), 받은 선물 `GET /api/v1/shop/gifts/received/unopened` 의 `translation`(LUT-939, `GIFT_MESSAGE` 캐시 ID = `shop_gift.id` — 저장된 메시지가 이미 금칙어를 가린 문장이라 그대로 번역).
+    개인정보 처리방침(LUT-943)이 게시되면 스위치 하나로 채팅·DM·탑 채팅과 함께 켜진다. 받은 요청 목록 `GET /api/v1/friends/requests/received` 의 `translation`(NON_NULL, 보낸 요청 목록은 원문), 받은 선물 `GET /api/v1/shop/gifts/received/unopened` 의 `translation`(LUT-939, `GIFT_MESSAGE` 캐시 ID = `shop_gift.id` — 저장된 메시지가 이미 금칙어를 가린 문장이라 그대로 번역), 받은 길드 초대 `GET /api/v1/users/me/guild-invitations` 의 `translation`(LUT-944, `GUILD_INVITATION` 캐시 ID = `guild_invitation.id`, 길드가 보낸 초대 목록은 원문).
     새 메시지 종류를 더할 때: `ContentType` 추가 + 이 번역기 + 원문을 가진 서비스의 `TranslationOriginLookup`(LUT-947 정리 — 친구 요청은 `FriendRequestTranslationOriginLookup`, 관계 행이 지워지면 다음 정리 때 번역문도 지워진다).
   - JPQL·콜백은 app `TranslationTargetIntegrationTest`(H2).
 
