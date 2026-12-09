@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -53,10 +54,11 @@ public class GuildInvitationController {
     /** 내 대기 중인 초대 목록 조회 GET /api/v1/users/me/guild-invitations */
     @GetMapping("/users/me/guild-invitations")
     public ResponseEntity<ApiResult<List<GuildInvitationResponse>>> getMyPendingInvitations(
-            @CurrentUser String userId) {
+            @CurrentUser String userId,
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
 
         List<GuildInvitationResponse> responses =
-                guildInvitationService.getMyPendingInvitations(userId);
+                guildInvitationService.getMyPendingInvitations(userId, acceptLanguage);
         return ResponseEntity.ok(
                 ApiResult.<List<GuildInvitationResponse>>builder().value(responses).build());
     }

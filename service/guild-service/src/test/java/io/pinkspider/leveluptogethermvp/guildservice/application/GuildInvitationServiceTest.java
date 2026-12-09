@@ -12,6 +12,9 @@ import io.pinkspider.global.event.GuildInvitationEvent;
 import io.pinkspider.global.event.GuildMemberJoinedChatNotifyEvent;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildInvitation;
@@ -49,6 +52,8 @@ class GuildInvitationServiceTest {
     @Mock private UserQueryFacade userQueryFacadeService;
 
     @Mock private ApplicationEventPublisher eventPublisher;
+
+    @Mock private UserMessageTranslator userMessageTranslator;
 
     @InjectMocks private GuildInvitationService invitationService;
 
@@ -790,7 +795,7 @@ class GuildInvitationServiceTest {
 
             // when
             List<GuildInvitationResponse> result =
-                    invitationService.getMyPendingInvitations(testInviteeId);
+                    invitationService.getMyPendingInvitations(testInviteeId, null);
 
             // then
             assertThat(result).hasSize(2);
@@ -800,6 +805,31 @@ class GuildInvitationServiceTest {
             assertThat(result.get(0).inviterCountryCode()).isEqualTo("JP");
             assertThat(result.get(1).inviterCountryCode()).isNull();
             assertThat(result.get(0).inviteeCountryCode()).isEqualTo("SA");
+        }
+
+        @Test
+        @DisplayName("LUT-944: 메시지가 있는 초대만 묶어 번역하고 결과를 싣는다")
+        void getMyPendingInvitations_translatesMessages() {
+            GuildInvitation withMessage =
+                    GuildInvitation.create(testPrivateGuild, testMasterId, testInviteeId, "같이 달려요");
+            setId(withMessage, 1L);
+            GuildInvitation noMessage =
+                    GuildInvitation.create(testPrivateGuild, testMasterId, testInviteeId, null);
+            setId(noMessage, 2L);
+            when(invitationRepository.findByInviteeIdAndStatusWithGuild(
+                            testInviteeId, GuildInvitationStatus.PENDING))
+                    .thenReturn(List.of(withMessage, noMessage));
+            when(userQueryFacadeService.getUserProfiles(any())).thenReturn(java.util.Map.of());
+            TranslationInfo translated = TranslationInfo.translated("Let's run", "ko", "en");
+            when(userMessageTranslator.translate(
+                            ContentType.GUILD_INVITATION, java.util.Map.of(1L, "같이 달려요"), "en"))
+                    .thenReturn(java.util.Map.of(1L, translated));
+
+            List<GuildInvitationResponse> result =
+                    invitationService.getMyPendingInvitations(testInviteeId, "en");
+
+            assertThat(result.get(0).translation()).isEqualTo(translated);
+            assertThat(result.get(1).translation()).isNull();
         }
 
         @Test
@@ -834,7 +864,7 @@ class GuildInvitationServiceTest {
 
             // when
             List<GuildInvitationResponse> result =
-                    invitationService.getMyPendingInvitations(testInviteeId);
+                    invitationService.getMyPendingInvitations(testInviteeId, null);
 
             // then
             assertThat(result).hasSize(1);
@@ -851,7 +881,7 @@ class GuildInvitationServiceTest {
 
             // when
             List<GuildInvitationResponse> result =
-                    invitationService.getMyPendingInvitations(testInviteeId);
+                    invitationService.getMyPendingInvitations(testInviteeId, null);
 
             // then
             assertThat(result).isEmpty();
