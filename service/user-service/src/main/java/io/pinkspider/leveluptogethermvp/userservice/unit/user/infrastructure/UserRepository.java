@@ -158,4 +158,11 @@ public interface UserRepository extends JpaRepository<Users, String> {
                     + " FUNCTION('DATE', u.createdAt)")
     List<Object[]> countDailyNewUsers(
             @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    /** LUT-937: 자기소개가 있는 활성(탈퇴 안 한) 유저 ID — 원문 없는 번역문 정리 */
+    @Query(
+            "SELECT u.id FROM Users u WHERE u.bio IS NOT NULL AND u.bio <> '' AND u.status <>"
+                    + " io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.enums"
+                    + ".UserStatus.WITHDRAWN")
+    List<String> findIdsWithBio();
 }

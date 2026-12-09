@@ -14,6 +14,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.application.MyPageService;
 import io.pinkspider.leveluptogethermvp.userservice.mypage.application.exception.CountrySettingException;
@@ -1354,6 +1355,8 @@ class MyPageControllerTest {
                         .profileImageUrl("https://example.com/other-profile.jpg")
                         .countryCode("KR")
                         .bio("다른 사람의 자기소개")
+                        // LUT-937: 다른 사람 프로필의 자기소개 번역
+                        .translation(TranslationInfo.translated("Someone else's bio", "ko", "en"))
                         .level(10)
                         .rarity("RARE")
                         .startDate(LocalDate.of(2023, 6, 1))
@@ -1427,6 +1430,47 @@ class MyPageControllerTest {
                                                                 fieldWithPath("value.bio")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("자기소개")
+                                                                        .optional(),
+                                                                fieldWithPath("value.translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "LUT-937: 자기소개 번역"
+                                                                                    + " (피드와 같은 모양,"
+                                                                                    + " 제목 없음) — 다른"
+                                                                                    + " 사람 프로필에서만,"
+                                                                                    + " 자기소개가 없거나"
+                                                                                    + " 번역이 꺼져 있으면"
+                                                                                    + " 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역문 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "원문 언어 (모르면 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 언어 —"
+                                                                                    + " X-Content-Language"
+                                                                                    + " 가 있으면 그 언어,"
+                                                                                    + " 없으면 Accept-Language"
+                                                                                    + " (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value.translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역했는가 — 같은 언어·글자"
+                                                                                        + " 2개 미만이면"
+                                                                                        + " false")
                                                                         .optional(),
                                                                 fieldWithPath("value.left_title")
                                                                         .type(JsonFieldType.OBJECT)
