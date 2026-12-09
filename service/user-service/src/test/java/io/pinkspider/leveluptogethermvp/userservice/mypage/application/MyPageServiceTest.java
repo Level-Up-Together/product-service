@@ -30,6 +30,7 @@ import io.pinkspider.global.facade.dto.UserStatsDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.test.TestReflectionUtils;
 import io.pinkspider.global.translation.TranslationCacheIds;
+import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
@@ -97,6 +98,8 @@ class MyPageServiceTest {
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @Mock private UserMessageTranslator userMessageTranslator;
+
+    @Mock private TranslationService translationService;
 
     @Mock private UserProfileCacheService userProfileCacheService;
 
@@ -459,6 +462,83 @@ class MyPageServiceTest {
 
             assertThat(result.getTranslation()).isEqualTo(translated);
             assertThat(result.getBio()).isEqualTo("테스트 자기소개");
+        }
+
+        /** LUT-945: 공개 길드 하나에 든 프로필 — 길드 이름 번역 테스트용 */
+        private void stubProfileWithGuild(GuildMembershipInfo guild) {
+            when(userRepository.findById(TEST_USER_ID))
+                    .thenReturn(Optional.of(createTestUser(TEST_USER_ID, "테스터")));
+            when(gamificationQueryFacadeService.getEquippedTitlesByUserId(TEST_USER_ID))
+                    .thenReturn(Collections.emptyList());
+            when(gamificationQueryFacadeService.getUserLevel(TEST_USER_ID)).thenReturn(1);
+            when(gamificationQueryFacadeService.getOrCreateUserStats(TEST_USER_ID))
+                    .thenReturn(createDefaultUserStats(TEST_USER_ID));
+            when(gamificationQueryFacadeService.countUserTitles(TEST_USER_ID)).thenReturn(0L);
+            when(gamificationQueryFacadeService.countAttendanceDays(TEST_USER_ID)).thenReturn(1L);
+            when(guildQueryFacadeService.getUserGuildMemberships(TEST_USER_ID))
+                    .thenReturn(List.of(guild));
+            when(guildQueryFacadeService.isGuildPublic(guild.guildId())).thenReturn(true);
+            when(guildQueryFacadeService.countActiveMembersByGuildIds(List.of(guild.guildId())))
+                    .thenReturn(Map.of(guild.guildId(), 3));
+        }
+
+        @Test
+        @DisplayName("LUT-945: 길드 이름을 읽는 사람 언어로 번역해 길드마다 싣는다 (길드 화면과 같은 캐시)")
+        void getPublicProfile_translatesGuildNames() {
+            stubProfileWithGuild(new GuildMembershipInfo(5L, "새벽 러닝 크루", null, 2, true, false));
+            TranslationInfo translated =
+                    TranslationInfo.translated("Dawn Running Crew", null, "ko", "en");
+            when(translationService.translateContents(
+                            ContentType.GUILD,
+                            List.of(new TranslationService.BatchItem(5L, "새벽 러닝 크루", "", "ko")),
+                            "en"))
+                    .thenReturn(Map.of(5L, translated));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, "viewer-1", "en");
+
+            assertThat(result.getGuilds().get(0).getTranslation()).isEqualTo(translated);
+            assertThat(result.getGuilds().get(0).getName()).isEqualTo("새벽 러닝 크루");
+        }
+
+        @Test
+        @DisplayName("LUT-945: 내 프로필에서 내가 마스터인 길드는 원문 — 번역하지 않는다")
+        void getPublicProfile_ownMasterGuild_keepsOriginal() {
+            stubProfileWithGuild(new GuildMembershipInfo(5L, "새벽 러닝 크루", null, 2, true, false));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, TEST_USER_ID, "en");
+
+            assertThat(result.getGuilds().get(0).getTranslation()).isNull();
+            verifyNoInteractions(translationService);
+        }
+
+        @Test
+        @DisplayName("LUT-945: 내 프로필이어도 마스터가 아닌 길드는 번역한다")
+        void getPublicProfile_ownMemberGuild_translates() {
+            stubProfileWithGuild(new GuildMembershipInfo(6L, "朝活クラブ", null, 2, false, false));
+            when(translationService.translateContents(eq(ContentType.GUILD), any(), eq("ko")))
+                    .thenReturn(
+                            Map.of(6L, TranslationInfo.translated("아침 활동 클럽", null, "ja", "ko")));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, TEST_USER_ID, "ko");
+
+            assertThat(result.getGuilds().get(0).getTranslation().getTitle()).isEqualTo("아침 활동 클럽");
+        }
+
+        @Test
+        @DisplayName("LUT-945: 길드 이름 번역이 실패해도 프로필은 원문으로 응답한다")
+        void getPublicProfile_guildTranslationFails_keepsProfile() {
+            stubProfileWithGuild(new GuildMembershipInfo(5L, "새벽 러닝 크루", null, 2, false, false));
+            when(translationService.translateContents(any(), any(), any()))
+                    .thenThrow(new RuntimeException("google down"));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, "viewer-1", "en");
+
+            assertThat(result.getGuilds()).hasSize(1);
+            assertThat(result.getGuilds().get(0).getTranslation()).isNull();
         }
 
         @Test

@@ -162,5 +162,12 @@ public class PublicProfileResponse {
         private String imageUrl;
         private Integer level;
         private Integer memberCount;
+
+        /**
+         * LUT-945: 길드 이름을 읽는 사람 언어로 번역한 결과(길드 화면의 {@code translation} 과 같은 모양 — {@code title} = 길드
+         * 이름, 소개는 없다). 번역하지 않았거나 내 프로필에서 내가 마스터인 길드면 필드가 없다.
+         */
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private TranslationInfo translation;
     }
 }

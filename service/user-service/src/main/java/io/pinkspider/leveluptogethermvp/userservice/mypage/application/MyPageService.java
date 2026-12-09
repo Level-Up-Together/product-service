@@ -17,7 +17,10 @@ import io.pinkspider.global.facade.dto.UserStatsDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.moderation.annotation.ModerateImage;
 import io.pinkspider.global.policy.LevelRarityPolicy;
+import io.pinkspider.global.translation.ContentLanguageDetector;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationCacheIds;
+import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
@@ -82,6 +85,7 @@ public class MyPageService {
     private final ContentReviewChecker contentReviewChecker;
     private final ApplicationEventPublisher eventPublisher;
     private final UserMessageTranslator userMessageTranslator;
+    private final TranslationService translationService;
     private final UserProfileCacheService userProfileCacheService;
     private final UserExistsCacheService userExistsCacheService;
     private final MultiDeviceTokenService multiDeviceTokenService;
@@ -168,9 +172,17 @@ public class MyPageService {
                                 publicMemberships.stream()
                                         .map(GuildMembershipInfo::guildId)
                                         .toList());
+        // LUT-945: 길드 이름을 읽는 사람 언어로 (길드 화면 번역과 같은 캐시)
+        Map<Long, TranslationInfo> guildNameTranslations =
+                translateGuildNames(publicMemberships, targetUserId.equals(currentUserId), locale);
         List<PublicProfileResponse.GuildInfo> guilds =
                 publicMemberships.stream()
-                        .map(m -> toGuildInfo(m, memberCountMap.getOrDefault(m.guildId(), 0)))
+                        .map(
+                                m ->
+                                        toGuildInfo(
+                                                m,
+                                                memberCountMap.getOrDefault(m.guildId(), 0),
+                                                guildNameTranslations.get(m.guildId())))
                         .collect(Collectors.toList());
 
         // 본인 여부
@@ -997,14 +1009,48 @@ public class MyPageService {
     }
 
     private PublicProfileResponse.GuildInfo toGuildInfo(
-            GuildMembershipInfo membership, int memberCount) {
+            GuildMembershipInfo membership, int memberCount, TranslationInfo translation) {
         return PublicProfileResponse.GuildInfo.builder()
                 .guildId(membership.guildId())
                 .name(membership.guildName())
                 .imageUrl(membership.guildImageUrl())
                 .level(membership.guildLevel())
                 .memberCount(memberCount)
+                .translation(translation)
                 .build();
+    }
+
+    /**
+     * LUT-945: 공개 프로필의 길드 이름 번역 — 길드 화면(LUT-894 {@code GuildTranslator.translateNames})과 같은
+     * 캐시({@code GUILD} 의 {@code title} 행)를 쓴다. 내 프로필에서 내가 마스터인 길드는 원문(내가 지은 이름). 번역이 실패해도 프로필은
+     * 원문으로.
+     */
+    private Map<Long, TranslationInfo> translateGuildNames(
+            List<GuildMembershipInfo> memberships, boolean ownerView, String acceptLanguage) {
+        List<TranslationService.BatchItem> items =
+                memberships.stream()
+                        .filter(m -> !(ownerView && m.isMaster()))
+                        .filter(m -> m.guildName() != null && !m.guildName().isBlank())
+                        .map(
+                                m ->
+                                        new TranslationService.BatchItem(
+                                                m.guildId(),
+                                                m.guildName(),
+                                                "",
+                                                ContentLanguageDetector.detect(m.guildName())))
+                        .toList();
+        if (items.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return translationService.translateContents(
+                    ContentType.GUILD,
+                    items,
+                    ContentLocaleContextHolder.targetLocale(acceptLanguage));
+        } catch (Exception e) {
+            log.warn("프로필 길드 이름 번역 실패 — 원문으로: error={}", e.getMessage());
+            return Map.of();
+        }
     }
 
     private UserTitleItem toUserTitleItem(UserTitleDto userTitle) {
