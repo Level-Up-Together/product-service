@@ -1,13 +1,16 @@
 package io.pinkspider.leveluptogethermvp.userservice.friend.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.entity.Friendship;
 import java.time.LocalDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Getter
 @Builder
@@ -26,6 +29,14 @@ public class FriendRequestResponse {
     private Integer requesterLevel;
     private String message;
     private LocalDateTime requestedAt;
+
+    /**
+     * LUT-938: 받은 요청 목록에서만 — 다른 사람이 쓴 메시지를 읽는 사람 언어로 번역한 결과(번역하지 않았으면 필드가 없다). 보낸 요청 목록은 내가 쓴 글이라
+     * 원문이다.
+     */
+    @Setter
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo translation;
 
     public static FriendRequestResponse from(
             Friendship friendship,

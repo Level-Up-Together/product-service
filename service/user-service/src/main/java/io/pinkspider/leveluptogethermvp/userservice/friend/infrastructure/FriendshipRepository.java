@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.userservice.friend.infrastructure;
 
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.entity.Friendship;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -125,4 +126,8 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
                     + "(f.userId = :userId OR f.friendId = :userId) "
                     + "AND f.status = 'ACCEPTED'")
     List<String> findFriendIds(@Param("userId") String userId);
+
+    /** LUT-938: ids 중 있는 친구 관계(요청) ID — 원문 없는 번역문 정리 */
+    @Query("SELECT f.id FROM Friendship f WHERE f.id IN :ids")
+    List<Long> findExistingIds(@Param("ids") Collection<Long> ids);
 }

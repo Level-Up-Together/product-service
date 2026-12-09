@@ -9,6 +9,9 @@ import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.translation.TitleNameUtils;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.dto.FriendRequestResponse;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.dto.FriendResponse;
 import io.pinkspider.leveluptogethermvp.userservice.friend.domain.entity.Friendship;
@@ -16,6 +19,7 @@ import io.pinkspider.leveluptogethermvp.userservice.friend.domain.enums.Friendsh
 import io.pinkspider.leveluptogethermvp.userservice.friend.infrastructure.FriendshipRepository;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +43,7 @@ public class FriendService {
     private final ApplicationEventPublisher eventPublisher;
     private final UserRepository userRepository;
     private final GamificationQueryFacade gamificationQueryFacadeService;
+    private final UserMessageTranslator userMessageTranslator;
 
     // 친구 요청 보내기
     @Transactional
@@ -399,8 +404,13 @@ public class FriendService {
         }
     }
 
-    // 받은 친구 요청 목록
-    public List<FriendRequestResponse> getPendingRequestsReceived(String userId) {
+    /**
+     * 받은 친구 요청 목록. LUT-938: 요청 메시지를 읽는 사람 언어로 번역해 {@code translation} 에 싣는다(번역이 꺼져 있거나 실패하면 원문만).
+     *
+     * @param acceptLanguage 화면 언어 헤더 (기기·브라우저 언어 헤더가 있으면 번역은 그 언어로)
+     */
+    public List<FriendRequestResponse> getPendingRequestsReceived(
+            String userId, String acceptLanguage) {
         List<Friendship> friendships = friendshipRepository.findPendingRequestsReceived(userId);
 
         // 요청자 ID 목록 추출
@@ -415,21 +425,49 @@ public class FriendService {
         Map<String, Integer> levelMap =
                 gamificationQueryFacadeService.getUserLevelMap(requesterIds);
 
-        return friendships.stream()
-                .map(
-                        friendship -> {
-                            Users requester = userMap.get(friendship.getUserId());
-                            String nickname = requester != null ? requester.getNickname() : null;
-                            // LUT-905: 공개 국가(국기 표시를 켠 요청자만)
-                            String countryCode =
-                                    requester != null ? requester.getPublicCountryCode() : null;
-                            String profileImageUrl =
-                                    requester != null ? requester.getPicture() : null;
-                            Integer level = levelMap.getOrDefault(friendship.getUserId(), 1);
-                            return FriendRequestResponse.from(
-                                    friendship, nickname, countryCode, profileImageUrl, level);
-                        })
-                .toList();
+        List<FriendRequestResponse> responses =
+                friendships.stream()
+                        .map(
+                                friendship -> {
+                                    Users requester = userMap.get(friendship.getUserId());
+                                    String nickname =
+                                            requester != null ? requester.getNickname() : null;
+                                    // LUT-905: 공개 국가(국기 표시를 켠 요청자만)
+                                    String countryCode =
+                                            requester != null
+                                                    ? requester.getPublicCountryCode()
+                                                    : null;
+                                    String profileImageUrl =
+                                            requester != null ? requester.getPicture() : null;
+                                    Integer level =
+                                            levelMap.getOrDefault(friendship.getUserId(), 1);
+                                    return FriendRequestResponse.from(
+                                            friendship,
+                                            nickname,
+                                            countryCode,
+                                            profileImageUrl,
+                                            level);
+                                })
+                        .toList();
+        applyMessageTranslations(responses, acceptLanguage);
+        return responses;
+    }
+
+    /** LUT-938: 메시지가 있는 요청만 묶어 번역한다 */
+    private void applyMessageTranslations(
+            List<FriendRequestResponse> responses, String acceptLanguage) {
+        Map<Long, String> messages = new LinkedHashMap<>();
+        for (FriendRequestResponse response : responses) {
+            if (response.getMessage() != null) {
+                messages.put(response.getId(), response.getMessage());
+            }
+        }
+        Map<Long, TranslationInfo> translations =
+                userMessageTranslator.translate(
+                        ContentType.FRIEND_REQUEST, messages, acceptLanguage);
+        for (FriendRequestResponse response : responses) {
+            response.setTranslation(translations.get(response.getId()));
+        }
     }
 
     // 보낸 친구 요청 목록
