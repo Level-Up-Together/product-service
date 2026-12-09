@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.feedservice.infrastructure;
 
 import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedComment;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -93,4 +94,14 @@ public interface FeedCommentRepository extends JpaRepository<FeedComment, Long> 
             "UPDATE FeedComment c SET c.sourceLocale = :sourceLocale WHERE c.id IN :ids AND"
                     + " c.sourceLocale IS NULL")
     int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
+
+    /** LUT-947: ids 중 지워지지 않은 댓글 ID — 원문 없는 번역문 정리 */
+    @Query(
+            "SELECT c.id FROM FeedComment c WHERE c.id IN :ids AND (c.isDeleted IS NULL OR"
+                    + " c.isDeleted = false)")
+    List<Long> findLiveIds(@Param("ids") Collection<Long> ids);
+
+    /** LUT-947: 피드의 모든 댓글 ID — 피드를 지우면 DB 가 댓글도 함께 지우므로(ON DELETE CASCADE) 그 번역문도 지우려고 */
+    @Query("SELECT c.id FROM FeedComment c WHERE c.feed.id = :feedId")
+    List<Long> findIdsByFeedId(@Param("feedId") Long feedId);
 }

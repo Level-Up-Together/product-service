@@ -233,6 +233,10 @@ app:
   practice-shield:
     batch:
       enabled: false
+  # LUT-947: 원문 없는 번역문 정리 스케줄러도 끈다 — 통합 테스트가 정리를 직접 부른다
+  translation:
+    orphan-cleanup:
+      enabled: false
   admin:
     api-url: http://localhost:8080
   redirect-url: http://localhost:8001

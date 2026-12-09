@@ -14,6 +14,8 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.DetailedTitleInfoDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.translation.TitleNameUtils;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestDto;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
@@ -413,6 +415,9 @@ public class GuildMemberService {
             // 마지막 1인(마스터)의 회원 탈퇴 → 길드 해체 (dissolveGuild와 동일한 정리)
             masterMember.leave();
             guild.deactivate();
+            // LUT-947: 해체한 길드의 이름·소개 번역문은 커밋 뒤 지운다
+            eventPublisher.publishEvent(
+                    TranslationInvalidatedEvent.of(ContentType.GUILD, guild.getId()));
             log.info("회원 탈퇴로 길드 해체: guildId={}, masterId={}", guild.getId(), userId);
             return;
         }

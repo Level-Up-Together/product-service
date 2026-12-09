@@ -20,6 +20,8 @@ import io.pinkspider.global.event.MissionStateChangedEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.test.TestReflectionUtils;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionCreateRequest;
@@ -125,6 +127,9 @@ class MissionServiceTest {
             assertThat(mission.getIsDeleted()).isTrue();
             assertThat(mission.getDeletedAt()).isNotNull();
             verify(missionParticipantService, never()).withdrawFromMission(anyLong(), anyString());
+            // LUT-947: 지운 미션의 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, missionId));
         }
 
         @Test
@@ -1918,6 +1923,69 @@ class MissionServiceTest {
             assertThat(response).isNotNull();
             assertThat(mission.getTitle()).isEqualTo("수정된 제목");
             assertThat(mission.getDescription()).isEqualTo("수정된 설명");
+            // LUT-947: 제목·설명이 바뀌면 옛 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, missionId));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 제목이 그대로이고 설명을 보내지 않으면 번역문을 지우지 않는다")
+        void updateMission_sameText_keepsTranslations() {
+            Long missionId = 1L;
+            Mission mission =
+                    Mission.builder()
+                            .title("원래 제목")
+                            .description("원래 설명")
+                            .status(MissionStatus.DRAFT)
+                            .visibility(MissionVisibility.PUBLIC)
+                            .type(MissionType.PERSONAL)
+                            .creatorId(TEST_USER_ID)
+                            .build();
+            setId(mission, missionId);
+            TestReflectionUtils.setField(mission, "source", MissionSource.USER);
+            when(missionRepository.findByIdAndIsDeletedFalse(missionId))
+                    .thenReturn(Optional.of(mission));
+
+            missionService.updateMission(
+                    missionId,
+                    TEST_USER_ID,
+                    io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionUpdateRequest
+                            .builder()
+                            .title("원래 제목")
+                            .description("원래 설명")
+                            .build());
+
+            verify(eventPublisher, never()).publishEvent(any(TranslationInvalidatedEvent.class));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 설명만 바뀌어도 번역문을 지운다")
+        void updateMission_descriptionOnly_invalidates() {
+            Long missionId = 1L;
+            Mission mission =
+                    Mission.builder()
+                            .title("원래 제목")
+                            .description("원래 설명")
+                            .status(MissionStatus.DRAFT)
+                            .visibility(MissionVisibility.PUBLIC)
+                            .type(MissionType.PERSONAL)
+                            .creatorId(TEST_USER_ID)
+                            .build();
+            setId(mission, missionId);
+            TestReflectionUtils.setField(mission, "source", MissionSource.USER);
+            when(missionRepository.findByIdAndIsDeletedFalse(missionId))
+                    .thenReturn(Optional.of(mission));
+
+            missionService.updateMission(
+                    missionId,
+                    TEST_USER_ID,
+                    io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionUpdateRequest
+                            .builder()
+                            .description("바뀐 설명")
+                            .build());
+
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, missionId));
         }
 
         @Test

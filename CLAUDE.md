@@ -357,9 +357,23 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   **Google 지원 목록은 정적**(`GOOGLE_LANGUAGES`, 2022년까지 지원된 133개 − 메이테이어 = 132개 — 2024년 추가분은 넣지 않았다). 목록 밖·형식 오류 = 무효 → Accept-Language 로 번역(티켓 "Google 이 지원하지 않으면 지금처럼").
   목록 안인데 Google 이 400 을 주면 `TranslationService` 가 그 요청을 "번역 안 됨"으로 둔다(오류 없음, error 로그). `TranslationService` 의 대상 언어 검사도 이 목록(`isTranslatable`)이다.
 - 원문 언어 비교·같은 언어 건너뛰기는 그대로 **주 언어**로 — `zh-CN` 글을 `zh-TW` 독자는 번역하지 않는다. 캐시(Redis 키·`content_translation` 행)는 대상 언어별이라 그대로,
-  글 삭제 때는 그 글의 DB 행에 있는 대상 언어의 Redis 키까지 지운다(`deleteTranslationCache`).
+  글을 지우거나 고치면 그 글의 DB 행에 있는 대상 언어의 Redis 키까지 지운다(아래 LUT-947).
 - `Mission.hasLocalizedText` 는 기본 언어 밖 언어에 false — 예전엔 `extractLanguageCode` 가 `es` 를 `en` 으로 바꿔 title_en 이 있는 미션을 스페인어 독자에게 번역하지 않았다.
 - 비용: 대상 언어가 늘수록 (글 × 언어) 캐시 미스가 는다(티켓 추정 — 10개 언어여도 월 약 32만 자, 무료 한도 50만 자 안).
+
+**원문을 지우거나 고치면 번역문도 지운다** (LUT-947 — 예전엔 지우는 메서드만 있고 부르는 곳이 없어 번역문이 영원히 남았다. 개인정보 처리방침(LUT-943)이 "원문 글과 함께 파기" 라고 적는 전제):
+
+- **바로 지우기**: 원문을 지우거나 고치는 곳이 `TranslationInvalidatedEvent(contentType, ids)`(global `translation/event`)를 내면 `TranslationInvalidationListener`(AFTER_COMMIT + `fallbackExecution`)가
+  원문 트랜잭션 커밋 뒤 `TranslationService.deleteTranslationCaches`(meta, **REQUIRES_NEW** — 커밋 뒤라 새 트랜잭션, 500개씩, DB 행 + Redis 키)로 지운다. 롤백되면 남는다. 삭제가 실패해도 원문 쪽은 그대로(error 로그).
+  내는 곳: 피드 삭제 4곳(`deleteFeed`·`deleteFeedById`·`deleteFeedByExecutionId`·`deleteFeedByAdmin` — 피드를 지우면 DB 가 댓글도 지우므로(`ON DELETE CASCADE`) **지우기 전에** `findIdsByFeedId` 로 댓글 ID 도 넘긴다)·피드 설명 수정 2곳·피드 댓글 수정/삭제/어드민 삭제,
+  길드 글·댓글 수정/삭제(사용자·어드민 소프트/영구), 길드 이름·소개 수정(값이 바뀔 때만)·해체(`dissolveGuild`·마지막 마스터 탈퇴), 미션 제목·설명 수정(바뀔 때만, 사용자·어드민)·삭제, 길드 채팅·DM 삭제.
+  **원문을 지우거나 고치는 곳을 새로 만들면 이 이벤트를 낼 것.** 새 번역 대상(`ContentType` 추가)도 같다.
+- **원문 없는 번역문 정리** (`translation/origin/TranslationOrphanCleanupService`, 스케줄러 매일 04:30 KST·ShedLock, `app.translation.orphan-cleanup.enabled` 기본 true·test false):
+  번역문이 있는 글 ID 를 종류별로 500개씩 훑어(`findContentIdsAfter` 커서), 원문을 가진 서비스의 `TranslationOriginLookup`(feed·guild·mission·chat 구현 — 정리가 다른 서비스 저장소를 직접 보지 않는다)이
+  "있다" 고 답하지 않은 글의 번역문을 지운다. 지운 것으로 보는 것: 행 없음(피드·DB 연쇄 삭제 댓글), `is_deleted`(댓글·길드 글·길드 댓글·미션·채팅·DM), 비활성 길드(해체). 확인이 실패한 종류는 건너뛴다(지우지 않는다).
+  미션 삭제 때 피드 일괄 삭제(`deleteFeedsByMissionId`·`ByReferenceId`)처럼 지운 ID 를 모르는 경로는 이 정리가 맡는다. **탑 채팅**은 원문이 Redis 최근 50건뿐이라 확인할 수 없어 만든 지 7일 지난 번역문을 지운다(Redis 사본도 7일 TTL).
+  배포 뒤 첫 실행이 이미 쌓인 번역문을 정리한다(따로 부르는 내부 API 없음). 새 번역 대상을 더하면 `TranslationOriginLookup` 구현도 더할 것(없으면 정리에서 빠진다).
+- 탈퇴는 글을 지우지 않는다(익명화) — 번역문도 원문을 따라 남는다. JPQL·커밋 뒤 실행은 app `TranslationOrphanCleanupIntegrationTest`(H2).
 
 ### 유저 언어 설정
 
@@ -568,6 +582,7 @@ public void run() { ...}
 | `SubscriptionStipendScheduler.grantDailyStipends`           | `0 10 0 * * *` UTC          | 구독자 일일 블루다이아 1개 지급 (LUT-453, 멱등=구독ID+지급일) |
 | `SubscriptionLedgerReconcileScheduler.reconcileAndroidLedgers` | `0 30 0 * * *` UTC       | 활성·최근 만료(7일) Android 구독의 원장 증분 대조 + 초회 주문 STORE 정정 (LUT-677). 백필 카운터 `source=daily` 가 0 이 아니면 RTDN 경로 이상 |
 | `MissionIdempotencyKeyCleanupScheduler.cleanupExpiredKeys`  | `0 15 * * * *` KST (매시)    | 24시간 지난 미션 생성 멱등 키 삭제 (LUT-577) |
+| `TranslationOrphanCleanupScheduler.cleanup`                  | `0 30 4 * * *` KST          | 원문 없는 번역문 정리 + 7일 지난 탑 채팅 번역문 삭제 (LUT-947, 콘텐츠 번역 절) |
 | `UserActivityFlushScheduler.flushRecentDays`                 | `0 20 0 * * *` KST          | Redis `active:{날짜}` 활동 집합 → `stats_db.user_daily_activity` 적재(그제·어제 2일, 멱등) (LUT-598) |
 | `KpiSnapshotScheduler.buildDailySnapshot`                    | `0 40 0 * * *` KST          | 어제·그제 `daily_kpi_snapshot` + 최근 31일 `cohort_retention` + 13개월 전~당월 `cohort_revenue` 재계산(멱등) (LUT-601·660) |
 | `FirstDayRetentionScheduler.run`                             | `0 50 0 * * *` KST          | 첫날 행동별 리텐션 — 가입 후 24시간 지난 새 가입자 그룹 분류 + 미확정 D1·D7·D30 채우기(멱등) (LUT-779) |

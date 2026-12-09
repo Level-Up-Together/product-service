@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.exception.CustomException;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildPostAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildPostAdminResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildPostCommentAdminPageResponse;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -41,6 +44,8 @@ class GuildPostAdminInternalServiceTest {
     @Mock private GuildPostRepository guildPostRepository;
 
     @Mock private GuildPostCommentRepository guildPostCommentRepository;
+
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks private GuildPostAdminInternalService service;
 
@@ -159,6 +164,22 @@ class GuildPostAdminInternalServiceTest {
 
             assertThat(post.getIsDeleted()).isTrue();
             verify(guildPostRepository).save(post);
+            // LUT-947: 지운 글의 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, 1L));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 영구 삭제도 글의 번역문을 지운다")
+        void hardDelete() {
+            GuildPost post = createTestPost(1L);
+            when(guildPostRepository.findByIdAndGuildId(1L, 1L)).thenReturn(Optional.of(post));
+
+            service.hardDeletePost(1L, 1L);
+
+            verify(guildPostRepository).delete(post);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, 1L));
         }
 
         @Test
@@ -220,6 +241,22 @@ class GuildPostAdminInternalServiceTest {
             assertThat(post.getCommentCount()).isEqualTo(2);
             verify(guildPostCommentRepository).save(comment);
             verify(guildPostRepository).save(post);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, 1L));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 영구 삭제도 댓글의 번역문을 지운다")
+        void hardDeleteComment() {
+            GuildPostComment comment = createTestComment(1L);
+            when(guildPostCommentRepository.findByIdAndPostId(1L, 1L))
+                    .thenReturn(Optional.of(comment));
+
+            service.hardDeleteComment(1L, 1L);
+
+            verify(guildPostCommentRepository).delete(comment);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, 1L));
         }
     }
 

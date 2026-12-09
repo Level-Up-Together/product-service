@@ -25,6 +25,8 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestDto;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
@@ -1763,6 +1765,10 @@ class GuildMemberServiceTest {
             // 해체된 길드에는 채팅 알림을 남기지 않고 미션 정리 이벤트만 발행
             verify(eventPublisher, never()).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
             verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
+            // LUT-947: 해체한 길드의 이름·소개 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(ContentType.GUILD, testGuild.getId()));
         }
 
         @Test

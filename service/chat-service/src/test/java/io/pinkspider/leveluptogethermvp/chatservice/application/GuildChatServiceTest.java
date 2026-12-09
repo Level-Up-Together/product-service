@@ -14,6 +14,8 @@ import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.GuildBasicInfo;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.ChatMessageRequest;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.ChatMessageResponse;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.ChatParticipantResponse;
@@ -375,6 +377,9 @@ class GuildChatServiceTest {
 
             // then
             assertThat(testMessage.getIsDeleted()).isTrue();
+            // LUT-947: 지운 메시지의 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_CHAT, 1L));
         }
 
         @Test

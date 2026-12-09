@@ -5,6 +5,7 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.policy.GuildOrderKey;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -153,4 +154,8 @@ public interface GuildRepository extends JpaRepository<Guild, Long> {
             "UPDATE Guild g SET g.sourceLocale = :sourceLocale WHERE g.id IN :ids AND"
                     + " g.sourceLocale IS NULL")
     int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
+
+    /** LUT-947: ids 중 해체되지 않은(활성) 길드 ID — 원문 없는 번역문 정리 */
+    @Query("SELECT g.id FROM Guild g WHERE g.id IN :ids AND g.isActive = true")
+    List<Long> findActiveIds(@Param("ids") Collection<Long> ids);
 }

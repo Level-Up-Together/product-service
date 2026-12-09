@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,6 +31,8 @@ import io.pinkspider.global.facade.dto.TitleInfoDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.test.TestReflectionUtils;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.ActivityFeedResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.CreateFeedRequest;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.FeedCommentLikeResponse;
@@ -712,6 +715,10 @@ class FeedCommandServiceTest {
             // then
             assertThat(comment.getIsEdited()).isTrue();
             assertThat(comment.getContent()).isEqualTo("수정된 댓글");
+            // LUT-947: 고친 댓글의 옛 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, commentId));
         }
 
         @Test
@@ -1050,6 +1057,10 @@ class FeedCommandServiceTest {
             // then
             assertThat(comment.getIsDeleted()).isTrue();
             assertThat(feed.getCommentCount()).isEqualTo(1);
+            // LUT-947: 지운 댓글의 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, commentId));
         }
 
         @Test
@@ -1191,6 +1202,9 @@ class FeedCommandServiceTest {
 
             // then
             verify(eventPublisher).publishEvent(any(FeedCommentDeletedEvent.class));
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(ContentType.FEED_COMMENT, commentId));
         }
 
         @Test
@@ -1226,12 +1240,20 @@ class FeedCommandServiceTest {
             ActivityFeed feed = createTestFeed(feedId, TEST_USER_ID);
 
             when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(feedCommentRepository.findIdsByFeedId(feedId)).thenReturn(List.of(5L, 6L));
 
             // when
             feedCommandService.deleteFeed(feedId, TEST_USER_ID);
 
             // then
             verify(activityFeedRepository).delete(feed);
+            // LUT-947: 피드와 (DB 가 함께 지우는) 댓글의 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, feedId));
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(
+                                    ContentType.FEED_COMMENT, List.of(5L, 6L)));
         }
 
         @Test
@@ -1358,6 +1380,10 @@ class FeedCommandServiceTest {
 
             // then
             verify(activityFeedRepository).deleteById(feedId);
+            // LUT-947: 댓글이 없으면 피드 번역문만 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, feedId));
+            verify(eventPublisher, times(1)).publishEvent(any(TranslationInvalidatedEvent.class));
         }
     }
 
@@ -1522,6 +1548,8 @@ class FeedCommandServiceTest {
 
             // then
             verify(activityFeedRepository).delete(feed);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, 1L));
         }
 
         @Test
@@ -1662,6 +1690,8 @@ class FeedCommandServiceTest {
             // then
             assertThat(feed.getDescription()).isEqualTo(newDescription);
             verify(activityFeedRepository).save(feed);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, 1L));
         }
 
         @Test
@@ -1734,6 +1764,8 @@ class FeedCommandServiceTest {
             // QA-168 후속: visibility != GUILD 일 때 guild_id 는 null 로 리셋
             assertThat(feed.getGuildId()).isNull();
             verify(activityFeedRepository).save(feed);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, 1L));
         }
 
         @Test
@@ -1854,6 +1886,8 @@ class FeedCommandServiceTest {
 
             // then
             verify(activityFeedRepository).delete(feed);
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.FEED, feedId));
         }
 
         @Test
