@@ -21,6 +21,7 @@ import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
 import io.pinkspider.global.facade.dto.GuildMembershipInfo;
 import io.pinkspider.global.facade.dto.InProgressMissionDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.mission.MissionTitleTranslationSource;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.domain.dto.LevelRankingResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.domain.dto.RankingResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.Title;
@@ -37,6 +38,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -63,6 +65,8 @@ class RankingServiceTest {
     @Mock private ExperienceHistoryRepository experienceHistoryRepository;
 
     @Mock private MissionQueryFacade missionQueryFacade;
+
+    @Mock private MissionTitleTranslationSource missionTitleTranslationSource;
 
     @Mock private MissionCategoryService missionCategoryService;
 
@@ -1258,6 +1262,108 @@ class RankingServiceTest {
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getUserId()).isEqualTo("active1");
             assertThat(result.getContent().get(0).getTotalUsers()).isEqualTo(1L);
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-946: 진행 중 미션 이름 번역")
+    class InProgressMissionTitleTranslationTest {
+
+        private final java.time.LocalDateTime now = java.time.LocalDateTime.of(2026, 12, 9, 8, 0);
+
+        private void realtime(Map<String, InProgressMissionDto> missions) {
+            when(missionQueryFacade.findAllInProgressMissions(any())).thenReturn(missions);
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(new java.util.ArrayList<>(missions.keySet()));
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(Map.of());
+        }
+
+        @Test
+        @DisplayName("실시간 랭킹: 보이는 미션만 한 번에 번역해 싣고, 가려진 미션은 번역하지 않는다")
+        void realtime_translatesVisibleOnly() {
+            realtime(
+                    Map.of(
+                            "user1",
+                            new InProgressMissionDto(
+                                    11L, 1L, "운동", "새벽 달리기", "PUBLIC", null, now.minusHours(1)),
+                            "user2",
+                            new InProgressMissionDto(
+                                    22L, 2L, "독서", "비밀 미션", "PRIVATE", null, now.minusHours(2))));
+            io.pinkspider.global.translation.dto.TranslationInfo translated =
+                    io.pinkspider.global.translation.dto.TranslationInfo.translated(
+                            "Morning run", null, "ko", "en");
+            when(missionTitleTranslationSource.translateTitles(Set.of(11L), "viewer", "en"))
+                    .thenReturn(Map.of(11L, translated));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getRealtimeRanking(PageRequest.of(0, 10), "en", "viewer");
+
+            LevelRankingResponse privateUser = result.getContent().get(0);
+            LevelRankingResponse publicUser = result.getContent().get(1);
+            assertThat(publicUser.getInProgressMission().getTranslation()).isEqualTo(translated);
+            assertThat(publicUser.getInProgressMission().getTitle()).isEqualTo("새벽 달리기");
+            assertThat(privateUser.getInProgressMission().getTranslation()).isNull();
+        }
+
+        @Test
+        @DisplayName("레벨 랭킹 목록의 진행 중 미션도 같은 방식으로 번역한다")
+        void levelRanking_translatesInProgressMission() {
+            UserExperience exp1 = createTestUserExperience(1L, "user1", 20, 5000);
+            when(userExperienceRepository.findAllByOrderByCurrentLevelDescTotalExpDesc())
+                    .thenReturn(List.of(exp1));
+            when(userQueryFacadeService.getActiveUserIds(List.of("user1")))
+                    .thenReturn(List.of("user1"));
+            when(userQueryFacadeService.getUserProfiles(List.of("user1"))).thenReturn(Map.of());
+            when(missionQueryFacade.findInProgressMissions(eq(List.of("user1")), any()))
+                    .thenReturn(
+                            Map.of(
+                                    "user1",
+                                    new InProgressMissionDto(
+                                            11L, 1L, "운동", "새벽 달리기", "PUBLIC", null, now)));
+            io.pinkspider.global.translation.dto.TranslationInfo translated =
+                    io.pinkspider.global.translation.dto.TranslationInfo.translated(
+                            "Morning run", null, "ko", "ja");
+            when(missionTitleTranslationSource.translateTitles(Set.of(11L), null, "ja"))
+                    .thenReturn(Map.of(11L, translated));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getLevelRanking(PageRequest.of(0, 10), "ja", null);
+
+            assertThat(result.getContent().get(0).getInProgressMission().getTranslation())
+                    .isEqualTo(translated);
+        }
+
+        @Test
+        @DisplayName("실시간 랭킹: 보이는 미션이 없으면 번역을 부르지 않는다")
+        void realtime_noVisible_skips() {
+            realtime(
+                    Map.of(
+                            "user2",
+                            new InProgressMissionDto(
+                                    22L, 2L, "독서", "비밀 미션", "PRIVATE", null, now.minusHours(2))));
+
+            rankingService.getRealtimeRanking(PageRequest.of(0, 10), "en", null);
+
+            verify(missionTitleTranslationSource, never()).translateTitles(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("실시간 랭킹: 번역이 실패해도 원문 미션 이름으로 응답한다")
+        void realtime_translationFails_keepsOriginal() {
+            realtime(
+                    Map.of(
+                            "user1",
+                            new InProgressMissionDto(
+                                    11L, 1L, "운동", "새벽 달리기", "PUBLIC", null, now.minusHours(1))));
+            when(missionTitleTranslationSource.translateTitles(any(), any(), any()))
+                    .thenThrow(new RuntimeException("google down"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getRealtimeRanking(PageRequest.of(0, 10), "en", null);
+
+            assertThat(result.getContent().get(0).getInProgressMission().getTitle())
+                    .isEqualTo("새벽 달리기");
+            assertThat(result.getContent().get(0).getInProgressMission().getTranslation()).isNull();
         }
     }
 

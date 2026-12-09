@@ -25,6 +25,7 @@ import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.global.translation.message.UserMessageTranslator;
+import io.pinkspider.global.translation.mission.MissionTitleTranslationSource;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.application.UserLevelConfigCacheService;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.domain.entity.UserLevelConfig;
 import io.pinkspider.leveluptogethermvp.userservice.core.application.UserExistsCacheService;
@@ -86,6 +87,7 @@ public class MyPageService {
     private final ApplicationEventPublisher eventPublisher;
     private final UserMessageTranslator userMessageTranslator;
     private final TranslationService translationService;
+    private final MissionTitleTranslationSource missionTitleTranslationSource;
     private final UserProfileCacheService userProfileCacheService;
     private final UserExistsCacheService userExistsCacheService;
     private final MultiDeviceTokenService multiDeviceTokenService;
@@ -363,6 +365,13 @@ public class MyPageService {
                                         .visibility(m.visibility())
                                         .isVisible(visible)
                                         .startedAt(m.startedAt())
+                                        .translation(
+                                                visible
+                                                        ? translateMissionTitle(
+                                                                m.missionId(),
+                                                                currentUserId,
+                                                                locale)
+                                                        : null)
                                         .build();
                             })
                     .orElse(null);
@@ -371,6 +380,22 @@ public class MyPageService {
                     "진행중 미션 조회 실패 - 프로필에서 생략: targetUserId={}, error={}",
                     targetUserId,
                     e.getMessage());
+            return null;
+        }
+    }
+
+    /** LUT-946: 진행 중 미션 이름 번역 — 실패하면 원문(진행 중 미션은 그대로 내려간다) */
+    private TranslationInfo translateMissionTitle(
+            Long missionId, String currentUserId, String acceptLanguage) {
+        if (missionId == null) {
+            return null;
+        }
+        try {
+            return missionTitleTranslationSource
+                    .translateTitles(List.of(missionId), currentUserId, acceptLanguage)
+                    .get(missionId);
+        } catch (Exception e) {
+            log.warn("진행 중 미션 이름 번역 실패 — 원문으로: missionId={}, error={}", missionId, e.getMessage());
             return null;
         }
     }

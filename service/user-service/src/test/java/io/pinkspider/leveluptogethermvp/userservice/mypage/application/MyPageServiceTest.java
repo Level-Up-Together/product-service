@@ -35,6 +35,7 @@ import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.global.translation.message.UserMessageTranslator;
+import io.pinkspider.global.translation.mission.MissionTitleTranslationSource;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.application.UserLevelConfigCacheService;
@@ -100,6 +101,8 @@ class MyPageServiceTest {
     @Mock private UserMessageTranslator userMessageTranslator;
 
     @Mock private TranslationService translationService;
+
+    @Mock private MissionTitleTranslationSource missionTitleTranslationSource;
 
     @Mock private UserProfileCacheService userProfileCacheService;
 
@@ -795,6 +798,69 @@ class MyPageServiceTest {
             assertThat(mission.getMissionId()).isEqualTo(100L);
             assertThat(mission.getTitle()).isEqualTo("달리기");
             assertThat(mission.getVisibility()).isEqualTo("PRIVATE");
+        }
+
+        @Test
+        @DisplayName("LUT-946: 보이는 진행 중 미션은 이름을 읽는 사람 언어로 번역해 싣는다")
+        void visibleMission_translatesTitle() {
+            String viewerId = "viewer-1";
+            when(userRepository.findById(TEST_USER_ID))
+                    .thenReturn(Optional.of(createTestUser(TEST_USER_ID, "테스터")));
+            stubPublicProfileDefaults(TEST_USER_ID);
+            when(friendshipRepository.findFriendship(viewerId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(missionQueryFacadeService.findInProgressMission(eq(TEST_USER_ID), any()))
+                    .thenReturn(Optional.of(createInProgressMissionDto("PUBLIC", null)));
+            TranslationInfo translated = TranslationInfo.translated("Running", null, "ko", "en");
+            when(missionTitleTranslationSource.translateTitles(List.of(100L), viewerId, "en"))
+                    .thenReturn(Map.of(100L, translated));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, viewerId, "en");
+
+            assertThat(result.getInProgressMission().getTranslation()).isEqualTo(translated);
+            assertThat(result.getInProgressMission().getTitle()).isEqualTo("달리기");
+        }
+
+        @Test
+        @DisplayName("LUT-946: 가려진 진행 중 미션은 번역하지 않는다")
+        void hiddenMission_notTranslated() {
+            String viewerId = "viewer-1";
+            when(userRepository.findById(TEST_USER_ID))
+                    .thenReturn(Optional.of(createTestUser(TEST_USER_ID, "테스터")));
+            stubPublicProfileDefaults(TEST_USER_ID);
+            when(friendshipRepository.findFriendship(viewerId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(missionQueryFacadeService.findInProgressMission(eq(TEST_USER_ID), any()))
+                    .thenReturn(Optional.of(createInProgressMissionDto("PRIVATE", null)));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, viewerId, "en");
+
+            assertThat(result.getInProgressMission().getIsVisible()).isFalse();
+            assertThat(result.getInProgressMission().getTranslation()).isNull();
+            verifyNoInteractions(missionTitleTranslationSource);
+        }
+
+        @Test
+        @DisplayName("LUT-946: 미션 이름 번역이 실패해도 진행 중 미션은 원문으로 내려간다")
+        void translationFails_keepsMission() {
+            String viewerId = "viewer-1";
+            when(userRepository.findById(TEST_USER_ID))
+                    .thenReturn(Optional.of(createTestUser(TEST_USER_ID, "테스터")));
+            stubPublicProfileDefaults(TEST_USER_ID);
+            when(friendshipRepository.findFriendship(viewerId, TEST_USER_ID))
+                    .thenReturn(Optional.empty());
+            when(missionQueryFacadeService.findInProgressMission(eq(TEST_USER_ID), any()))
+                    .thenReturn(Optional.of(createInProgressMissionDto("PUBLIC", null)));
+            when(missionTitleTranslationSource.translateTitles(any(), any(), any()))
+                    .thenThrow(new RuntimeException("google down"));
+
+            PublicProfileResponse result =
+                    myPageService.getPublicProfile(TEST_USER_ID, viewerId, "en");
+
+            assertThat(result.getInProgressMission().getTitle()).isEqualTo("달리기");
+            assertThat(result.getInProgressMission().getTranslation()).isNull();
         }
 
         @Test
