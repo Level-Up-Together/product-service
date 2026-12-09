@@ -64,4 +64,8 @@ public interface TowerNpcEntryRepository
             "UPDATE TowerNpcEntry e SET e.email = null WHERE e.npcId = :npcId AND e.email IS NOT"
                     + " NULL")
     int purgeEmails(@Param("npcId") Long npcId);
+
+    /** LUT-940: ids 중 있는 글 ID — 원문 없는 번역문 정리 */
+    @Query("SELECT e.id FROM TowerNpcEntry e WHERE e.id IN :ids")
+    List<Long> findExistingIds(@Param("ids") Collection<Long> ids);
 }
