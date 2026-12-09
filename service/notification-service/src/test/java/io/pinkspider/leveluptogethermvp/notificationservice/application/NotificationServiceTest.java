@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -609,13 +610,15 @@ class NotificationServiceTest {
 
             when(notificationRepository.findById(notificationId))
                     .thenReturn(Optional.of(notification));
+            when(notificationRepository.deleteByIdAndUserId(notificationId, TEST_USER_ID))
+                    .thenReturn(1);
             when(notificationRepository.countUnreadByUserId(TEST_USER_ID)).thenReturn(2);
 
             // when
             notificationService.deleteNotification(TEST_USER_ID, notificationId);
 
             // then
-            verify(notificationRepository).delete(notification);
+            verify(notificationRepository).deleteByIdAndUserId(notificationId, TEST_USER_ID);
             // LUT-891: 미읽음 알림을 지우면 남은 미읽음 수로 아이콘 숫자를 맞춘다
             verify(deviceTokenService).syncBadgeCount(TEST_USER_ID, 2);
         }
@@ -627,10 +630,11 @@ class NotificationServiceTest {
                     createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
             notification.markAsRead();
             when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
+            when(notificationRepository.deleteByIdAndUserId(1L, TEST_USER_ID)).thenReturn(1);
 
             notificationService.deleteNotification(TEST_USER_ID, 1L);
 
-            verify(notificationRepository).delete(notification);
+            verify(notificationRepository).deleteByIdAndUserId(1L, TEST_USER_ID);
             verify(notificationRepository, never()).countUnreadByUserId(anyString());
             verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
         }
@@ -642,6 +646,7 @@ class NotificationServiceTest {
                     createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
             notification.setExpiresAt(LocalDateTime.now().minusDays(1));
             when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
+            when(notificationRepository.deleteByIdAndUserId(1L, TEST_USER_ID)).thenReturn(1);
 
             notificationService.deleteNotification(TEST_USER_ID, 1L);
 
@@ -649,20 +654,30 @@ class NotificationServiceTest {
         }
 
         @Test
-        @DisplayName("존재하지 않는 알림을 삭제하면 예외가 발생한다")
-        void deleteNotification_notFound_throwsException() {
-            // given
-            Long notificationId = 999L;
+        @DisplayName("LUT-949: 이미 없는 알림을 지우면 오류 없이 끝난다 — 지우지도, 아이콘 숫자를 맞추지도 않는다")
+        void deleteNotification_notFound_succeedsWithoutChange() {
+            when(notificationRepository.findById(999L)).thenReturn(Optional.empty());
 
-            when(notificationRepository.findById(notificationId)).thenReturn(Optional.empty());
+            assertThatCode(() -> notificationService.deleteNotification(TEST_USER_ID, 999L))
+                    .doesNotThrowAnyException();
 
-            // when & then
-            assertThatThrownBy(
-                            () ->
-                                    notificationService.deleteNotification(
-                                            TEST_USER_ID, notificationId))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("알림을 찾을 수 없습니다.");
+            verify(notificationRepository, never()).deleteByIdAndUserId(anyLong(), anyString());
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
+        }
+
+        @Test
+        @DisplayName("LUT-949: 찾은 뒤 다른 요청이 먼저 지웠으면(0 행) 오류 없이 끝나고 아이콘 숫자를 맞추지 않는다")
+        void deleteNotification_deletedConcurrently_succeedsWithoutBadgeSync() {
+            Notification notification =
+                    createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
+            when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
+            when(notificationRepository.deleteByIdAndUserId(1L, TEST_USER_ID)).thenReturn(0);
+
+            assertThatCode(() -> notificationService.deleteNotification(TEST_USER_ID, 1L))
+                    .doesNotThrowAnyException();
+
+            verify(notificationRepository, never()).countUnreadByUserId(anyString());
+            verify(deviceTokenService, never()).syncBadgeCount(anyString(), anyInt());
         }
 
         @Test

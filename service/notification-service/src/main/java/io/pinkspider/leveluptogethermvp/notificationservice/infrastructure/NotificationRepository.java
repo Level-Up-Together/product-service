@@ -118,6 +118,14 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     int deleteByReference(
             @Param("referenceType") String referenceType, @Param("referenceId") Long referenceId);
 
+    /**
+     * LUT-949: 알림 하나를 지우고 지운 행 수를 돌려준다(0 = 이미 없음). 같은 알림 삭제가 동시에 두 번 와도 늦은 쪽은 앞 트랜잭션이 끝나기를 기다렸다 0 을
+     * 받는다 — 엔티티 삭제({@code delete(entity)})는 이때 "다른 트랜잭션이 지운 행" 예외로 500 을 냈다.
+     */
+    @Modifying
+    @Query("DELETE FROM Notification n WHERE n.id = :id AND n.userId = :userId")
+    int deleteByIdAndUserId(@Param("id") Long id, @Param("userId") String userId);
+
     /** LUT-929: 한 유저의 알림을 모두 지운다 (알림 페이지 '전체 삭제' — 읽음·만료 여부와 상관없이, 다른 유저의 알림은 그대로). */
     @Modifying
     @Query("DELETE FROM Notification n WHERE n.userId = :userId")

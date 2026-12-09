@@ -432,6 +432,8 @@ public void handleEvent(YourEvent event) { ...}
   - 푸시 적재는 **알림 행 커밋 뒤** — 컨슈머는 다른 스레드라 커밋 전에 적재하면 새 알림이 숫자에서 빠진다. 트랜잭션 안에서 `AppPushMessageProducer` 를 부르지 말 것(app `NotificationPushBadgeIntegrationTest` 가 막는다).
   - 알림 행 없이 나가는 푸시(테스트 푸시 `POST /device-tokens/test-push`, 토픽 푸시, `user_ids` 다중 푸시 — 뒤 둘은 지금 발행처 없음)는 숫자를 올리지 않는다(= 미읽음 수 그대로, 토픽은 badge 를 아예 안 싣는다).
   - 다시 맞추는 경로: 읽음·전체 읽음·**미읽음 알림 삭제**(단건 `DELETE /notifications/{id}` — 웹 길드 채팅 묶음 삭제도 이걸 건별로 부른다, 전체 삭제 `DELETE /notifications`(LUT-929 — 내 알림을 읽음 여부와 상관없이 모두 지우고 `value` 로 지운 개수, 미읽음이 있었을 때만 지운 뒤 다시 센 수로 맞춘다), 참조 삭제 `deleteByReference` 는 유저마다) → `DeviceTokenService.syncBadgeCount` = 카운터 + badge-only silent push(iOS, content-available 없음, LUT-291). 읽은·만료 알림 삭제는 수가 그대로라 생략.
+    푸시는 **트랜잭션 커밋 뒤 다른 스레드**에서 나간다(`AfterCommitBadgePusher`, LUT-949 — 숫자는 보내는 순간 다시 센다, 롤백되면 안 보낸다). 예전엔 트랜잭션 안에서 FCM 을 동기로 불러 삭제·읽음 응답이 늦었고, 알림 화면에서 X 를 다시 눌러 같은 알림 삭제가 두 번 나갔다.
+  - **단건 삭제는 멱등**(LUT-949): 이미 없는 알림이면 성공으로 끝낸다("알림을 찾을 수 없습니다" 오류 없음). 삭제는 지운 행 수를 돌려주는 JPQL(`deleteByIdAndUserId`)이라 같은 알림 삭제가 동시에 와도 늦은 쪽은 0 행을 지우고 성공한다. 남의 알림은 여전히 거절. 웹 알림 화면은 X 를 누르자마자 그 줄(묶음은 묶음 전체)을 숨기고 지우는 중인 알림은 다시 요청하지 않는다(실패한 것만 다시 보인다).
   - `POST /device-tokens/badge/reset` 은 이름과 달리 **0 이 아니라 미읽음 수로 맞추기** — 구 앱은 콜드 스타트에 이걸 부르고 응답 뒤 아이콘을 0 으로 지우므로, badge-only push 를 응답 `notification.badge.reset-push-delay-ms`(기본 3초) 뒤에 그 순간의 미읽음 수로 보내 숫자를 되살린다(`DeferredBadgeUpdater`). Android 는 트레이 기반이라 서버가 되살릴 수 없다.
   - 웹·새 앱은 summary `unread_count` 로 아이콘을 맞춘다(웹→앱 `badgeSync` 브릿지 — Android 유일 해제 경로).
 - `Notification.is_pushed/pushed_at`은 "푸시 스트림 적재 성공" — FCM 실제 전달 여부가 아니라 "푸시가 나갔어야 하는 알림" 판별용 (LUT-301). 적재가 커밋 뒤라 커밋에 실리도록 미리 마킹하고, 커밋 뒤 적재가 실패하면 `NotificationPushMarkReverter`(REQUIRES_NEW)가 되돌린다 (LUT-891)

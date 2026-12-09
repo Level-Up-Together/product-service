@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -321,13 +322,21 @@ public class NotificationService {
         return count;
     }
 
-    // 알림 삭제
+    /**
+     * 알림 한 개 삭제 (알림 페이지 X).
+     *
+     * <p>LUT-949: <b>이미 없는 알림이면 성공으로 끝낸다</b>(멱등) — 지우려던 상태가 이미 이뤄졌다. 예전엔 "알림을 찾을 수 없습니다" 로 실패해, X 를
+     * 다시 누르거나 길드 채팅 묶음 삭제가 두 번 돌면 이미 지운 알림마다 오류 안내가 떴다(운영 2026-12-10). 삭제는 지운 행 수를 돌려주는 쿼리라, 같은 알림
+     * 삭제가 동시에 와도 늦은 쪽은 0 행을 지우고 성공한다.
+     */
     @Transactional(transactionManager = "notificationTransactionManager")
     public void deleteNotification(String userId, Long notificationId) {
-        Notification notification =
-                notificationRepository
-                        .findById(notificationId)
-                        .orElseThrow(() -> new IllegalArgumentException("알림을 찾을 수 없습니다."));
+        Optional<Notification> found = notificationRepository.findById(notificationId);
+        if (found.isEmpty()) {
+            log.info("알림 삭제: 이미 없음 userId={}, notificationId={}", userId, notificationId);
+            return;
+        }
+        Notification notification = found.get();
 
         if (!notification.getUserId().equals(userId)) {
             throw new IllegalStateException("본인의 알림만 삭제할 수 있습니다.");
@@ -336,11 +345,16 @@ public class NotificationService {
         // LUT-891: summary 미읽음 수에 잡히던 알림이면 지운 뒤 아이콘 숫자를 다시 맞춘다 (읽은·만료 알림은 수가 그대로라 생략)
         boolean countedAsUnread =
                 !Boolean.TRUE.equals(notification.getIsRead()) && !notification.isExpired();
-        notificationRepository.delete(notification);
+        int deleted = notificationRepository.deleteByIdAndUserId(notificationId, userId);
+        if (deleted == 0) {
+            // 찾은 뒤 다른 요청이 먼저 지웠다 — 그 요청이 아이콘 숫자도 맞춘다
+            log.info("알림 삭제: 이미 없음 userId={}, notificationId={}", userId, notificationId);
+            return;
+        }
         log.info("알림 삭제: userId={}, notificationId={}", userId, notificationId);
 
         if (countedAsUnread) {
-            // JPQL 카운트 전에 위 삭제가 flush 된다 (FlushMode AUTO — markAsRead 와 같은 방식)
+            // 위 삭제는 바로 실행되는 JPQL 이라 아래 카운트가 지운 뒤의 수를 센다
             deviceTokenService.syncBadgeCount(
                     userId, notificationRepository.countUnreadByUserId(userId));
         }
