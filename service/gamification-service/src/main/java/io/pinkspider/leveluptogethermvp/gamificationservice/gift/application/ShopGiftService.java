@@ -2,6 +2,9 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.gift.application;
 
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.exception.ShopGiftError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.exception.ShopGiftException;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.domain.dto.ShopGiftOpenResponse;
@@ -14,6 +17,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.gift.infrastructure.
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.entity.ShopItem;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.infrastructure.ShopItemRepository;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -50,6 +54,7 @@ public class ShopGiftService {
     private final ShopGiftRepository giftRepository;
     private final ShopItemRepository shopItemRepository;
     private final UserQueryFacade userQueryFacade;
+    private final UserMessageTranslator userMessageTranslator;
 
     public ShopGiftSendResponse send(
             String senderId, ShopGiftSendRequest request, String idempotencyKeyHeader) {
@@ -88,9 +93,14 @@ public class ShopGiftService {
         }
     }
 
-    /** 내가 받았고 아직 열지 않은 선물 — 최신 먼저 최대 20개(회수된 선물은 빠진다) */
+    /**
+     * 내가 받았고 아직 열지 않은 선물 — 최신 먼저 최대 20개(회수된 선물은 빠진다). LUT-939: 메시지를 받는 사람 언어로 번역해 {@code
+     * translation} 에 싣는다(번역이 꺼져 있거나 실패하면 원문만).
+     *
+     * @param acceptLanguage 화면 언어 헤더 (기기·브라우저 언어 헤더가 있으면 번역은 그 언어로)
+     */
     @Transactional(readOnly = true, transactionManager = "gamificationTransactionManager")
-    public List<ShopGiftReceivedResponse> getUnopened(String userId) {
+    public List<ShopGiftReceivedResponse> getUnopened(String userId, String acceptLanguage) {
         List<ShopGift> gifts =
                 giftRepository.findUnopened(
                         userId, ShopGiftStatus.DELIVERED, PageRequest.of(0, UNOPENED_LIMIT));
@@ -108,16 +118,25 @@ public class ShopGiftService {
         Map<String, UserProfileInfo> senders =
                 userQueryFacade.getUserProfiles(
                         gifts.stream().map(ShopGift::getSenderId).distinct().toList());
+        Map<Long, String> messages = new LinkedHashMap<>();
+        for (ShopGift gift : gifts) {
+            if (gift.getMessage() != null) {
+                messages.put(gift.getId(), gift.getMessage());
+            }
+        }
+        Map<Long, TranslationInfo> translations =
+                userMessageTranslator.translate(ContentType.GIFT_MESSAGE, messages, acceptLanguage);
         return gifts.stream()
                 .map(
                         gift -> {
                             UserProfileInfo sender = senders.get(gift.getSenderId());
                             return ShopGiftReceivedResponse.of(
-                                    gift,
-                                    sender == null ? null : sender.nickname(),
-                                    // LUT-905: 보낸 사람 공개 국가 — 프로필 값
-                                    sender == null ? null : sender.countryCode(),
-                                    items.get(gift.getShopItemId()));
+                                            gift,
+                                            sender == null ? null : sender.nickname(),
+                                            // LUT-905: 보낸 사람 공개 국가 — 프로필 값
+                                            sender == null ? null : sender.countryCode(),
+                                            items.get(gift.getShopItemId()))
+                                    .withTranslation(translations.get(gift.getId()));
                         })
                 .toList();
     }

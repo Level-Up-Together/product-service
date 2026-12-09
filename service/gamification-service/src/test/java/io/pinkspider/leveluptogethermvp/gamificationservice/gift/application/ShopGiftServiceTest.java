@@ -13,6 +13,9 @@ import static org.mockito.Mockito.when;
 import io.pinkspider.global.enums.TitleRarity;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.exception.ShopGiftError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.exception.ShopGiftException;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.domain.dto.ShopGiftOpenResponse;
@@ -53,6 +56,7 @@ class ShopGiftServiceTest {
     @Mock private ShopGiftRepository giftRepository;
     @Mock private ShopItemRepository shopItemRepository;
     @Mock private UserQueryFacade userQueryFacade;
+    @Mock private UserMessageTranslator userMessageTranslator;
 
     @InjectMocks private ShopGiftService service;
 
@@ -196,7 +200,12 @@ class ShopGiftServiceTest {
                                     new UserProfileInfo(
                                             SENDER, "보낸이", null, 3, null, null, null, "KR")));
 
-            List<ShopGiftReceivedResponse> result = service.getUnopened(RECIPIENT);
+            // LUT-939: 메시지가 있는 선물만 묶어 번역한다
+            TranslationInfo translated = TranslationInfo.translated("Congrats", "ko", "en");
+            when(userMessageTranslator.translate(ContentType.GIFT_MESSAGE, Map.of(2L, "축하해"), "en"))
+                    .thenReturn(Map.of(2L, translated));
+
+            List<ShopGiftReceivedResponse> result = service.getUnopened(RECIPIENT, "en");
 
             assertThat(result).hasSize(2);
             ShopGiftReceivedResponse first = result.get(0);
@@ -214,6 +223,8 @@ class ShopGiftServiceTest {
             assertThat(first.itemType()).isEqualTo(ShopItemType.BASIC);
             assertThat(first.itemRarity()).isEqualTo(TitleRarity.RARE);
             assertThat(first.message()).isEqualTo("축하해");
+            assertThat(first.translation()).isEqualTo(translated);
+            assertThat(result.get(1).translation()).isNull();
             assertThat(first.createdAt()).isEqualTo(LocalDateTime.of(2026, 12, 2, 3, 0));
 
             // 프로필이 없는 보낸 사람·지워진 아이템은 null 로 내려간다(목록은 그대로)
@@ -231,8 +242,8 @@ class ShopGiftServiceTest {
             when(giftRepository.findUnopened(eq(RECIPIENT), eq(ShopGiftStatus.DELIVERED), any()))
                     .thenReturn(List.of());
 
-            assertThat(service.getUnopened(RECIPIENT)).isEmpty();
-            verifyNoInteractions(shopItemRepository, userQueryFacade);
+            assertThat(service.getUnopened(RECIPIENT, null)).isEmpty();
+            verifyNoInteractions(shopItemRepository, userQueryFacade, userMessageTranslator);
         }
     }
 

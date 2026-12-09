@@ -1,8 +1,10 @@
 package io.pinkspider.leveluptogethermvp.gamificationservice.gift.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import io.pinkspider.global.enums.TitleRarity;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.domain.entity.ShopGift;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.entity.ShopItem;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.enums.ShopItemType;
@@ -28,7 +30,68 @@ public record ShopGiftReceivedResponse(
         TitleRarity itemRarity,
         String message,
         LocalDateTime createdAt,
-        String senderCountryCode) {
+        String senderCountryCode,
+        /**
+         * LUT-939: 선물 메시지를 받는 사람 언어로 번역한 결과(번역하지 않았으면 필드가 없다). 저장된 메시지는 이미 금칙어를 가린 문장이라 그대로 번역한다.
+         */
+        @JsonInclude(JsonInclude.Include.NON_NULL) TranslationInfo translation) {
+
+    /** LUT-939 이전 모양 — 번역 없음(null) */
+    public ShopGiftReceivedResponse(
+            Long giftId,
+            String senderUserId,
+            String senderNickname,
+            Long itemId,
+            String itemName,
+            String itemNameEn,
+            String itemNameJa,
+            String itemNameZh,
+            String itemNameAr,
+            String itemImageUrl,
+            ShopItemType itemType,
+            TitleRarity itemRarity,
+            String message,
+            LocalDateTime createdAt,
+            String senderCountryCode) {
+        this(
+                giftId,
+                senderUserId,
+                senderNickname,
+                itemId,
+                itemName,
+                itemNameEn,
+                itemNameJa,
+                itemNameZh,
+                itemNameAr,
+                itemImageUrl,
+                itemType,
+                itemRarity,
+                message,
+                createdAt,
+                senderCountryCode,
+                null);
+    }
+
+    /** LUT-939: 번역을 실은 사본 */
+    public ShopGiftReceivedResponse withTranslation(TranslationInfo translation) {
+        return new ShopGiftReceivedResponse(
+                giftId,
+                senderUserId,
+                senderNickname,
+                itemId,
+                itemName,
+                itemNameEn,
+                itemNameJa,
+                itemNameZh,
+                itemNameAr,
+                itemImageUrl,
+                itemType,
+                itemRarity,
+                message,
+                createdAt,
+                senderCountryCode,
+                translation);
+    }
 
     /** LUT-905 이전 모양 — 보낸 사람 국가 없음(null) */
     public ShopGiftReceivedResponse(
