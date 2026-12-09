@@ -946,6 +946,28 @@ class RankingControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("시작 시각")
                     .optional(),
+            fieldWithPath("value.content[].in_progress_mission.translation")
+                    .type(JsonFieldType.OBJECT)
+                    .description(
+                            "LUT-946: 미션명 번역 (캘린더 블록과 같은 모양 — title 만). 보이는 미션만, 읽는 사람이 만든 미션·그"
+                                    + " 언어 제목이 있는 미션은 번역 안 함")
+                    .optional(),
+            fieldWithPath("value.content[].in_progress_mission.translation.title")
+                    .type(JsonFieldType.STRING)
+                    .description("번역한 미션명 (번역했을 때만)")
+                    .optional(),
+            fieldWithPath("value.content[].in_progress_mission.translation.source_locale")
+                    .type(JsonFieldType.STRING)
+                    .description("원문 언어 (모르면 없음)")
+                    .optional(),
+            fieldWithPath("value.content[].in_progress_mission.translation.target_locale")
+                    .type(JsonFieldType.STRING)
+                    .description("번역한 언어")
+                    .optional(),
+            fieldWithPath("value.content[].in_progress_mission.translation.is_translated")
+                    .type(JsonFieldType.BOOLEAN)
+                    .description("번역했는가")
+                    .optional(),
             fieldWithPath("value.pageable")
                     .type(JsonFieldType.OBJECT)
                     .description("페이징 정보")
@@ -1870,6 +1892,21 @@ class RankingControllerTest {
         // given — 1위: PUBLIC 미션 노출, 2위: PRIVATE 미션 마스킹
         LevelRankingResponse first = createMockLevelRanking(1L, "user-001", 50, 150000);
         LevelRankingResponse second = createMockLevelRanking(2L, "user-002", 48, 140000);
+        LevelRankingResponse.InProgressMissionInfo visibleMission =
+                LevelRankingResponse.InProgressMissionInfo.builder()
+                        .missionId(11L)
+                        .categoryId(1L)
+                        .categoryName("Exercise")
+                        .title("새벽 달리기")
+                        .visibility("PUBLIC")
+                        .isVisible(true)
+                        .startedAt(java.time.LocalDateTime.of(2026, 1, 1, 8, 0))
+                        .build();
+        // LUT-946: 진행 중 미션 이름 번역
+        visibleMission.setTranslation(
+                io.pinkspider.global.translation.dto.TranslationInfo.translated(
+                        "Morning run", null, "ko", "en"));
+        first.setInProgressMission(visibleMission);
         second.setInProgressMission(
                 LevelRankingResponse.InProgressMissionInfo.builder()
                         .visibility("PRIVATE")

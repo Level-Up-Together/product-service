@@ -9,6 +9,8 @@ import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
 import io.pinkspider.global.facade.dto.GuildMembershipInfo;
 import io.pinkspider.global.facade.dto.InProgressMissionDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.mission.MissionTitleTranslationSource;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.domain.dto.LevelRankingResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.domain.dto.RankingResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.UserExperience;
@@ -57,6 +59,7 @@ public class RankingService {
     private final ExperienceHistoryRepository experienceHistoryRepository;
     // LUT-275: 랭킹 목록의 "현재 진행중인 미션" 표시용
     private final MissionQueryFacade missionQueryFacade;
+    private final MissionTitleTranslationSource missionTitleTranslationSource;
     private final MissionCategoryService missionCategoryService;
     // LUT-424: 랭킹 썸네일의 장착 아이템 등급 표식용
     private final UserItemService userItemService;
@@ -531,6 +534,7 @@ public class RankingService {
                     toInProgressMissionInfo(slice.get(i).getValue(), userId, viewer, locale));
             responses.add(response);
         }
+        translateInProgressMissionTitles(responses, viewerUserId, locale);
         enrichItemRarities(responses);
         return new PageImpl<>(responses, pageable, totalUsers);
     }
@@ -870,6 +874,45 @@ public class RankingService {
             }
         } catch (Exception e) {
             log.warn("랭킹 진행중 미션 조회 실패 - 필드 생략: {}", e.getMessage());
+            return;
+        }
+        translateInProgressMissionTitles(responses, viewerUserId, locale);
+    }
+
+    /**
+     * LUT-946: 진행 중 미션 이름을 읽는 사람 언어로 — 보는 사람에게 보이는 미션만 목록 한 번에 번역한다(캘린더 블록과 같은 규칙, 미션 서비스가 판단).
+     * 실패하면 원문(필드 없음).
+     */
+    private void translateInProgressMissionTitles(
+            List<LevelRankingResponse> responses, String viewerUserId, String locale) {
+        List<LevelRankingResponse.InProgressMissionInfo> visible =
+                responses.stream()
+                        .map(LevelRankingResponse::getInProgressMission)
+                        .filter(
+                                m ->
+                                        m != null
+                                                && Boolean.TRUE.equals(m.getIsVisible())
+                                                && m.getMissionId() != null)
+                        .toList();
+        if (visible.isEmpty()) {
+            return;
+        }
+        try {
+            Map<Long, TranslationInfo> translations =
+                    missionTitleTranslationSource.translateTitles(
+                            visible.stream()
+                                    .map(LevelRankingResponse.InProgressMissionInfo::getMissionId)
+                                    .collect(Collectors.toSet()),
+                            viewerUserId,
+                            locale);
+            for (LevelRankingResponse.InProgressMissionInfo m : visible) {
+                TranslationInfo translation = translations.get(m.getMissionId());
+                if (translation != null) {
+                    m.setTranslation(translation);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("랭킹 진행 중 미션 이름 번역 실패 — 원문으로: {}", e.getMessage());
         }
     }
 

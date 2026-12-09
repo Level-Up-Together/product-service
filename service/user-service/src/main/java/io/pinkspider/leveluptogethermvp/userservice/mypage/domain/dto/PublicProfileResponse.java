@@ -104,6 +104,15 @@ public class PublicProfileResponse {
         private Boolean isVisible;
 
         private java.time.LocalDateTime startedAt;
+
+        /**
+         * LUT-946: 미션 이름을 읽는 사람 언어로 번역한 결과(캘린더 블록과 같은 모양 — {@code title} 만). 보이지 않는 미션·읽는 사람이 만든
+         * 미션·어드민이 그 언어 제목을 채운 미션은 번역하지 않는다(없음 또는 {@code is_translated: false}).
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @lombok.Setter
+        private io.pinkspider.global.translation.dto.TranslationInfo translation;
     }
 
     @Getter
