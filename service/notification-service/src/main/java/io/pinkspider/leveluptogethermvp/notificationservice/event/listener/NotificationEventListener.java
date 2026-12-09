@@ -40,7 +40,9 @@ import io.pinkspider.global.event.TowerFloorUnlockedEvent;
 import io.pinkspider.global.event.UserLevelUpEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.translation.LocaleUtils;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationService;
+import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationTextTranslator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -65,6 +67,7 @@ public class NotificationEventListener {
     private final MessageSource messageSource;
     private final GuildQueryFacade guildQueryFacadeService;
     private final io.pinkspider.global.facade.UserQueryFacade userQueryFacadeService;
+    private final NotificationTextTranslator textTranslator;
 
     // ==================== 헬퍼 메서드 ====================
 
@@ -242,25 +245,33 @@ public class NotificationEventListener {
     public void handleShopGiftReceived(ShopGiftReceivedEvent event) {
         safeHandle(
                 "선물 도착",
-                () ->
-                        notificationService.sendLocalizedNotification(
-                                event.userId(),
-                                NotificationType.GIFT_RECEIVED,
-                                event.giftId(),
-                                null,
-                                locale ->
-                                        new Object[] {
-                                            nullToEmpty(event.senderNickname()),
-                                            nullToEmpty(
-                                                    localizedItemName(
-                                                            event.itemName(),
-                                                            event.itemNameEn(),
-                                                            event.itemNameAr(),
-                                                            event.itemNameJa(),
-                                                            event.itemNameZh(),
-                                                            locale)),
-                                            giftMessageTail(event.message())
-                                        }));
+                () -> {
+                    // LUT-941: 선물 메시지를 받는 사람 언어로 (알림 트랜잭션 밖에서 미리, 채팅 번역 스위치를 따른다)
+                    String message =
+                            textTranslator.translateMessage(
+                                    ContentType.GIFT_MESSAGE,
+                                    event.giftId(),
+                                    event.message(),
+                                    notificationService.recipientLocale(event.userId()));
+                    notificationService.sendLocalizedNotification(
+                            event.userId(),
+                            NotificationType.GIFT_RECEIVED,
+                            event.giftId(),
+                            null,
+                            locale ->
+                                    new Object[] {
+                                        nullToEmpty(event.senderNickname()),
+                                        nullToEmpty(
+                                                localizedItemName(
+                                                        event.itemName(),
+                                                        event.itemNameEn(),
+                                                        event.itemNameAr(),
+                                                        event.itemNameJa(),
+                                                        event.itemNameZh(),
+                                                        locale)),
+                                        giftMessageTail(message)
+                                    });
+                });
     }
 
     /** LUT-887: 선물 회수(원 결제 환불) — 받는 사람에게. referenceId = 선물 ID. 문구 인자 {0} 아이템명(수신자 locale) */
@@ -294,6 +305,17 @@ public class NotificationEventListener {
     }
 
     /** 선물 메시지를 알림 문장 끝에 붙일 꼬리로 — 없으면 빈 문자열, 있으면 앞 공백 + 큰따옴표로 감싼다(언어와 무관) */
+    /**
+     * LUT-941: 번역한 DM 본문을 미리보기 길이(30자 + "...")로 자른다 — 이벤트의 {@code getPreviewContent} 와 같은 규칙. 번역하지
+     * 않았으면(원문 그대로) 이벤트의 미리보기를 쓴다.
+     */
+    static String previewOf(String translated, String originalPreview) {
+        if (translated == null || translated.isBlank()) {
+            return originalPreview;
+        }
+        return translated.length() > 30 ? translated.substring(0, 30) + "..." : translated;
+    }
+
     static String giftMessageTail(String message) {
         if (message == null || message.isBlank()) {
             return "";
@@ -464,7 +486,12 @@ public class NotificationEventListener {
                                 event.postId(),
                                 null,
                                 event.guildName(),
-                                event.postTitle(),
+                                // LUT-941: 게시글 제목을 받는 사람 언어로 (같은 언어끼리는 캐시를 함께 쓴다)
+                                textTranslator.translateTitle(
+                                        ContentType.GUILD_POST,
+                                        event.postId(),
+                                        event.postTitle(),
+                                        notificationService.recipientLocale(memberId)),
                                 event.guildId().toString()));
     }
 
@@ -539,13 +566,20 @@ public class NotificationEventListener {
                                         });
                         return;
                     }
+                    // LUT-941: DM 본문을 받는 사람 언어로 번역한 뒤 미리보기 길이로 자른다(채팅 번역 스위치를 따른다 — 꺼져 있으면 원문)
+                    String translated =
+                            textTranslator.translateMessage(
+                                    ContentType.DM,
+                                    event.messageId(),
+                                    event.messageContent(),
+                                    notificationService.recipientLocale(event.recipientId()));
                     notificationService.sendNotification(
                             event.recipientId(),
                             NotificationType.GUILD_DM,
                             event.messageId(),
                             null,
                             event.senderNickname(),
-                            preview,
+                            previewOf(translated, preview),
                             event.guildId().toString(),
                             event.userId());
                 });
@@ -611,7 +645,12 @@ public class NotificationEventListener {
                                 event.invitationId(),
                                 null,
                                 event.inviterNickname(),
-                                event.guildName()));
+                                // LUT-941: 길드 이름을 받는 사람 언어로 (화면의 길드 이름 번역과 같은 캐시)
+                                textTranslator.translateTitle(
+                                        ContentType.GUILD,
+                                        event.guildId(),
+                                        event.guildName(),
+                                        notificationService.recipientLocale(event.inviteeId()))));
     }
 
     @Async(EVENT_EXECUTOR)
@@ -797,7 +836,13 @@ public class NotificationEventListener {
                                 event.missionId(),
                                 null,
                                 event.commenterNickname(),
-                                event.missionTitle()));
+                                // LUT-941: 미션 이름을 받는 사람 언어로 (보통 내가 만든 미션이라 같은 언어면 그대로)
+                                textTranslator.translateTitle(
+                                        ContentType.MISSION,
+                                        event.missionId(),
+                                        event.missionTitle(),
+                                        notificationService.recipientLocale(
+                                                event.missionCreatorId()))));
     }
 
     // ==================== 신고 ====================

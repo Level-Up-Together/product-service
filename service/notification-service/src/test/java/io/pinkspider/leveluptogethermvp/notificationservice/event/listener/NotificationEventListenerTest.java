@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -46,12 +47,15 @@ import io.pinkspider.global.event.TitleAcquiredEvent;
 import io.pinkspider.global.event.TowerFloorUnlockedEvent;
 import io.pinkspider.global.event.UserLevelUpEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationService;
+import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationTextTranslator;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -73,7 +77,20 @@ class NotificationEventListenerTest {
 
     @Mock private org.springframework.context.MessageSource messageSource;
 
+    @Mock private NotificationTextTranslator textTranslator;
+
     @InjectMocks private NotificationEventListener eventListener;
+
+    /** LUT-941: 기본은 번역하지 않음(받은 글 그대로) — 번역을 보는 테스트만 따로 정한다 */
+    @BeforeEach
+    void identityTranslation() {
+        lenient()
+                .when(textTranslator.translateTitle(any(), any(), any(), any()))
+                .thenAnswer(inv -> inv.getArgument(2));
+        lenient()
+                .when(textTranslator.translateMessage(any(), any(), any(), any()))
+                .thenAnswer(inv -> inv.getArgument(2));
+    }
 
     private static final String REPORTER_ID = "reporter-123";
     private static final String TARGET_USER_ID = "target-user-456";
@@ -1676,6 +1693,159 @@ class NotificationEventListenerTest {
 
             Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_REVOKED, 503L);
             assertThat(args.apply(Locale.ENGLISH)).containsExactly("");
+        }
+    }
+
+    // ==================== 알림 문장 안 사용자 글 번역 (LUT-941) ====================
+
+    @Nested
+    @DisplayName("LUT-941: 끼워 넣는 사용자 글을 받는 사람 언어로")
+    class TranslateUserTextTest {
+
+        @Test
+        @DisplayName("길드 공지: 게시글 제목을 멤버마다 그 사람 언어로 번역해 넣는다")
+        void bulletin_translatesPostTitle() {
+            when(notificationService.recipientLocale("member-1")).thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateTitle(
+                            ContentType.GUILD_POST, 10L, "중요 공지사항", Locale.ENGLISH))
+                    .thenReturn("Important notice");
+
+            eventListener.handleGuildBulletinCreated(
+                    new GuildBulletinCreatedEvent(
+                            "author-123", List.of("member-1"), 1L, "테스트 길드", 10L, "중요 공지사항"));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq("member-1"),
+                            eq(NotificationType.GUILD_BULLETIN),
+                            eq(10L),
+                            isNull(),
+                            eq("테스트 길드"),
+                            eq("Important notice"),
+                            eq("1"));
+        }
+
+        @Test
+        @DisplayName("DM: 본문 전체를 번역한 뒤 미리보기 길이(30자 + ...)로 자른다")
+        void dm_translatesThenTruncates() {
+            when(notificationService.recipientLocale(MEMBER_ID_1)).thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateMessage(
+                            ContentType.DM, 77L, "오늘 저녁에 같이 달리기 할래요?", Locale.ENGLISH))
+                    .thenReturn("Do you want to go running together this evening?");
+
+            eventListener.handleGuildDirectMessage(
+                    new GuildDirectMessageEvent(
+                            SENDER_ID,
+                            "발송자닉네임",
+                            5L,
+                            9L,
+                            77L,
+                            "오늘 저녁에 같이 달리기 할래요?",
+                            MEMBER_ID_1,
+                            LocalDateTime.now()));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_1),
+                            eq(NotificationType.GUILD_DM),
+                            eq(77L),
+                            isNull(),
+                            eq("발송자닉네임"),
+                            eq("Do you want to go running toge..."),
+                            eq("5"),
+                            eq(SENDER_ID));
+        }
+
+        @Test
+        @DisplayName("길드 초대: 길드 이름을 받는 사람 언어로")
+        void invite_translatesGuildName() {
+            when(notificationService.recipientLocale(INVITEE_ID)).thenReturn(Locale.JAPANESE);
+            when(textTranslator.translateTitle(ContentType.GUILD, 3L, "새벽 러닝 크루", Locale.JAPANESE))
+                    .thenReturn("夜明けランニングクルー");
+
+            eventListener.handleGuildInvitation(
+                    new GuildInvitationEvent(
+                            GUILD_MASTER_ID, INVITEE_ID, "마스터닉네임", 3L, "새벽 러닝 크루", 44L));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(INVITEE_ID),
+                            eq(NotificationType.GUILD_INVITE),
+                            eq(44L),
+                            isNull(),
+                            eq("마스터닉네임"),
+                            eq("夜明けランニングクルー"));
+        }
+
+        @Test
+        @DisplayName("미션 댓글: 미션 이름을 받는 사람 언어로")
+        void missionComment_translatesTitle() {
+            when(notificationService.recipientLocale(MISSION_CREATOR_ID))
+                    .thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateTitle(ContentType.MISSION, 8L, "아침 운동", Locale.ENGLISH))
+                    .thenReturn("Morning workout");
+
+            eventListener.handleMissionComment(
+                    new MissionCommentEvent(
+                            TARGET_USER_ID,
+                            MISSION_CREATOR_ID,
+                            "댓글작성자닉네임",
+                            8L,
+                            "아침 운동",
+                            LocalDateTime.now()));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MISSION_CREATOR_ID),
+                            eq(NotificationType.COMMENT_ON_MY_MISSION),
+                            eq(8L),
+                            isNull(),
+                            eq("댓글작성자닉네임"),
+                            eq("Morning workout"));
+        }
+
+        @Test
+        @DisplayName("선물: 메시지를 받는 사람 언어로 번역해 꼬리에 넣는다")
+        void gift_translatesMessage() {
+            when(notificationService.recipientLocale("recipient-1")).thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateMessage(
+                            ContentType.GIFT_MESSAGE, 501L, "생일 축하해", Locale.ENGLISH))
+                    .thenReturn("Happy birthday");
+
+            eventListener.handleShopGiftReceived(
+                    new io.pinkspider.global.event.ShopGiftReceivedEvent(
+                            "recipient-1",
+                            501L,
+                            "sender-1",
+                            "보낸이",
+                            7L,
+                            "별빛 날개",
+                            "Starlight Wings",
+                            null,
+                            null,
+                            "생일 축하해"));
+
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
+            verify(notificationService)
+                    .sendLocalizedNotification(
+                            eq("recipient-1"),
+                            eq(NotificationType.GIFT_RECEIVED),
+                            eq(501L),
+                            isNull(),
+                            captor.capture());
+            assertThat(captor.getValue().apply(Locale.ENGLISH)[2])
+                    .isEqualTo(" \u201CHappy birthday\u201D");
+        }
+
+        @Test
+        @DisplayName("미리보기: 번역문이 없으면 이벤트의 미리보기, 30자를 넘으면 자른다")
+        void previewOf() {
+            assertThat(NotificationEventListener.previewOf(null, "원래 미리보기")).isEqualTo("원래 미리보기");
+            assertThat(NotificationEventListener.previewOf(" ", "원래 미리보기")).isEqualTo("원래 미리보기");
+            assertThat(NotificationEventListener.previewOf("short", "x")).isEqualTo("short");
+            assertThat(NotificationEventListener.previewOf("a".repeat(31), "x"))
+                    .isEqualTo("a".repeat(30) + "...");
         }
     }
 }
