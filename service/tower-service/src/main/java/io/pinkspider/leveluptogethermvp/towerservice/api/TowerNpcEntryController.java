@@ -4,6 +4,7 @@ import io.pinkspider.global.annotation.CurrentUser;
 import io.pinkspider.global.api.ApiResult;
 import io.pinkspider.global.web.ClientIpResolver;
 import io.pinkspider.leveluptogethermvp.towerservice.application.TowerNpcEntryService;
+import io.pinkspider.leveluptogethermvp.towerservice.application.TowerNpcEntryTranslator;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcEntryRandomResponse;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcEntryReportRequest;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcEntryReportResponse;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class TowerNpcEntryController {
 
     private final TowerNpcEntryService entryService;
+    private final TowerNpcEntryTranslator entryTranslator;
     private final ClientIpResolver clientIpResolver;
 
     @PostMapping("/{npcId}/entries")
@@ -51,9 +54,13 @@ public class TowerNpcEntryController {
     public ApiResult<TowerNpcEntryRandomResponse> random(
             @PathVariable Long npcId,
             @RequestParam(name = "limit", required = false, defaultValue = "50") int limit,
-            @RequestParam(name = "exclude", required = false) List<Long> exclude) {
+            @RequestParam(name = "exclude", required = false) List<Long> exclude,
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
+        // LUT-940: 노출 수를 올리는 트랜잭션이 끝난 뒤 글을 읽는 사람 언어로 번역한다
         return ApiResult.<TowerNpcEntryRandomResponse>builder()
-                .value(entryService.random(npcId, limit, exclude))
+                .value(
+                        entryTranslator.translate(
+                                entryService.random(npcId, limit, exclude), acceptLanguage))
                 .build();
     }
 
