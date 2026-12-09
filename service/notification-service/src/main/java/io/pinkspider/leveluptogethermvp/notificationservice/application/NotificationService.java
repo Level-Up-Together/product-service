@@ -653,6 +653,14 @@ public class NotificationService {
 
     // ==================== i18n 헬퍼 ====================
 
+    /**
+     * LUT-941: 받는 사람의 알림 언어({@code preferred_locale}, 없거나 실패하면 영어) — 리스너가 끼워 넣을 글을 알림 트랜잭션 밖에서 미리
+     * 번역할 때 쓴다(문장 현지화와 같은 값).
+     */
+    public Locale recipientLocale(String userId) {
+        return resolveUserLocale(userId);
+    }
+
     private Locale resolveUserLocale(String userId) {
         try {
             String locale =
