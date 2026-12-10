@@ -192,4 +192,4 @@ app:
       cdn-base-url: https://images.level-up-together.com
 ```
 
-미션 사진 한도는 확인 필요다. `MissionImageProperties.maxSize` 기본값은 LUT-608 에서 10485760(10MB)으로 올렸다. 그런데 `application.yml` 의 `app.upload.mission-image.max-size` 가 아직 5242880(5MB)이다. yml 값이 기본값을 덮으므로, 지금 S3·로컬 저장소 모두 5MB 를 넘는 미션 사진을 거절한다. config-repository 의 `product-service*.yml` 에는 이 키가 없다.
+미션 기록 사진 한 장의 한도는 10MB 다. `application.yml` 의 `app.upload.mission-image.max-size` 가 `MissionImageProperties.maxSize` 기본값을 덮으므로 두 값을 같게 둔다. 예전엔 LUT-608 이 기본값만 10MB 로 올리고 yml 에 5MB 가 남아 상향이 적용되지 않았다(LUT-956). app `MissionImageUploadLimitConfigTest` 가 두 값과 multipart 상한을 함께 검사한다.
