@@ -157,7 +157,7 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 288    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,251  | all service unit + controller tests, 12개 skipped (2026-12-10) |
+| `service`         | 7,253  | all service unit + controller tests, 12개 skipped (2026-12-10) |
 | `app`             | 128    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-10) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
@@ -1019,10 +1019,11 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   `GuestInquiryExceptionHandler`(이 컨트롤러 한정 `HIGHEST_PRECEDENCE` — 플랫폼은 `CustomException` 을 500 으로 낸다). 로그인 접수는 예전 그대로이고 본문 `email` 은 무시한다(계정 이메일 사용).
 - **접수 횟수 제한** (`GuestInquiryRateLimiter`, Redis 고정 창 — 로그인 없이 열린 쓰기 경로라 네 겹, 앞 단계를 통과한 요청만 다음 단계에서 센다):
   ① 같은 IP 1시간 5건·하루 20건 — **IPv6 는 앞 64비트(/64)가 같으면 같은 IP**(한 회선이 뒷자리를 마음대로 바꾼다) ② 같은 망(IPv4 /24·IPv6 /48) 1시간 15건·하루 60건 — 한 곳에서 주소만 바꿔 가며 보내는 경우
-  ③ 같은 이메일 1시간 3건·하루 10건(키에 원문 대신 SHA-256 앞 32자리, 소문자·공백 제거 후) ④ **비로그인 접수 전체** 1시간 300건·하루 1500건. 설정 `app.support.guest-inquiry.{ip,network,email,total}-per-{hour,day}`, IP 는 `ClientIpResolver` 값.
+  ③ 같은 이메일 1시간 3건·하루 10건(키에 원문 대신 SHA-256 앞 32자리, 소문자·공백 제거 후) ④ **비로그인 접수 전체** 1시간 300건·하루 1500건. 설정 `app.support.guest-inquiry.{ip,network,email,total}-per-{hour,day}`·`fallback-per-hour`, IP 는 `ClientIpResolver` 값.
   ④ 는 여러 망에 흩어진 주소로 쏟아붓는 경우의 차단기다 — 넘으면 그 창 동안 **비로그인 창구 전체가 429**(로그인 접수는 그대로). 창구가 잠시 닫히는 쪽과 어드민 문의함·DB 가 끝없이 차는 쪽 중 앞쪽을 골랐고,
   그래서 평소 접수량(하루 몇 건)보다 훨씬 크게 잡는다. ② 가 있어 한 망이 혼자서 ④ 를 채우지 못한다. 한도를 줄일 때는 ④ 가 ② 보다 충분히 큰지 볼 것.
-  **Redis 가 실패하면 무제한으로 열지 않는다** — 이 서버 안에서만 세는 1시간 상한(④ 의 1시간 값, 서버마다 따로)으로 받는다. 탑 방문객 제한(통과)과 다르다: 이쪽은 어드민 DB 에 행이 쌓이는 쓰기다.
+  **Redis 가 실패하면 무제한으로 열지 않는다** — 이 서버 안에서만 세는 따로 둔 작은 상한(`fallback-per-hour` 기본 1시간 30건, 서버마다 따로)으로 받고, 그 안에서도 같은 IP 는 ① 의 1시간 한도까지만 쓴다.
+  ④ 의 값을 다시 쓰지 않는다(④ 를 키우면 장애 때 열리는 폭도 같이 커진다). 탑 방문객 제한(통과)과 다르다: 이쪽은 어드민 DB 에 행이 쌓이는 쓰기다.
 - **답변은 이메일로**: 비로그인 문의는 알림을 받을 유저가 없어 답변을 등록해도 푸시(`INQUIRY_REPLIED`)가 나가지 않는다. **서버는 메일을 보내지 않는다**(메일 발송 기능이 없다) —
   어드민 화면의 "메일로 보내기"(mailto)로 운영자가 자기 메일 앱에서 보낸다.
 

@@ -6,8 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,8 +31,10 @@ import org.springframework.stereotype.Component;
  *       창구가 잠시 닫히는 쪽과 어드민 문의함·DB 가 끝없이 차는 쪽 중 앞쪽을 골랐다 — 그래서 평소 접수량(하루 몇 건)보다 훨씬 크게 잡는다.
  * </ol>
  *
- * <p>시간 창은 고정 창이다(시각을 창 길이로 나눈 번호가 키에 들어간다). IP 를 모르면 IP·망 제한은 건너뛴다. Redis 가 실패하면 무제한으로 열지 않고 이 서버
- * 안에서만 세는 상한(1시간 전체 상한과 같은 수)으로 받는다 — 문의 창구는 열어 두되 그 틈에 쏟아붓지 못하게.
+ * <p>시간 창은 고정 창이다(시각을 창 길이로 나눈 번호가 키에 들어간다). IP 를 모르면 IP·망 제한은 건너뛴다.
+ *
+ * <p>Redis 가 실패하면 무제한으로 열지 않는다 — 이 서버 안에서만 세는 따로 둔 작은 상한({@code fallback-per-hour})으로 받고, 그 안에서도 같은
+ * IP 는 1번의 1시간 한도까지만 쓴다(한 사람이 그 몫을 다 쓰지 못하게). 문의 창구는 열어 두되 그 틈에 쏟아붓지 못하게.
  */
 @Slf4j
 @Component
@@ -61,7 +65,8 @@ public class GuestInquiryRateLimiter {
             int emailPerHour,
             int emailPerDay,
             int totalPerHour,
-            int totalPerDay) {}
+            int totalPerDay,
+            int fallbackPerHour) {}
 
     /**
      * 횟수를 셀 IP 단위 — {@code address} 는 IP(IPv6 는 /64), {@code network} 는 망(IPv4 /24·IPv6 /48, 모르면
@@ -73,10 +78,13 @@ public class GuestInquiryRateLimiter {
     private final Limits limits;
     private final LongSupplier clock;
 
-    /** Redis 실패 때만 쓰는 이 서버 안의 횟수 — 시간 창 번호와 그 창의 횟수 */
+    /** Redis 실패 때만 쓰는 이 서버 안의 횟수 — 시간 창 번호, 그 창에 받은 수, IP 별로 받은 수 */
     private long fallbackWindow = -1;
 
     private int fallbackCount;
+
+    /** 받은 요청의 IP 만 넣으므로 크기는 {@code fallbackPerHour} 를 넘지 않는다. */
+    private final Map<String, Integer> fallbackPerIp = new HashMap<>();
 
     @Autowired
     public GuestInquiryRateLimiter(
@@ -88,7 +96,8 @@ public class GuestInquiryRateLimiter {
             @Value("${app.support.guest-inquiry.email-per-hour:3}") int emailPerHour,
             @Value("${app.support.guest-inquiry.email-per-day:10}") int emailPerDay,
             @Value("${app.support.guest-inquiry.total-per-hour:300}") int totalPerHour,
-            @Value("${app.support.guest-inquiry.total-per-day:1500}") int totalPerDay) {
+            @Value("${app.support.guest-inquiry.total-per-day:1500}") int totalPerDay,
+            @Value("${app.support.guest-inquiry.fallback-per-hour:30}") int fallbackPerHour) {
         this(
                 redis,
                 new Limits(
@@ -99,7 +108,8 @@ public class GuestInquiryRateLimiter {
                         emailPerHour,
                         emailPerDay,
                         totalPerHour,
-                        totalPerDay),
+                        totalPerDay,
+                        fallbackPerHour),
                 System::currentTimeMillis);
     }
 
@@ -116,9 +126,9 @@ public class GuestInquiryRateLimiter {
      */
     public boolean allow(@Nullable String ip, String email) {
         long now = clock.getAsLong();
+        IpScope scope = ip == null || ip.isBlank() ? null : ipScope(ip);
         try {
-            if (ip != null && !ip.isBlank()) {
-                IpScope scope = ipScope(ip);
+            if (scope != null) {
                 String ipKey = IP_PREFIX + scope.address();
                 if (!within(ipKey + ":h:", now, HOUR_MILLIS, limits.ipPerHour())
                         || !within(ipKey + ":d:", now, DAY_MILLIS, limits.ipPerDay())) {
@@ -152,7 +162,7 @@ public class GuestInquiryRateLimiter {
             }
             return true;
         } catch (RuntimeException e) {
-            boolean allowed = allowLocally(now);
+            boolean allowed = allowLocally(now, scope == null ? null : scope.address());
             log.warn(
                     "[guest-inquiry] 접수 제한 Redis 오류 — 서버 안 상한으로 판단: allowed={}, {}",
                     allowed,
@@ -174,15 +184,29 @@ public class GuestInquiryRateLimiter {
         return count <= limit;
     }
 
-    /** Redis 없이 이 서버 안에서만 세는 1시간 상한. */
-    private synchronized boolean allowLocally(long now) {
+    /**
+     * Redis 없이 이 서버 안에서만 세는 1시간 상한. 받은 요청만 센다 — 상한을 넘은 뒤의 요청과 IP 한도에 걸린 요청은 세지도, IP 표에 넣지도 않는다(주소를
+     * 바꿔 가며 두드려도 표가 커지지 않는다).
+     */
+    private synchronized boolean allowLocally(long now, @Nullable String ipAddress) {
         long window = now / HOUR_MILLIS;
         if (window != fallbackWindow) {
             fallbackWindow = window;
             fallbackCount = 0;
+            fallbackPerIp.clear();
+        }
+        if (fallbackCount >= limits.fallbackPerHour()) {
+            return false;
+        }
+        if (ipAddress != null) {
+            int used = fallbackPerIp.getOrDefault(ipAddress, 0);
+            if (used >= limits.ipPerHour()) {
+                return false;
+            }
+            fallbackPerIp.put(ipAddress, used + 1);
         }
         fallbackCount++;
-        return fallbackCount <= limits.totalPerHour();
+        return true;
     }
 
     /**
