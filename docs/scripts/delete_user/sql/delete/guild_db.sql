@@ -3,7 +3,7 @@
 -- LUT-691: 다른 사람 행을 가리키는 "약한 참조"는 지우지 않고 NULL 로 바꾼다 —
 --   guild_join_request.processed_by(이 사용자가 처리한 남의 요청), guild_experience_history.contributor_id(길드의 이력).
 --   예전 스크립트는 둘 다 DELETE 해서 남의 가입 요청·길드 경험치 이력까지 없앴다.
--- 사용법: psql -v ON_ERROR_STOP=1 -v uid="'<USER-UUID>'" -f guild_db.sql
+-- 사용법: psql -v ON_ERROR_STOP=1 -v uid=<USER-UUID> -f guild_db.sql
 
 \echo === guild_db: deleting data for :'uid' ===
 

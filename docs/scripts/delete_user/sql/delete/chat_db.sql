@@ -1,5 +1,5 @@
 -- chat_db: 채팅 메시지 + 참여자 + 읽음 상태 + DM
--- 사용법: psql -v ON_ERROR_STOP=1 -v uid="'<USER-UUID>'" -f chat_db.sql
+-- 사용법: psql -v ON_ERROR_STOP=1 -v uid=<USER-UUID> -f chat_db.sql
 
 \echo === chat_db: deleting data for :'uid' ===
 

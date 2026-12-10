@@ -1,6 +1,6 @@
 -- tower_db (LUT-629~): 레벨업 탑 유저 상태(마지막 입장 층)·인스턴스 점유자·미션 자리 기록·층 첫 방문·채팅 원문·NPC 에 남긴 글.
 -- 층·NPC·설정은 어드민 데이터라 유저 행이 없다. 신고 이력 2개(방문객 신고·NPC 글 신고)는 감사용 보존 권장 — 기본 미삭제.
--- 사용법: psql -v ON_ERROR_STOP=1 -v uid="'<USER-UUID>'" -f tower_db.sql
+-- 사용법: psql -v ON_ERROR_STOP=1 -v uid=<USER-UUID> -f tower_db.sql
 
 \echo === tower_db: deleting data for :'uid' ===
 
