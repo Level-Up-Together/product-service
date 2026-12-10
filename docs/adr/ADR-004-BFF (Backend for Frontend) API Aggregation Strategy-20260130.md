@@ -406,3 +406,12 @@ GET /api/v1/bff/home?fields=feeds,rankings,myGuilds
 - [ADR-001: Multi-Service Monolith Architecture](./ADR-001-Multi-Service%20Monolith%20Architecture-20260130.md)
 - [ADR-002: Event-Driven Cross-Service Communication](./ADR-002-Event-Driven%20Cross-Service%20Communication-20260130.md)
 - [ADR-003: Saga Pattern for Distributed Transactions](./ADR-003-Saga%20Pattern%20for%20Distributed%20Transactions-20260130.md)
+
+## 현재 상태 (2026-12-10)
+
+BFF 로 화면 데이터를 묶어 내리는 결정은 그대로다. 본문과 다른 점은 다음과 같다.
+
+- 컨트롤러는 4개다(`bffservice/api`). `BffHomeController`(`/api/v1/bff` — `/home`·`/home/mvp`·`/guild/{guildId}`·`/guild/list`·`/mission/today`·`/search`), `BffSeasonController`(`/api/v1/bff/season/current`·`/{seasonId}`), `BffTranslationController`(`POST /api/v1/translations`), `BffWidgetController`(`GET /api/v1/widget/summary`).
+- 홈은 카테고리를 `categoryIds`(여러 개)로 받는다. 예전 `categoryId` 하나는 `categoryIds` 가 비었을 때만 쓴다(`BffHomeService.resolveCategoryIds`). MVP 는 `/home/mvp` 로 따로 받는다.
+- `bffExecutor` 빈은 platform 레포 `infra` 의 `AsyncConfig` 에 있다. core 10·max 20·queue 50, 스레드 이름 `bff-home-` 이다. 거절된 작업은 `AsyncExecutionHandler` 가 error 로그만 남긴다(본문의 `CallerRunsPolicy` 가 아니다).
+- `BffHomeService`·`BffGuildService`·`BffMissionService` 는 `bffExecutor` 를 `ContentLocaleContextHolder.propagating(...)` 으로 감싼다. 감싸지 않으면 작업 스레드가 `X-Content-Language` 값을 잃어 오류 없이 Accept-Language 로 번역한다.

@@ -88,6 +88,8 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 쌓인 값)를 비교한다. 응답의 `next_level_required_exp` 도 같은 행을 봐야 한다 — LUT-570 전엔 현재 레벨 행을 읽어 2~11 레벨이
 전부 500 인 균일 곡선에선 드러나지 않던 off-by-one 이 있었다. 테이블이 비면 기본 공식 `100 + (L-1)×50`, 최대 레벨이면 null.
 
+아래 표 값은 DB 데이터(meta_db `user_level_config`, Flyway 에 없음)라 코드로 확인할 수 없다. 기본 공식은 `UserExperienceService` 에 있다.
+
 | L | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11+ |
 |---|---|---|---|---|---|---|---|---|---|---|
 | required | 50 | 150 | 200 | 300 | 400 | 500 | 600 | 800 | 1000 | 1000 (12+ 는 `cum = 1000L − 6000`) |
@@ -129,7 +131,7 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 가입 직후 미션 0개인 빈 화면 대신 **누르면 바로 시작되는 추천 미션**을 준다(웹 환영 모달·미션 탭 빈 화면 LUT-784, 어드민 관리 LUT-783).
 
 - 표 `recommended_mission`(mission_db, Flyway `mission/V1_1_6_001`): 이름 ko(필수)·en·ja·zh·ar(zh 는 LUT-918) · 카테고리 ID(meta_db, FK 없음) · `execution_mode` TIMED·SIMPLE · 타이머 목표 분(1~240, 체크는 NULL — DB 제약) · 이모지 · 활성 · 순서.
-  초기 6개(물 한 잔·5분 독서·10분 산책·책상 정리·5분 스트레칭·오늘 할 일 3개 — 카테고리 1·5·10 은 dev·prod 같은 ID).
+  초기 6개(물 한 잔·5분 독서·10분 산책·책상 정리·5분 스트레칭·오늘 할 일 3개 — 카테고리 1 운동·5 독서·10 일상, dev·prod 같은 ID). 표가 비어 있을 때만 넣는다(`WHERE NOT EXISTS`). zh 칸은 mission `V1_2_0_002` 가 더했다.
 - `GET /api/v1/missions/recommended`(로그인) — 켜진 것만 순서대로, 이름은 Accept-Language(비면 한국어).
 - `POST /api/v1/missions/recommended/{id}/start`(로그인, `Idempotency-Key` 선택) — **한 트랜잭션**에서 내 미션 생성(일반·공개·`source=USER` — 미션북 다이아 없음, 이름 5개 언어 복사, 꺼진 카테고리는 빼고 생성, 생성 한도 20개 동일) + 오늘 수행 시작.
   진행 중인 미션이 있으면 기존 시작과 같은 오류이고 만든 미션도 롤백된다(생성 이벤트는 AFTER_COMMIT 이라 안 나감). 체크 미션도 시작만 — 완료는 기존 완료 API. 없거나 꺼진 추천 **404** `050501`. 응답 `{mission, execution}`(기존 미션 조회·시작 응답 모양).

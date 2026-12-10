@@ -1,7 +1,7 @@
 # ADR-002: Event-Driven Cross-Service Communication
 
 **Date:** 2026-01-30
-**Status:** Accepted — 푸시 경로의 "MSA 전환 시 Kafka" 는 ADR-012(Redis Stream, Kafka 제거 2026-02-12)가 갱신한다
+**Status:** Accepted — 푸시 경로의 "MSA 전환 시 Kafka" 는 ADR-012(Redis Stream, Kafka 제거 2026-02-12)가 갱신한다. 맨 아래 "현재 상태 (2026-12-10)" 참고
 **Deciders:** Backend Team
 
 ## Context
@@ -312,6 +312,17 @@ send("mission-events",new MissionCompletedEvent(...));
 
 ## Related ADRs
 
-- [ADR-001: Multi-Service Monolith Architecture](ADR-001-Multi-Service%20Monolith%20Architecture-20260130.md)
-- (Future) ADR-003: Saga Pattern Implementation
-- (Future) ADR-004: BFF API Aggregation Strategy
+- [ADR-001: Multi-Service Monolith Architecture](./ADR-001-Multi-Service%20Monolith%20Architecture-20260130.md)
+- [ADR-003: Saga Pattern for Distributed Transactions](./ADR-003-Saga%20Pattern%20for%20Distributed%20Transactions-20260130.md)
+- [ADR-004: BFF (Backend for Frontend) API Aggregation Strategy](./ADR-004-BFF%20%28Backend%20for%20Frontend%29%20API%20Aggregation%20Strategy-20260130.md)
+- [ADR-012: Notification and Push Pipeline on Redis Streams without Kafka](./ADR-012-Notification%20and%20Push%20Pipeline%20on%20Redis%20Streams%20without%20Kafka-20261208.md)
+
+## 현재 상태 (2026-12-10)
+
+Spring Application Events 로 서비스 사이를 잇는 결정은 그대로다. 본문과 다른 점은 다음과 같다.
+
+- 이벤트 클래스는 platform 레포 `kernel` 의 `io.pinkspider.global.event` 패키지에 있다(`.java` 63개).
+- 본문의 `MissionCompletedEvent`·`LevelUpEvent` 는 코드에 없다. 미션 완료 후처리는 `MissionCompletionSaga` 가 한다(ADR-003). 레벨업 이벤트 이름은 `UserLevelUpEvent` 다.
+- 리스너 상당수가 `@Async` 로 돈다. 예: `NotificationEventListener` 는 `@TransactionalEventListener` 34개, `@Async` 34개다. 본문 Negative 의 "현재 구조는 동기식" 은 이제 맞지 않다.
+- Kafka 로 옮기지 않았다. 앱 푸시는 Redis Stream 으로 보낸다(ADR-012).
+- AFTER_COMMIT 리스너 안에서 다시 발행한 이벤트를 받는 리스너는 `fallbackExecution = true` 가 필요하다(LUT-653). 서비스별 발행·수신 매핑은 [`docs/EVENT_FLOWS.md`](../EVENT_FLOWS.md) 에 있다.

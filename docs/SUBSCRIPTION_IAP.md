@@ -164,16 +164,18 @@
 ### 7.1 iOS — App Store Server Notifications V2
 
 - `decodeAppleNotification` 은 production verifier 가 실패하면 sandbox 로 다시 검증한다. `TEST` 타입은 "ASSN TEST 알림 수신 확인" 로그만 남긴다.
-- `originalTransactionId` 로 행을 찾는다. 없으면 스킵한다(그 뒤 verify·Restore 가 등록한다).
+- 트랜잭션이 없거나 `originalTransactionId` 가 없는 알림은 스킵한다.
+- `originalTransactionId` 로 행을 찾는다. 없으면 스킵한다(그 뒤 verify·Restore 가 등록한다). 단 `REFUND`·`REVOKE` 는 먼저 다이아 묶음 결제(`diamond_bundle_purchase.store_transaction_id`)를 찾아, 있으면 다이아 환불로 처리한다.
+- 행이 있으면 거래의 환경으로 `test_purchase` 를 맞춘 뒤(§9-1) 아래 타입별 처리를 한다.
 
 | 타입 | 처리 (`SubscriptionWebhookTxService.applyAppleNotification`) |
 |---|---|
-| `SUBSCRIBED`, `DID_RENEW`, `OFFER_REDEEMED`, `DID_CHANGE_RENEWAL_PREF` | `syncFromTransaction`: 상품·플랜·만료·`auto_renew`·trial 을 맞춘다. 만료가 늘면 `RENEWAL` 을 기록한다(`occurred_at=purchaseDate`, 가격 `STORE`). 앞의 세 타입은 소유권 이전을 먼저 검토한다 |
+| `SUBSCRIBED`, `DID_RENEW`, `OFFER_REDEEMED`, `DID_CHANGE_RENEWAL_PREF` | `syncFromTransaction`: 상품·플랜·만료·`auto_renew`·trial 을 맞춘다. 만료가 늘면 `RENEWAL` 을 기록한다(`occurred_at=purchaseDate`, 없으면 now. 금액은 JWS `price`·`currency` → §9 규칙). 앞의 세 타입은 소유권 이전을 먼저 검토하고, 이전했으면 여기서 끝난다 |
 | `DID_CHANGE_RENEWAL_STATUS` | `auto_renew` 만 반영한다. 해지는 `AUTO_RENEW_DISABLED` 이고, 만료까지 권한은 남는다 |
 | `DID_FAIL_TO_RENEW` | `gracePeriodExpiresDate` 가 있으면 유예에 들어간다(권한 유지) |
 | `GRACE_PERIOD_EXPIRED` / `EXPIRED` | 유예를 해제하고 `auto_renew=false` 로 둔다. `EXPIRED` 는 만료도 트랜잭션 값으로 맞춘다 |
-| `REFUND`, `REVOKE` | 만료를 `revocationDate` 로 당기고 `REFUND` 를 기록한다 |
-| `PRICE_INCREASE` / 그 외 | 로그만 남긴다 |
+| `REFUND`, `REVOKE` | 만료를 `revocationDate`(없으면 now)로 당기고(이미 더 이르면 그대로) 유예를 지우고 `auto_renew=false` 로 둔다. 그다음 `REFUND` 를 기록한다(금액은 §9) |
+| `PRICE_INCREASE` / 그 외 | 로그만 남긴다(`ASSN 가격 변경 알림` / `ASSN 미처리 타입 — 스킵`) |
 
 - 등록 위치는 ASC 앱 정보 > App Store Server Notifications 의 Production/Sandbox URL 이다. dev 는 2026-09-16 에 등록했다(LUT-499). prod 등록 상태는 ❓ — ASC 에서 확인한다.
 - ASSN 에는 Prometheus 카운터가 없다. 로그로만 본다.
@@ -225,21 +227,22 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
 예전에는 RTDN, 자가 치유, verify 가 모두 "처리 시점의 `latestOrderId` 1건"만 기록했다. RTDN 이 끊긴 구간의 중간 갱신은 영구히 빠졌다.
 갱신 주문 ID 는 `GPA.xxxx..N` 연번이다. 그래서 원장의 마지막 N 부터 최신 N 까지를 Orders API 로 되짚어 채운다.
 
-**`syncRenewals(subscription, latestOrderId, trial, latestExpiresAt, fallbackOccurredAt, full)`**
+**`syncRenewals(subscription, latestOrderId, trial, latestExpiresAt, fallbackOccurredAt, full, source)`** — 6인자 오버로드는 `source` 를 `full ? "reconcile" : "rtdn"` 으로 채운다(일일 정합은 `"daily"`).
 
-1. `latestOrderId` 가 없거나 접미사가 없으면(최초 주문) 예전처럼 1건만 기록한다.
+1. `latestOrderId` 가 없거나 접미사가 없으면(최초 주문) 예전처럼 1건만 기록한다. 주문 ID 가 있으면 그 전에 `correctInitialOrder` 로 초회 주문 행을 정정한다.
 2. 그 외에는 같은 base 로 시작하는 기존 행에서 최대 N 을 구한다.
-3. 대조 범위는 `full ? 1 : maxN+1` 부터 `latestN` 까지다. 단, 하한은 `latestN-59` 다(`MAX_BACKFILL=60`).
-4. 각 n 에 대해 `fetchGoogleOrder` 를 호출한다. 결과가 404면 empty, 그 외 4xx는 `120702`, 5xx는 transient 다.
+3. 대조 범위는 `full ? 1 : maxN+1` 부터 `latestN` 까지다. 단, 하한은 `latestN-59` 다(`MAX_BACKFILL=60`). `full=false` 면 이미 기록된 주문 ID 는 건너뛴다.
+4. 각 n 에 대해 `fetchGoogleOrder` 를 호출한다. 결과가 404면 empty, 그 외 4xx는 `120702`, 5xx는 transient 다. 실패는 `lut_google_order_lookup_failed_total{reason}` 에 남기고 삼킨다.
    - 주문이 있으면 `upsertFromOrder` 를 부른다.
-     - `expires_at` 은 `servicePeriodEndTime` 이다.
-     - `occurred_at` 은 `createTime` 이고, 없으면 `servicePeriodStartTime`, 그것도 없으면 now 다.
-     - 금액은 `total`(units+nanos)이고 `STORE` 로 기록한다.
+     - `expires_at` 은 주문의 이용 기간 종료(`servicePeriodEnd`)다. 없으면 최신 주문만 `latestExpiresAt` 을 쓰고, 그 외는 건너뛴다(warn).
+     - `occurred_at` 은 `createTime` 이고, 없으면 이용 기간 시작, 그것도 없으면 now 다.
+     - 금액은 `total`(units+nanos)을 `SubscriptionPriceResolver` 에 넘긴다. 금액이 있으면 `STORE` 다.
      - 같은 주문 ID 행이 있으면 `correctFromStoreOrder` 로 고친다. 만료를 옮기면 uk 가 겹칠 때는 만료는 두고 시각·금액만 고친다.
      - 같은 만료에 다른 ID 를 단 행이 있으면 그 행의 ID·시각·금액을 바꾼다.
      - 둘 다 없으면 insert 한다.
-   - 조회에 실패했고 그게 최신 주문이면, 그래도 1건을 쓴다. `occurred_at` 은 RTDN `eventTimeMillis`(없으면 now), 금액은 `LIST` 폴백이다. 중간 주문의 실패는 다음 호출 때 다시 시도된다.
-5. 주문 조회는 best-effort 다. 실패해도 권한 동기화는 막지 않는다.
+   - 주문 조회가 실패했거나 주문이 없고, 그게 아직 기록되지 않은 최신 주문이면 그래도 1건을 쓴다. `occurred_at` 은 RTDN `eventTimeMillis`(없으면 now), 금액은 §9 정가(`LIST`) 폴백이다. 중간 주문의 실패는 다음 호출 때 다시 시도된다.
+5. 끝에 `correctInitialOrder` 로 초회 주문 행을 정정하고, 쓴 행 수를 `lut_subscription_ledger_rows_written_total{source}` 에 더한다.
+6. 주문 조회는 best-effort 다. 실패해도 권한 동기화는 막지 않는다.
 
 - 초회 주문(접미사 없음)은 연번 대조 범위 밖이지만, LUT-677 부터 `correctInitialOrder` 가 `PURCHASE` 행을 `orders.get` 의 `createTime`·`total` 로 한 번 정정한다(`STORE`). 이미 `STORE` 이거나 무료 체험(`TRIAL`) 행은 조회하지 않는다. 호출마다(RTDN·자가 치유·reconcile·일일 정합) 같이 돈다.
 - dev 실측(작업 기록): subscriptionsv2 `expiryTime` 과 orders `servicePeriodEnd` 가 1~2초 다를 수 있다. 원장의 `expires_at` 은 주문 값을 기준으로 한다. Orders API 는 라이선스 테스터 주문도 돌려준다.
@@ -276,7 +279,7 @@ RTDN 전달이 끊기면(2026-10-17 dev Pub/Sub 구독 만료) 앱을 열거나 
 
 - 결제일은 `occurred_at` 의 날짜 부분이다(UTC 저장값).
 - Android subscriptionsv2 는 통화도 주지 않는다. 그래서 verify·RTDN 경로는 KRW 정가가 된다.
-- **`REFUND` 행** (LUT-663, 2026-11-02): `SubscriptionRefundAmountResolver` 가 금액을 정한다 — ① iOS 는 환불 알림/스냅샷 거래의 `price`(밀리유닛)·`currency`, Android 는 RTDN `voidedPurchaseNotification.orderId` 로 `orders.get` 의 `total`(`STORE`) → ② 같은 거래/주문 ID 의 원 결제 행 금액 → ③ 그 유저의 최신 결제 행 금액 → ④ 없으면 3번 규칙대로 정가(`LIST`). Android REVOKED(12) 알림은 주문 ID 가 없어 ②③ 로 간다. 주문 조회 실패는 `lut_google_order_lookup_failed_total` 에 남고 권한 종료를 막지 않는다. KPI 에서는 음수로 합산된다. ⚠ 두 스토어 알림 모두 부분 환불 금액은 주지 않아 부분 환불도 전액으로 기록된다(예전엔 통화까지 틀렸다 — 달러 결제 환불이 원화 정가로 빠졌다).
+- **`REFUND` 행** (LUT-663, 2026-11-02): `SubscriptionRefundAmountResolver` 가 금액을 정한다 — ① iOS 는 환불 알림/스냅샷 거래의 `price`(밀리유닛)·`currency`, Android 는 RTDN `voidedPurchaseNotification.orderId` 로 `orders.get` 의 `total`(`STORE`) → ② 같은 거래/주문 ID 의 원 결제 행 금액 → ③ 그 유저의 최신 결제 행 금액 → ④ 없으면 3번 규칙대로 정가(`LIST`). ②③ 은 금액이 있는 비환불 행만 본다. Android REVOKED(12) 알림은 주문 ID 가 없어 ①② 를 건너뛰고 ③ 으로 간다. iOS 자가 치유가 환불을 반영할 때도 같은 `forApple` 을 쓴다. 주문 조회 실패는 `lut_google_order_lookup_failed_total` 에 남고 권한 종료를 막지 않는다. KPI 에서는 음수로 합산된다. ⚠ 두 스토어 알림 모두 부분 환불 금액은 주지 않아 부분 환불도 전액으로 기록된다(예전엔 통화까지 틀렸다 — 달러 결제 환불이 원화 정가로 빠졌다).
 - 시드: 월 4,900 / 연 44,000 KRW × ios·android, `effective_from=2026-01-01` (`db/migration/gamification/V1_1_3_010`·`011`). 정가를 바꿀 때는 새 `effective_from` 행을 **추가**한다(삭제 금지). uk 는 `(plan, platform, currency, effective_from)` 다.
 - 다이아 묶음에는 `price_source` 가 없다. 금액이 null 이면 미상이다.
 - 운영 Android 17건(2026-09-20, Play 라이선스 테스터 결제)은 실매출이 아니라서 null 로 두고 백필하지 않기로 했다(LUT-600).
@@ -291,7 +294,7 @@ RTDN 전달이 끊기면(2026-10-17 dev Pub/Sub 구독 만료) 앱을 열거나 
 | Android 구독 | subscriptionsv2 응답에 `testPurchase` 객체가 있음(라이선스 테스터) | `fetchGoogleSubscription` → `GoogleSubscriptionState.testPurchase` |
 | Android 다이아 | products 응답 `purchaseType = 0`(테스트). 1 프로모션·2 보상형은 실결제로 본다 | `IapVerificationService.verifyGoogle` |
 
-- 구독은 결제 단위가 아니라 **구매(스토어 키)의 성질**이라 `user_subscription.test_purchase` 에 두고, verify(`SubscriptionGrantTxService`)·웹훅·자가 치유(`SubscriptionWebhookTxService`)·reconcile 이 기록 직전에 최신 값으로 맞춘다. 원장 행은 그 값을 복사한다(`SubscriptionPaymentHistoryRecorder`, `GoogleOrderLedgerSync`). 같은 유저가 테스트 구독 뒤 실제 구독을 하면 다음 결제부터 false 로 돌아온다.
+- 구독은 결제 단위가 아니라 **구매(스토어 키)의 성질**이라 `user_subscription.test_purchase` 에 두고, verify(`SubscriptionGrantTxService`)·웹훅·자가 치유(`SubscriptionWebhookTxService`)·수동 대조·일일 정합(`SubscriptionLedgerReconcileService`)이 기록 직전에 최신 값으로 맞춘다. 원장 행은 그 값을 복사한다(`SubscriptionPaymentHistoryRecorder`, `GoogleOrderLedgerSync`). 같은 유저가 테스트 구독 뒤 실제 구독을 하면 다음 결제부터 false 로 돌아온다.
 - 환경을 모르면(Apple JWS 에 environment 없음, 검증 비활성 dev) 실결제(false)로 본다. Apple 알림에 환경이 없으면 기존 값을 유지한다.
 - 이전 행 표시: SQL 레포 `done/migration/hotfix-LUT-666/V001`. 규칙은 `expires_at - occurred_at < 2일`(실제 주기는 월·연, 테스트는 24시간·몇 분)인 PURCHASE/RENEWAL, 그 직후 REFUND, 최근 결제가 테스트인 구독 행. 다이아는 근거가 없어 건드리지 않는다(prod 3건은 금액 null 이라 원래 매출 밖).
 - prod 실측(2026-10-29): 원장 37행 전부 테스터 3명(iOS TestFlight 2명 24시간 갱신, Android 라이선스 테스터 1명 3~30분 갱신)이었다.

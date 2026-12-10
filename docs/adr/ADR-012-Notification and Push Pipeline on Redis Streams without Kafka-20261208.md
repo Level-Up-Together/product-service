@@ -1,7 +1,7 @@
 # ADR-012: Notification and Push Pipeline on Redis Streams without Kafka
 
 **Date:** 2026-12-08 (사후 기록)
-**Status:** Accepted (Implemented — 사후 기록, 결정은 2026-02-12 `8457bfe8` Kafka → Redis Streams 전환. 이후 QA-224·LUT-262·LUT-291·LUT-301·LUT-891 로 다듬음)
+**Status:** Accepted (Implemented — 사후 기록, 결정은 2026-02-12 `8457bfe8` Kafka → Redis Streams 전환. 이후 QA-224·LUT-262·LUT-291·LUT-301·LUT-891·LUT-930~932·LUT-949 로 다듬음)
 **Deciders:** Backend Team
 **Branch:** 전환 커밋 `8457bfe8` (2026-02-12), 아이콘 숫자 정리 `c0860301` (LUT-891, 2026-12-02)
 
@@ -58,7 +58,7 @@
 | 방해금지 | 유저 타임존(`resolveUserZone`) 기준 방해금지 시간이면 **푸시만** 뺀다. 행은 저장된다 | `isInQuietHours` |
 | 푸시 적재 시점 | 활성 트랜잭션이 있으면 `afterCommit` 에 XADD 한다. 컨슈머는 다른 스레드라, 커밋 전에 적재하면 아이콘 숫자(미읽음 수)에서 새 알림이 빠지고 롤백된 알림의 푸시도 나갔다 | LUT-891 `c0860301` |
 | `is_pushed` | 뜻은 "스트림 적재 성공"이다. FCM 실제 전달 여부가 아니다. 커밋에 실리도록 미리 마킹하고, 커밋 뒤 적재가 실패하면 `NotificationPushMarkReverter`(새 트랜잭션)가 되돌린다 | LUT-301 `d65ab726`, LUT-891 |
-| 소비 | consumer group `app-push-group`, consumer 이름은 `consumer-{hostname}`(서버마다 다름). 2초 폴링, 30초 워치독이 죽은 구독을 다시 붙인다 | `RedisStreamConfig`, QA-224 |
+| 소비 | consumer group `app-push-group`, consumer 이름은 `consumer-{hostname}`(서버마다 다름). 2초 폴링, 30초 워치독이 죽은 구독을 다시 붙이고 대기 목록의 메시지를 다시 처리한다(`PushStreamRecovery`, LUT-932) | `RedisStreamConfig`, QA-224 |
 | 재현지화 | 컨슈머는 **외부 발행 타입(`INQUIRY_REPLIED`)만** 수신자 locale 로 다시 만든다. 내부 발행분은 이미 완성된 문장이라, 다시 만들면 `{1}` 같은 템플릿 자리가 그대로 노출된다 | LUT-262 `d6b2ad4a` |
 | 외부 발행 | admin-service `InquiryReplyPushPublisher` 가 같은 스트림에 넣는다. 컨슈머가 그 타입만 인앱 행도 저장한다(`saveInquiryRepliedInApp`) | QA-94 `fda8a225` |
 | DM 억제 | 수신자가 그 DM 방을 보고 있으면 `GUILD_DM` 이벤트를 아예 내지 않는다(`DmPresenceService`, Redis TTL 60초) | LUT-263 `58565bc9` |
@@ -147,10 +147,11 @@ ADR-002 는 서비스 간 통신을 Spring Events 로 정하고 "MSA 전환 시 
 
 - `service/notification-service/.../notificationservice/event/listener/NotificationEventListener.java`
 - `service/notification-service/.../notificationservice/application/` — `NotificationService`(`enqueuePush`·`createNotificationInternal`), `NotificationCreator`, `NotificationPushMarkReverter`, `FcmPushService`, `DeviceTokenService`, `DeferredBadgeUpdater`
-- `service/notification-service/.../notificationservice/messaging/` — `config/RedisStreamConfig`, `consumer/AppPushMessageConsumer`
-- `service/src/main/java/io/pinkspider/global/messaging/producer/AppPushMessageProducer.java`
+- `service/notification-service/.../notificationservice/messaging/` — `AppPushStream`, `config/RedisStreamConfig`, `config/PushStreamMetrics`, `consumer/AppPushMessageConsumer`, `consumer/PushStreamRecovery`
+- `service/notification-service/.../notificationservice/application/AfterCommitBadgePusher.java`
+- `service/src/main/java/io/pinkspider/global/messaging/producer/AppPushMessageProducer.java` · `service/src/main/java/io/pinkspider/global/messaging/PushMetrics.java`
 - admin-service `service/src/main/java/io/pinkspider/adminservice/admin/messaging/InquiryReplyPushPublisher.java`
-- 커밋: `8457bfe8` (Kafka → Redis Streams, 2026-02-12) · `9f699549` (QA-224, 2026-07-10) · `d6b2ad4a` (LUT-262, 2026-07-24) · `cfb89125` (LUT-291, 2026-07-28) · `d65ab726` (LUT-301, 2026-07-31) · `ac5edc8b` (LUT-539, 2026-10-13) · `c0860301` (LUT-891, 2026-12-02)
+- 커밋: `8457bfe8` (Kafka → Redis Streams, 2026-02-12) · `9f699549` (QA-224, 2026-07-10) · `d6b2ad4a` (LUT-262, 2026-07-24) · `cfb89125` (LUT-291, 2026-07-28) · `d65ab726` (LUT-301, 2026-07-31) · `ac5edc8b` (LUT-539, 2026-10-13) · `c0860301` (LUT-891, 2026-12-02) · `7b61312b` (LUT-930, 2026-12-08) · `7f161a19` (LUT-931, 2026-12-08) · `10da8efa` (LUT-932, 2026-12-08) · `412fba0d` (LUT-949, 2026-12-10)
 - CLAUDE.md "알림/푸시 파이프라인 (Kafka 미사용)"
 
 ## Related ADRs

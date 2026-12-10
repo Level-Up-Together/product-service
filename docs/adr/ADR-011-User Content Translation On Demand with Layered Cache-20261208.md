@@ -50,8 +50,12 @@
   옛 키 `translation:` 은 번역문만 담아, 글을 고쳐도 7일간 옛 번역을 돌려줬다. 새 코드는 옛 키를 읽지 않고 TTL 로 사라지게 둔다.
 - **DB**: meta_db `content_translation` 은 (글, 필드, 대상 언어)당 1행이다(유니크 `uk_content_translation_target`, Flyway meta `V1_2_0_001`).
 - **`ContentType` enum 은 추가만 한다.** 이름이 캐시 키에 들어가므로, 이름을 바꾸면 쌓인 캐시를 못 찾는다.
-  값: `FEED`·`FEED_COMMENT`·`GUILD_POST`·`GUILD_COMMENT`·`GUILD`·`MISSION`·`GUILD_CHAT`·`DM`·`TOWER_CHAT`.
+  값(2026-12-10 기준 14개): `FEED`·`FEED_COMMENT`·`GUILD_POST`·`GUILD_COMMENT`·`GUILD`·`MISSION`·`GUILD_CHAT`·`DM`·`TOWER_CHAT`·`FRIEND_REQUEST`·`GIFT_MESSAGE`·`GUILD_INVITATION`·`USER_BIO`·`TOWER_NPC_ENTRY`.
+  뒤 5개는 v1.2.1 의 짧은 사용자 메시지 번역(LUT-937~940·944)에서 더했다.
 - 켜기 스위치는 `google.translation.enabled`(기본 false)다.
+- 원문을 지우거나 고치면 번역문(DB 행·Redis 키)도 지운다(LUT-947, 2026-12-09 — 이 ADR 작성 뒤 추가).
+  원문 트랜잭션 커밋 뒤 `TranslationInvalidatedEvent` → `TranslationInvalidationListener` 가 바로 지운다.
+  지운 ID 를 모르는 경로는 `TranslationOrphanCleanupService`(매일 04:30 KST, ShedLock)가 맡는다. 원문을 가진 서비스의 `TranslationOriginLookup` 구현 9개(탑 채팅 밖 모든 `ContentType`)가 "원문이 있는가"를 답한다.
 
 ### 2. 원문 언어는 라이브러리 없이 문자 종류로 판정한다 (`ContentLanguageDetector`)
 
@@ -177,7 +181,7 @@
 - `service/bff-service/.../bffservice/application/BffMessageTranslationService.java` · `service/tower-service/.../towerservice/application/chat/TowerChatTranslationSource.java`
 - Flyway meta `V1_2_0_001__lut892_content_translation_source_locale.sql`
 - `app/src/main/resources/config/application-prod.yml` — `app.translation.messages.enabled: false`
-- 커밋: `a24fbd63`(2026-01-05) · `55ff89e3`(LUT-892) · `685025d5`(LUT-893) · `dc5b8275`(LUT-894) · `b40962f2`(LUT-895) · `a0f166fd`(LUT-914) · `dcad0f56`(LUT-915) · `a47f4e06`(LUT-918)
+- 커밋: `a24fbd63`(2026-01-05) · `55ff89e3`(LUT-892) · `685025d5`(LUT-893) · `dc5b8275`(LUT-894) · `b40962f2`(LUT-895) · `a0f166fd`(LUT-914) · `dcad0f56`(LUT-915) · `a47f4e06`(LUT-918) · `a17ae798`(LUT-947)
 - CLAUDE.md "콘텐츠 번역 (Google Translation API)" 절 · `docs/INTERNAL_API.md`(원문 언어 백필)
 
 ## Related ADRs

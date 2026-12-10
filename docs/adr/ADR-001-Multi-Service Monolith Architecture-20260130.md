@@ -1,7 +1,7 @@
 # ADR-001: Multi-Service Monolith Architecture
 
 **Date:** 2026-01-30
-**Status:** Accepted
+**Status:** Accepted — 일부 변경(2026-02-12 Kafka 제거, 2026-02-14 `adminservice` 분리, 2026-10-29 `saga_db` 삭제). 맨 아래 "현재 상태 (2026-12-10)" 참고
 **Deciders:** Backend Team
 
 ## Context
@@ -154,6 +154,20 @@ public HomeDataResponse getHomeData() {
 
 ## Related ADRs
 
-- (Future) ADR-002: Event-Driven Communication Pattern
-- (Future) ADR-003: Saga Pattern Implementation
-- (Future) ADR-004: BFF API Aggregation Strategy
+- [ADR-002: Event-Driven Cross-Service Communication](./ADR-002-Event-Driven%20Cross-Service%20Communication-20260130.md)
+- [ADR-003: Saga Pattern for Distributed Transactions](./ADR-003-Saga%20Pattern%20for%20Distributed%20Transactions-20260130.md)
+- [ADR-004: BFF (Backend for Frontend) API Aggregation Strategy](./ADR-004-BFF%20%28Backend%20for%20Frontend%29%20API%20Aggregation%20Strategy-20260130.md)
+- [ADR-005: Gradle Multi-Module Migration](./ADR-005-Gradle%20Multi-Module%20Migration-20260212.md)
+- [ADR-006: MSA Architecture and Admin Service Strategy](./ADR-006-MSA%20Architecture%20and%20Admin%20Service%20Strategy-20260212.md)
+- [ADR-012: Notification and Push Pipeline on Redis Streams without Kafka](./ADR-012-Notification%20and%20Push%20Pipeline%20on%20Redis%20Streams%20without%20Kafka-20261208.md)
+
+## 현재 상태 (2026-12-10)
+
+본문은 2026-01-30 결정 그대로 둔다. 단일 배포 + 서비스별 DB 라는 결정은 유지된다. 바뀐 점은 다음과 같다.
+
+- 서비스는 13개다. `service/` 아래 `*-service` 디렉토리: user·mission·guild·chat·meta·feed·notification·gamification·bff·notice·support·stats·tower. 길드 채팅은 `chatservice`(chat_db)로 나뉘었다.
+- 이 레포가 쓰는 DB 는 10개다. `service/src/main/java/io/pinkspider/global/config/datasource/` 의 `*DataSourceConfig` 10개: user·mission·guild·chat·meta·feed·notification·gamification·stats·tower.
+- `adminservice`·`admin_db` 는 2026-02-14 `435c1352` 에서 별도 레포 `admin-service` 로 옮겼다. product 는 홈 배너·추천 콘텐츠를 Feign(`AdminInternalFeignClient`)으로 조회한다(ADR-006).
+- Kafka 는 쓰지 않는다. 2026-02-12 `8457bfe8` 에서 앱 푸시를 Redis Stream 으로 바꿨다(ADR-012).
+- Saga 는 유지된다. step 클래스는 12개다(`missionservice/saga/steps/`). 실행 상태는 DB 에 저장하지 않는다(`saga_db` 2026-10-29 삭제, ADR-003).
+- Gradle 모듈은 `:service`·`:app` 2개다(`settings.gradle`). 공유 코드는 별도 레포 `level-up-together-platform`(`kernel`·`infra`·`saga`)을 아티팩트로 받거나, 옆 폴더에 있으면 `includeBuild` 로 쓴다(ADR-005).

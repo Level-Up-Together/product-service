@@ -2,7 +2,7 @@
 
 IR 용 KPI(DAU/WAU/MAU·리텐션·매출·LTV·CAC 분모)를 모으고 적재하고 노출하는 `statsservice` 를 정리한다.
 범위는 활동 신호 수집(`activity/`), 일별 스냅샷·코호트(`kpi/`), Micrometer 지표, 내부 API 다. 어드민 화면·CAC 계산은 admin-service(LUT-602/603) 담당이다.
-Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-cloud.md` 를 본다. 코드 기준일은 2026-12-08(`epic/v1.2.1`)이다.
+Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-cloud.md` 를 본다. 코드 기준일은 2026-12-10(`epic/v1.2.1`)이다.
 
 ## 0. 파이프라인
 
@@ -108,7 +108,6 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
   - 응답은 정규화된 `{from, to, snapshot_days, retention_rows, revenue_rows}` 다.
   - 어드민 패스스루는 `POST /api/admin/kpi/rebuild`(`KPI_MANAGE`)다.
 - 서버 기동 시 자동 실행은 없다(LUT-595 원칙). 모든 upsert 는 멱등이라 재실행해도 안전하다.
-- 코호트 매출 `month_n ≥ 1` 도 스케줄러가 채운다(LUT-660, 2026-11-02): `runDaily` 가 13개월 전~당월 코호트를 매일 재계산해 month_12 점이 닫히는 달까지 따라간다. 예전엔 전월·당월만이라 오래된 코호트의 1·3·6·12개월 점이 수동 rebuild 로만 채워졌다.
 
 ### 3.2 원천 리더 — Facade 가 아니라 JDBC 인 이유
 

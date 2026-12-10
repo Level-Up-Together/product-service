@@ -710,7 +710,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   **구름(CLOUD, LUT-740, Flyway V1_1_5_017 `spread`)**: 같은 표에 종류만 추가 — `amount` = 짙기 0~100(기본 60) · `speed` = 흐름 속도 0~100(기본 40) · `spread` = 번짐(원본 px 0~200, 비우면 60), 크기는 쓰지 않아 1 로 저장. 요청 검증(@Min/@Max)은 두 종류를 합친 범위만 막고 **종류별 범위는 `TowerFloorRuleValidator.inKindRange`**(눈·별 개수 1~300·속도 1~100·크기 1~20, 어기면 150115).
   **물방울(RAIN, LUT-785, Flyway tower `V1_1_6_001` `drop_count`)**: 유리창 빗물 — 칠한 유리 영역에 빗물이 맺히고 흘러내린다(시안 6층 "비 오는 온실"). `amount` = 맺힌 물방울 밀도 1~100 · `speed` = 흐르는 속도 1~100(둘 다 50 = 시안 그대로) · `drop_count` = 흐르는 물방울 수 0~120(비우면 46 — 시안 유리 302,072칸 ÷ 6,500), 크기는 1 로 저장. 렌더링은 웹 LUT-786. 요청의 `effect_layers` 상한은 종류 수(LUT-863 부터 7 — 예전 2 는 구름 추가 뒤 세 종류를 다 켤 수 없었다).
   **꽃가루(POLLEN, LUT-838, Flyway tower `V1_1_7_002` `color`)**: 칠한 영역에서 생겨나 흔들리며 떨어진다(시안 2층 "등나무 꽃잎"). `amount` = 밀도 1~100 · `speed` = 떨어지는 속도 1~100(둘 다 50 = 시안 그대로) · `color` = 기준 색 `#rrggbb`(비우면 등나무 보라 `#c9b3f0`, 소문자로 저장 — 화면이 이 색과 비슷한 계열 여러 색으로 그린다), 크기는 1 로 저장. 색 형식 오류는 요청 검증 400, 종류별 범위 밖은 150115. 다른 종류의 `color` 는 null.
-  **비 내림(RAINFALL, LUT-839, Flyway tower `V1_1_7_003` `direction`·`angle`)**: 칠한 영역 안에서만 빗줄기가 위에서 아래로 내린다 — **유리창에 맺히는 `RAIN` 과 다른 효과**라 이름을 따로 둔다. `amount` = 밀도 1~100 · `speed` = 내리는 속도 1~100(둘 다 50 = 기본) · `direction` = `STRAIGHT`(일자, 비우면 일자) / `SLANTED`(사선) · `angle` = 사선일 때 수직에서 기운 각도(도, **양수 = 오른쪽 아래로·음수 = 왼쪽 아래로**, 절댓값 5~45, 비우면 20 — 일자면 버린다), 크기는 1 로 저장. 요청 검증은 -45~45 만 막고 사선의 절댓값 5 미만·방향 없음은 150115. 다른 종류의 `direction`·`angle` 은 null.
+  **비 내림(RAINFALL, LUT-839, Flyway tower `V1_1_7_003` `direction`·`angle`)**: 칠한 영역 안에서만 빗줄기가 위에서 아래로 내린다 — **유리창에 맺히는 `RAIN` 과 다른 효과**라 이름을 따로 둔다. `amount` = 밀도 1~100 · `speed` = 내리는 속도 1~100(둘 다 50 = 기본) · `direction` = `STRAIGHT`(일자, 비우면 일자) / `SLANTED`(사선) · `angle` = 사선일 때 수직에서 기운 각도(도, **양수 = 오른쪽 아래로·음수 = 왼쪽 아래로**, 절댓값 5~45, 비우면 20 — 일자면 버린다), 크기는 1 로 저장. 요청 검증은 -45~45 만 막고 사선의 절댓값 5 미만은 150115(방향을 비우면 `TowerFloorEffectLayerDto.toEmbeddable` 이 일자로 채운다). 다른 종류의 `direction`·`angle` 은 null.
   **반딧불(FIREFLY, LUT-863, Flyway tower `V1_1_9_001` — 주석만, 새 컬럼 없음)**: 칠한 영역에서 생겨나 좌우로 흔들리며 천천히 위로 떠오르고 깜빡인다(9층 반딧불 숲). `amount` = 밀도 1~100 · `speed` = 떠오르는 속도 1~100(둘 다 50 = 기본) · `size_min`·`size_max` = 한 마리 지름(배경 px 1~20, 최소 ≤ 최대, 비우면 2·5 — 눈·별과 달리 비워도 된다) · `color` = 빛 색 `#rrggbb`(비우면 `#e8ff8a`, 소문자로 저장 — 꽃가루와 같은 컬럼). 종류별 범위 밖·최소 > 최대는 150115, 색 형식 오류는 요청 검증 400. 요청의 `effect_layers` 상한은 7. 렌더링은 웹·어드민 미리보기(같은 상수).
   유저 층 목록은 앞 가림·불빛 점을 그대로, 효과 레이어는 **오늘(KST) 켜진 것만** 내린다(추가 필드, 어드민 응답은 전부). 마스크 업로드는 기존 `floors/images?kind=MASK`(PNG). 안 쓰게 된 앞 가림·효과 마스크도 `TowerStoredFileCleaner` 가 커밋 뒤 지운다(다른 층의 앞 가림·효과 레이어 참조 확인). 기준선 계산·렌더링은 웹 LUT-726.
 - **계단 영역** (Flyway tower `V1_1_7_001` — `tower_floor.stairs_mask_url`): 층 어드민 요청·응답과 유저 층 목록(`floors[].stairs_mask_url`, 추가 필드)에 계단 영역 마스크 주소를 싣는다. 앞 가림 마스크와 같은 빨간 칠 PNG(업로드는 `floors/images?kind=MASK`)이고 **없으면 그 층은 기능이 꺼진다**. 수정 요청에서 null = 그대로·빈 문자열 = 지움, 배경과 비율이 다르면 400 `150116`·못 읽으면 `150109`(앞 가림과 같은 검사), 안 쓰게 된 파일은 `TowerStoredFileCleaner` 가 커밋 뒤 지운다(`countByStairsMaskUrl`). 서버는 저장·전달만 한다 — 아바타가 영역에 닿았는지 판정해 층 선택 시트를 여는 것은 웹(`tower-stairs.ts`)이다.
@@ -753,7 +753,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   RN 스토어 결제 대기에는 60초 타임아웃(`STORE_PURCHASE_TIMEOUT_MS`, LUT-502 — 웹 브릿지 대기보다 짧게)이 있어 무응답 시 `store_timeout`으로 회신한다.
 - **동시 지급 낙관락 충돌**: 앱 기동 시 StoreKit이 미완료 트랜잭션 여러 건을 한꺼번에 재전달하면 같은 유저의
   `UserDiamond`(@Version) 갱신이 충돌해 500이 났고, 클라이언트가 finish를 못 해 큐에 남았다. `DiamondBundlePurchaseService`가
-  `ObjectOptimisticLockingFailureException`을 최대 3회 재시도하고(트랜잭션 전체 롤백이라 구매 기록 중복 없음), RN은 고아 재전달을
+  `ObjectOptimisticLockingFailureException`이면 처음 시도를 포함해 3번까지 다시 돌리고(`OPTIMISTIC_LOCK_MAX_ATTEMPTS`, 트랜잭션 전체 롤백이라 구매 기록 중복 없음), RN은 고아 재전달을
   직렬 큐로 하나씩 보낸다. iOS 구독은 결제 전 활성 구독을 서버 검증해 다른 계정 소유(120802)면 스토어에 가지 않고 즉시 회신한다 —
   StoreKit은 이미 구독 중이면 이벤트 없이 시스템 알럿만 띄워 60초 행이 걸렸다. 웹은 `timeout`/`store_timeout`을 "결과 미확인"으로 안내한다.
 
@@ -808,7 +808,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **정책**: 결제 재화는 **핑크만**(블루가 있어도 안 쓴다 — 부계정으로 모은 블루를 몰아주는 길을 막는다. `UserDiamond.spendPink`, 일반 구매의 `spendCombined` "블루 먼저" 와 다르다) · 대상은 수락된 친구, 어느 쪽이든 차단이면 불가 · 받는 사람이 이미 가진 아이템 불가 · **보내는 사람·받는 사람 둘 다에게 열린 아이템만**(상점과 같은 `LevelRarityPolicy.isLocked` 를 각자의 레벨 + 같은 `ShopService.rankInSection` 으로) · 가격은 상점 표시가(`ShopItemResponse.fixedPrice`) · 메시지 한 줄 40자(선택).
 - **확인 순서 — 전부 차감 전**(`ShopGiftTxService.send`, 순서가 곧 화면에 먼저 보이는 사유): 키 형식 `121012` → (같은 키의 저장된 선물이 있으면 그대로 응답) → 자기 자신 `121010` → 받는 사람 없음·탈퇴·정지 `121011`(`getActiveUserIds`) → 보내는 사람 선물 제한 `121007` → 차단 `121002` → 친구 아님 `121001` → 판매 중 아님 `121015` → 메시지 길이 `121009`·금칙어 `121008` → 받는 사람 보유 `121003` → 보내는 사람 잠금 `121004` → 받는 사람 잠금 `121005` → 핑크 부족 `121006` → 환불된 결제의 핑크 `121019`. 그다음 핑크 차감(원장 `diamond_history.type = GIFT`) → 선물 행 → 핑크 출처 행 → 받는 사람 `user_item`(유니크 위반 = 그사이 보유 → `121003` 으로 전체 롤백) → 커밋 뒤 `GIFT_RECEIVED` 알림.
 - **오류는 4xx**: `ShopGiftException`(`ShopGiftError` — 코드·문구 키·상태) → 선물 패키지 한정 `ShopGiftExceptionHandler`(`HIGHEST_PRECEDENCE`, 탑 `TowerExceptionHandler` 와 같은 구조 — 플랫폼은 `CustomException` 을 500 으로 바꾼다). `121001` 친구 아님 403 · `121002` 차단 403(**문구는 121001 과 같다** — 차단 사실 비노출) · `121003` 이미 보유 409 · `121004`·`121005` 잠금 403 · `121006` 핑크 부족 400 · `121007` 제한 계정 403 · `121008`·`121009` 메시지 400 · `121010` 자기 자신 400 · `121011` 유저 없음 404 · `121012` 키 형식 400 · `121013` 같은 키 처리 중 409 · `121014` 선물 없음 404 · `121015` 판매 중 아님 404 · `121019` 환불된 결제의 핑크 403. 어드민 내부 전용: `121016` 결제 건 없음 404 · `121017` 제한 중 아님 404 · `121018` 이미 제한 중 409.
-- **멱등**: `Idempotency-Key`(선택, 영숫자·하이픈 8~64자) — `shop_gift` 유니크 `(sender_id, idempotency_key)`. 같은 키 재요청은 차감·지급 없이 저장된 선물로 응답(잔액은 지금 값), 동시에 오면 유니크에 진 쪽이 `121013`. 키가 없으면 매번 새 선물. 같은 유저의 다이아 지출이 겹쳐 `UserDiamond` 낙관적 락이 충돌하면 `ShopGiftService` 가 트랜잭션을 처음부터 3회까지 다시 돌린다(LUT-504 와 같은 방식 — 핑크 출처도 다시 계산된다).
+- **멱등**: `Idempotency-Key`(선택, 영숫자·하이픈 8~64자) — `shop_gift` 유니크 `(sender_id, idempotency_key)`. 같은 키 재요청은 차감·지급 없이 저장된 선물로 응답(잔액은 지금 값), 동시에 오면 유니크에 진 쪽이 `121013`. 키가 없으면 매번 새 선물. 같은 유저의 다이아 지출이 겹쳐 `UserDiamond` 낙관적 락이 충돌하면 `ShopGiftService` 가 트랜잭션을 처음 시도를 포함해 3번까지 처음부터 다시 돌린다(LUT-504 와 같은 방식 — 핑크 출처도 다시 계산된다).
 - **메시지 금칙어**는 탑 채팅과 같은 규칙 — 가리는 함수를 공용 `profanity/application/ProfanityMasker`(순수 함수)로 꺼냈고 `TowerChatModerationService` 도 그것을 부른다(탑 동작 그대로). LOW·MEDIUM 은 `**` 로 가려 저장, HIGH 는 거절. 원문은 저장하지 않는다.
 - **핑크 출처 추적 `shop_gift_funding`** (`PinkFundingAllocator`, 상태 없는 선입선출 계산): 유저의 `diamond_bundle_purchase` 를 결제 순(시각, ID)으로 늘어놓은 것이 "핑크가 들어온 순서"(환불된 건 포함), `spentBefore` = 원장의 음수 `pink_amount` 합. 이번 선물의 핑크는 `[spentBefore, spentBefore + 가격)` 구간 → 겹치는 결제 건마다 겹친 양이 한 행, 결제 건 총합을 넘는 몫은 `purchase_id = NULL`(운영 지급 등 추적 불가). 일반 구매 경로는 건드리지 않는다(원장에 쓴 양이 이미 있다). ⚠ **핑크를 차감하는 새 경로를 만들면 반드시 `diamond_history.pink_amount` 를 음수로 남길 것** — 안 남기면 이 계산이 어긋난다.
 - **환불된 결제의 핑크로는 선물할 수 없다** (`121019`, 403): 이 선물의 핑크 출처(위 계산)에 이미 `REFUNDED` 인 결제 건이 **하나라도** 걸리면 거절한다. 환불 처리는 그 시점에 걸린 선물만 회수하고 끝나므로(잔액은 회수하지 않는다), 환불 뒤에 남은 핑크로 보낸 선물은 회수할 길이 없기 때문이다("결제 → 환불 → 남은 핑크로 선물" 우회). 그 핑크는 **본인 구매에는 쓸 수 있고**, 다 쓰여 출처 구간이 다음 결제 건으로 넘어가면 다시 선물할 수 있다(일반 구매도 같은 순서로 핑크를 쓴다). 결제 건으로 추적되지 않는 핑크(`purchase_id` NULL)는 막지 않는다.
@@ -879,7 +879,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 
 - **기록 통계**: `GET /api/v1/statistics/summary`(gamification, 누적 달성·최장 스트릭·등급 도달 이력) +
   `GET /api/v1/missions/statistics/monthly`(mission, 월간 리포트). 무료 유저는 **최근 30일 범위의 월만**, 과거 월은 구독 필요 → `050301`.
-  파사드 `isSubscriptionEntitled`로 판정하는 유일한 구독 게이팅 읽기 API. 게이팅은 "조회 월 말일 ≥ 오늘−30일"이라 **매월 31일엔 전월도 잠긴다**.
+  구독 여부는 파사드 `isSubscriptionEntitled`로 판정한다(같은 판정으로 가리는 다른 읽기: 탑 구독자 전용 NPC 대사). 게이팅은 "조회 월 말일 ≥ 오늘−30일"이라 **매월 31일엔 전월도 잠긴다**.
   월간 리포트 `scheduled_count`(예정) = 기간 내 `mission_execution`(전 상태) + `daily_mission_instance` 중 **1회차(seq 1) 전 상태 + 2회차 이상은 COMPLETED만**
   (완료 직후 자동 생성되는 seq+1 PENDING이 자정에 MISSED가 되어 완료 1건당 미완료 1건이 붙던 것을 제외). 달성률·완료 수는 **예정일**
   기준, 카테고리·요일·시간 분포는 **완료 시각 + `X-Timezone`** 기준이라 자정 넘김에서 1~2건 어긋날 수 있다. 종료된 고정 미션의 잔존 MISSED는
@@ -888,7 +888,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   `SecurityConfigPublicEndpointTest`) — 웹 서버가 방문자·검색엔진에게 `/season` 을 미리 그려 준다. 비로그인이면 `my_ranking` 은 조회하지 않고 빈 값
   (`SeasonMyRankingDto.empty()`, 필드는 유지). 시즌이 없으면 **404**(`NO_ACTIVE_SEASON`·`SEASON_NOT_FOUND`, `bffservice/api/exception/BffSeasonExceptionHandler`
   — 예전엔 플랫폼 `CustomException` 이라 500 + error 로그였다. 웹 서버가 방문자 요청·사이트맵 요청마다 부르므로 "시즌 없음"을 오류로 두지 않는다. `code`·문구는 그대로).
-- **랭킹** `/api/v1/rankings` 15개: 전체·`/missions`·`/streaks`·`/achievements`·`/realtime`·`/level`·`/level/**`는 **비로그인 허용**(
+- **랭킹** `/api/v1/rankings` 16개: 전체·`/missions`·`/streaks`·`/achievements`·`/realtime`·`/level`·`/level/**`는 **비로그인 허용**(
   `SecurityConfig` permitAll + `SecurityConfigPublicEndpointTest`), `/my*`·`/nearby`·`/friends`는 인증 필요.
   **친구 랭킹** `GET /rankings/friends?period=WEEKLY|MONTHLY`(기본 WEEKLY — 모르는 값도 WEEKLY): 나 + 수락된 친구(`UserQueryFacade.getFriendIds`, 내가 차단한 유저·탈퇴 유저 제외)를
   기간 획득 경험치 순으로. 응답은 주간 랭킹과 같은 페이지 모양이고 `rank` 는 친구 안에서의 순위, 얻은 것이 없는 친구도 `period_exp` 0 으로 든다(전체 주간 랭킹과 다른 점).
@@ -993,7 +993,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   한쪽 조회가 실패하면 그쪽만 비운다(목록은 그대로). 캐시 없음 — 두 표 모두 작고 인덱스를 탄다.
 - **추천 길드는 정렬한 뒤 페이지를 나눈다**: 공개·활성 길드의 정렬 값(`GuildOrderKey` — id·마스터·레벨·포인트)만 읽어 메모리에서 정렬하고, 그 페이지의 길드만 `findAllById` 로 조립한다.
   공개 길드가 수만 개로 늘면 DB 정렬로 바꿀 것. `/api/v1/guilds/my`·`/guilds/public`(지도·프로필 초대 등 다른 화면)은 그대로다.
-- JPQL 3개는 Mockito 로 검증되지 않아 app `GuildHomeListQueryIntegrationTest`(H2)가 실제 실행한다.
+- JPQL 4개(정렬 값 `findPublicGuildOrderKeys`·방금 대화 `findGuildIdsWithMessagesSince`·방금 길드 미션 `findGuildIdsWithActivitySince` 일반·고정)는 Mockito 로 검증되지 않아 app `GuildHomeListQueryIntegrationTest`(H2)가 실제 실행한다.
 
 ## 닉네임 옆 국기
 
@@ -1117,7 +1117,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   `aws-rekognition`). 위반 시 `ImageModerationException.blocked()` → **HTTP 400** `000010 error.moderation.inappropriate_image` (LUT-714 — `ImageUploadExceptionHandler`(`HIGHEST_PRECEDENCE`) 가 플랫폼 `RestExceptionHandler` 의 500 보다 먼저 받는다; 본문 `code`·`message` 는 예전과 같아 웹·앱 변경 없음)
   `onnx-nsfw` 모델은 jar 동봉 `app/src/main/resources/models/nsfw.onnx`(Yahoo open_nsfw, NHWC, BSD-2 — 출처·SHA-256 은 그 폴더 README). 레이아웃은 기동 시 자동 감지,
   전처리는 256 리사이즈 → 가운데 224 자르기 → BGR 평균 차감. `app` `OnnxNsfwModelSmokeTest` 가 실제 로드·추론을 검사한다. dev 는 2026-11-02 부터 `provider: onnx-nsfw`(config), prod 는 측정 뒤 결정.
-  `List<MultipartFile>`·`MultipartFile[]` 인자도 전부 검사한다(LUT-650 — 예전엔 단일 인자만 봐서 미션 인증 사진이 통과). 검수 실패(파일 못 읽음·추론 예외)는 `moderation.image.fail-open`(기본 true=통과)으로 정책을 정하고, 어느 쪽이든 error 로그 + `lut_image_moderation_fail_open_total` 카운터가 남는다(false 면 **HTTP 503** `000011 error.moderation.unavailable`, LUT-714). **이미지 형식 검증** (LUT-710): 같은 애스펙트가 검수 on/off 와 무관하게 먼저 `ImageContentValidator`(헤더 시그니처 JPEG·PNG·GIF·WebP·BMP·HEIF)로 "진짜 이미지인가" 를 보고 아니면 **400** `000012 error.image.not_image` — 확장자·Content-Type 만 믿던 저장소를 지나 랜덤 바이트 `.png` 가 저장되던 구멍. 어드민 내부 업로드(상점 아이템·다이아 묶음)는 `@ModerateImage` 가 없어 서비스에서 직접 호출. 두 응답 모두 `ImageUploadExceptionHandler`. 상세는 `docs/IMAGE_INFRA.md`
+  `List<MultipartFile>`·`MultipartFile[]` 인자도 전부 검사한다(LUT-650 — 예전엔 단일 인자만 봐서 미션 인증 사진이 통과). 검수 실패(파일 못 읽음·추론 예외)는 `moderation.image.fail-open`(기본 true=통과)으로 정책을 정하고, 어느 쪽이든 error 로그 + `lut_image_moderation_fail_open_total` 카운터가 남는다(false 면 **HTTP 503** `000011 error.moderation.unavailable`, LUT-714). **이미지 형식 검증** (LUT-710): 같은 애스펙트가 검수 on/off 와 무관하게 먼저 `ImageContentValidator`(헤더 시그니처 JPEG·PNG·GIF·WebP·BMP·HEIF)로 "진짜 이미지인가" 를 보고 아니면 **400** `000012 error.image.not_image` — 확장자·Content-Type 만 믿던 저장소를 지나 랜덤 바이트 `.png` 가 저장되던 구멍. 어드민 내부 업로드(상점 아이템·다이아 묶음·탑 층 이미지 `TowerFloorImageService`·위젯 문장 배경 `WidgetMessageImageService`)는 `@ModerateImage` 가 없어 서비스에서 직접 호출. 두 응답 모두 `ImageUploadExceptionHandler`. 상세는 `docs/IMAGE_INFRA.md`
 - **저장**: `@Profile("prod")`에서 S3 + CloudFront CDN, 그 외 로컬 파일시스템. 서비스별 Strategy (`S3*ImageStorageService` /
   `Local*ImageStorageService`)
 

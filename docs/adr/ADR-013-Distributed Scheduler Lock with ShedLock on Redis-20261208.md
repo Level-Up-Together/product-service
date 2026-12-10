@@ -6,9 +6,9 @@
 
 ## Context
 
-product-service 는 `@Scheduled` 메서드로 배치 작업을 돌린다. 2026-12-08 기준 21개다(CLAUDE.md "Scheduler & Distributed Lock" 표).
+product-service 는 `@Scheduled` 메서드로 배치 작업을 돌린다. 2026-12-08 작성 때 21개였고, 2026-12-10 기준 22개(클래스 20개)다. 2026-12-09 원문 없는 번역문 정리 `TranslationOrphanCleanupScheduler`(LUT-947)가 더해졌다(CLAUDE.md "Scheduler & Distributed Lock" 표).
 
-- 하루 한 번: 고정 미션 일일 인스턴스, 일간 MVP 기록, 시즌 보상, 구독자 스티펜드, 활동 flush, KPI 스냅샷, 첫날 리텐션 등
+- 하루 한 번: 고정 미션 일일 인스턴스, 일간 MVP 기록, 시즌 보상, 구독자 스티펜드, 활동 flush, KPI 스냅샷, 첫날 리텐션, 번역문 정리 등
 - 몇 분마다: 미션 자동 종료(5분), 방어권 배치(10분), 탑 자리 정리(5분), 픽셀아트 재변환(10분)
 - 몇 초~1분마다: 장착 아이템 푸시(매분), 탑 presence 정리(1분), 탑 입장 대기열(2초)
 
@@ -79,7 +79,9 @@ public void buildDailySnapshot() { ... }
   - 락 이름이 겹치면 실패한다.
   - 예외 목록 `EXEMPT_METHODS` 는 비어 있다.
 - 컴파일 단계가 아니라 `./gradlew test`(CI 의 `check`) 단계에서 잡는다.
-- 스캔 범위가 `io.pinkspider.leveluptogethermvp` 다. `io.pinkspider.global` 아래에는 2026-12-08 기준 `@Scheduled` 가 없다. 그곳에 스케줄러를 만들면 테스트가 보지 못한다.
+- 스캔 범위가 `io.pinkspider.leveluptogethermvp` 다. 그래서 `io.pinkspider.global` 아래 스케줄러는 테스트가 보지 못한다.
+  - 2026-12-08 작성 때는 그 아래에 `@Scheduled` 가 없었다.
+  - 2026-12-09 `global/translation/origin/TranslationOrphanCleanupScheduler`(LUT-947)가 그 아래에 생겼다. 락(`TranslationOrphanCleanupScheduler_cleanup`, `PT30M`/`PT1M`)은 붙어 있지만, 이 테스트의 검사 대상은 아니다.
 
 ### 락을 쓰지 않는 것
 
@@ -116,7 +118,7 @@ public void buildDailySnapshot() { ... }
 | 락 이름 중복으로 다른 작업이 막힘 | 같은 테스트의 이름 고유성 검사, `클래스_메서드` 이름 관례 |
 | 락 보유 중 노드 종료 | `lockAtMostFor` 자동 만료 + 하루 작업의 이틀치 재계산 |
 | 실패 뒤 재실행·수동 재실행으로 중복 처리 | 작업 멱등 설계(유니크 키·upsert) |
-| `io.pinkspider.global` 아래 스케줄러는 테스트가 못 봄 | 스케줄러는 서비스 패키지에 둔다. 만들게 되면 테스트 스캔 범위를 넓힌다 |
+| `io.pinkspider.global` 아래 스케줄러는 테스트가 못 봄 | 스케줄러는 서비스 패키지에 둔다. 만들게 되면 테스트 스캔 범위를 넓힌다. 2026-12-10 현재 `TranslationOrphanCleanupScheduler` 1개가 이 경우다(락은 있음, 스캔 범위는 아직 그대로) |
 
 ## Alternatives Considered
 
@@ -159,7 +161,7 @@ public void buildDailySnapshot() { ... }
 - `service/build.gradle` — ShedLock 5.16.0 의존성
 - `app/src/main/resources/config/application.yml` — `spring.task.scheduling.pool.size: 4`
 - 커밋: `c503a0eb` (2026-04-28, ShedLock 도입·첫 5개 스케줄러·커버리지 테스트)
-- CLAUDE.md "Scheduler & Distributed Lock (ShedLock)" — 스케줄러 21개 표(주기·zone·락 시간)
+- CLAUDE.md "Scheduler & Distributed Lock (ShedLock)" — 스케줄러 표(주기·zone·비고)
 
 ## Related ADRs
 

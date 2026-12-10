@@ -58,7 +58,7 @@ Admin Backend → user_db     (47 files: UserAdminController 등)
 
 ### 현재 MVP admin-service 모듈 (10 files)
 
-MVP backend의 `service/admin-service/`는 **product 서비스들이 내부적으로 소비**하는 작은 모듈:
+MVP backend의 `service/admin-service/`(삭제됨, 2026-02-14 `435c1352`)는 **product 서비스들이 내부적으로 소비**하는 작은 모듈:
 
 | Entity | 용도 | 소비자 |
 |--------|------|--------|
@@ -419,3 +419,5 @@ MSA 전환 시 HomeBanner/FeaturedContent 엔티티는 admin-service(별도 레�
 | **Phase 5** | 미착수 — 이 레포 빌드에는 Gateway·Discovery 의존성이 없다. 운영은 ALB 가 Host 로 product·admin 을 나누고 내부 API 출발지를 막는다(LUT-673) |
 | **Phase 6** | 대부분 완료 — EC2 2대 + ALB + RDS + Redis 에 배포하고, 이미지는 S3 + CloudFront 로 서빙한다. 이미지 검수는 Rekognition 외에 jar 동봉 ONNX 모델(`onnx-nsfw`, LUT-651)도 고를 수 있다(`docs/IMAGE_INFRA.md`) |
 | **Phase 7** | 방향 변경 — 결제·구독은 별도 서비스가 아니라 `gamificationservice` 안의 shop·diamond·subscription 패키지로 들어갔다(`docs/SUBSCRIPTION_IAP.md`) |
+
+**HomeBanner/FeaturedContent 소유권 (Q2)**: 옵션 A 대로 admin-service 가 소유한다. 2026-02-14 `435c1352` 에서 이 레포의 `service/admin-service/` 와 `admin_db` 연결을 지웠다. 다만 권장안의 "이벤트 기반 캐시" 는 만들지 않았다. product 는 Feign 클라이언트 `AdminInternalFeignClient`(`service/src/main/java/io/pinkspider/global/feign/admin/`)로 admin 의 `/api/internal/banners`·`/api/internal/featured-content/*` 를 동기 호출한다. 호출하는 곳은 `HomeService`·`GuildQueryService`·`FeedQueryService` 다.
