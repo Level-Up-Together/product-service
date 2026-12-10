@@ -30,7 +30,7 @@
 | **Documentation**    | Spring REST Docs + OpenAPI 3.0                 |
 | **Query**            | QueryDSL 5.0.0 (jakarta, 타입 안전 쿼리)             |
 | **Resilience**       | Resilience4j (Circuit Breaker)                 |
-| **Image Moderation** | ONNX Runtime 1.17.3 (Yahoo open_nsfw 모델, LUT-651) |
+| **Image Moderation** | ONNX Runtime 1.17.3 (Yahoo open_nsfw 모델) |
 | **Image Storage**    | AWS S3 + CloudFront CDN (prod), Local FS (dev) |
 | **Scheduling**       | ShedLock 5.16.0 (Redis SETNX 분산 락)              |
 | **DB Migration**     | Flyway (Spring Boot BOM, DB별 마이그레이션 빈 10개 — LUT-595·LUT-629 tower_db) |
@@ -77,7 +77,7 @@ level-up-together-platform/    ← includeBuild (별도 레포, CI에서는 GitH
 - **Distributed Lock (ShedLock)**: 멀티 EC2 인스턴스 환경에서 `@Scheduled` 동시 실행 방지 (Redis SETNX)
 - **Image Moderation**: ONNX 기반 NSFW 이미지 자동 검증 (AOP)
 - **Image Storage**: prod에서 S3 + CloudFront CDN, dev에서 로컬 파일시스템 (`@Profile` 분기)
-- **i18n**: MessageSource 기반 다국어 지원 (en/ko/ja/ar/zh — zh 는 간체, LUT-918). 화면 언어는 Accept-Language, 사용자 글 번역 대상은 X-Content-Language(LUT-895)
+- **i18n**: MessageSource 기반 다국어 지원 (en/ko/ja/ar/zh — zh 는 간체). 화면 언어는 Accept-Language, 사용자 글 번역 대상은 X-Content-Language
 - **Content Translation**: Google Translation API 연동, 3-tier 캐시 (Redis → DB → API)
 - **DB Migration (Flyway)**: DB별 `xxxFlywayMigration` 빈이 기동 시 스키마를 맞춘 뒤 Hibernate `validate` (`app.flyway.enabled` — dev·prod 활성,
   prod 는 2026-10-28 config 활성화·baseline `1.1.3.12`). 큰 데이터 보정은 SQL 레포 수동 적용. 상세: [`docs/DB_MIGRATION.md`](docs/DB_MIGRATION.md)
@@ -543,21 +543,21 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 ### 사용자 (User Service)
 
 - OAuth2 소셜 로그인 (Google, Kakao, Apple)
-- **Signup Token 기반 가입 흐름** (QA-108) — OAuth 콜백(웹) 또는 `POST /oauth/mobile/login`(앱 네이티브 SDK) 시 신규 유저에게 임시 토큰(Redis 30분 TTL) 발급,
+- **Signup Token 기반 가입 흐름** — OAuth 콜백(웹) 또는 `POST /oauth/mobile/login`(앱 네이티브 SDK) 시 신규 유저에게 임시 토큰(Redis 30분 TTL) 발급,
   `POST /oauth/complete-signup`(헤더 `X-Signup-Token`, 닉네임/약관 동의) 시점에 비로소 INSERT. 재진입 시 `GET /oauth/signup-session/check`로 토큰 유효성 확인
 - JWT 기반 토큰 인증 (멀티 디바이스 지원)
-- **회원탈퇴 cool-down** (QA-115) — 탈퇴 후 `app.user.withdrawal.cool-down-days`(기본 7일)이 지나야 동일 이메일+provider 재가입 허용
-- **약관 관리** (LUT-364) — `terms` → `term_versions`(DRAFT→PUBLISHED 단방향) → `user_term_agreements`. 게시가 재동의 트리거,
+- **회원탈퇴 cool-down** — 탈퇴 후 `app.user.withdrawal.cool-down-days`(기본 7일)이 지나야 동일 이메일+provider 재가입 허용
+- **약관 관리** — `terms` → `term_versions`(DRAFT→PUBLISHED 단방향) → `user_term_agreements`. 게시가 재동의 트리거,
   최신 버전 판정은 `published_at DESC`. 어드민은 `/api/internal/terms`
 - 친구 관리 (친구 요청/수락/거절, 전체 유저 닉네임 검색)
-- **유저 차단** (LUT-367) — `friendship.status = BLOCKED`, `POST/DELETE /api/v1/friends/block/{targetId}`, `GET /api/v1/friends/blocked`.
+- **유저 차단** — `friendship.status = BLOCKED`, `POST/DELETE /api/v1/friends/block/{targetId}`, `GET /api/v1/friends/blocked`.
   피드·댓글 쿼리 제외, DM·친구요청·상호작용 알림 차단, 피차단자에겐 비노출
 - 마이페이지 (프로필, 통계, 선호 피드 공개범위 설정, 선호 언어 설정)
-- **UI 환경설정** (LUT-437) — `GET/PUT /api/v1/users/me/preferences`, 기기 간 동기화되는 화면 토글(완료 미션 접기 등). 알림 설정과 분리
-- **공개 프로필** — 친구 수 노출(LUT-340), 주간 캘린더(LUT-320)·피드 탭(LUT-334) 비로그인 열람 허용
-- **디바이스 세션** (LUT-336) — 세션 키는 `deviceId` 기준. `deviceType`(`web`/`ios`/`ipad`/`android`)은 `DeviceTypeResolver`가
+- **UI 환경설정** — `GET/PUT /api/v1/users/me/preferences`, 기기 간 동기화되는 화면 토글(완료 미션 접기 등). 알림 설정과 분리
+- **공개 프로필** — 친구 수 노출, 주간 캘린더·피드 탭 비로그인 열람 허용
+- **디바이스 세션** — 세션 키는 `deviceId` 기준. `deviceType`(`web`/`ios`/`ipad`/`android`)은 `DeviceTypeResolver`가
   단일 규칙으로 정규화 (클라이언트 값 우선 → User-Agent 추정 → `web` 폴백)
-- **닉네임 옆 국기** (LUT-904·905) — `PUT /api/v1/mypage/country`. 공개 응답에는 표시를 켠 경우에만 `country_code` 가 나간다
+- **닉네임 옆 국기** — `PUT /api/v1/mypage/country`. 공개 응답에는 표시를 켠 경우에만 `country_code` 가 나간다
 
 ### 게이미피케이션 (Gamification Service)
 
@@ -569,35 +569,35 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - 출석 체크 (연속 출석 보너스)
 - 이벤트 관리 (기간별 이벤트)
 - 시즌 관리 (시즌별 랭킹, 보상)
-- **랭킹** `/api/v1/rankings` (전체·미션·스트릭·업적·실시간·레벨·주간/월간·카테고리·친구·내 순위): 시즌 전체 + 주간/월간(LUT-316).
-  전체/미션/스트릭/업적/실시간/레벨 계열은 **비로그인 열람 허용**(LUT-297), `/my*`·`/nearby`·`/friends`(LUT-833)는 로그인 필요
-- **기록 통계** (LUT-454) — `GET /api/v1/statistics/summary`(누적 달성·최장 스트릭·등급 도달 이력) +
+- **랭킹** `/api/v1/rankings` (전체·미션·스트릭·업적·실시간·레벨·주간/월간·카테고리·친구·내 순위): 시즌 전체 + 주간/월간.
+  전체/미션/스트릭/업적/실시간/레벨 계열은 **비로그인 열람 허용**, `/my*`·`/nearby`·`/friends`는 로그인 필요
+- **기록 통계** — `GET /api/v1/statistics/summary`(누적 달성·최장 스트릭·등급 도달 이력) +
   `GET /api/v1/missions/statistics/monthly`(월간 리포트). 무료 유저는 최근 30일 범위의 월만, 과거 월은 구독 필요(`050301`).
-  읽기 API 중 구독 게이팅은 기록 통계와 탑 구독자 전용 NPC 대사(LUT-882)
-- **연속 실천·구독자 방어권** (LUT-717·723·923·924) — 하루 미션 1개 이상 완료한 날의 연속. 놓친 날이 끝나면 `PracticeShieldScheduler` 가 방어권을 쓰고
+  읽기 API 중 구독 게이팅은 기록 통계와 탑 구독자 전용 NPC 대사
+- **연속 실천·구독자 방어권** — 하루 미션 1개 이상 완료한 날의 연속. 놓친 날이 끝나면 `PracticeShieldScheduler` 가 방어권을 쓰고
   다음 날 `PRACTICE_SHIELD_USED` 알림. 월별 캘린더에 `shielded_dates`
 - **구독 파생** — 피드/댓글 작성자 `is_subscriber` 뱃지 주입(LUT-455, 조회 실패 시 false), 스티펜드 지급 푸시 `SUBSCRIPTION_STIPEND`(LUT-489)
-- **다이아**: 획득/사용 원장(`DiamondType` — `LEVEL_UP` / `MISSION_BOOK` / `SHOP` / `PINK_PURCHASE` / `SUBSCRIPTION` / `GIFT`(선물에 쓴 핑크, LUT-887)), 잔액 조회(블루/핑크 분리, `balance`는 합계)
+- **다이아**: 획득/사용 원장(`DiamondType` — `LEVEL_UP` / `MISSION_BOOK` / `SHOP` / `PINK_PURCHASE` / `SUBSCRIPTION` / `GIFT`(선물에 쓴 핑크)), 잔액 조회(블루/핑크 분리, `balance`는 합계)
 
 ### 상점 / 인벤토리 (Shop — Gamification Service)
 
 프로필 꾸미기 아이템을 다이아로 구매·장착하는 기능입니다.
 
-- **아이템 조회** `GET /api/v1/shop-items` — **비로그인 열람 허용**(LUT-350). 희귀도 → 가격 → ID 오름차순
+- **아이템 조회** `GET /api/v1/shop-items` — **비로그인 열람 허용**. 희귀도 → 가격 → ID 오름차순
 - **구매** `POST /api/v1/shop-items/{id}/purchase` — 다이아 차감 + 인벤토리 지급이 한 트랜잭션 (지급 실패 시 차감 롤백)
 - **인벤토리** `GET /api/v1/user-items`, `POST /api/v1/user-items/{id}/equip|unequip`
 - **아이템 타입**: BASIC(날개) / FULL(전신) / HEAD(머리) / EFFECT(이펙트) / ETC(기타)
-  - 장착 배타(LUT-308): BASIC ↔ FULL은 몸 영역을 공유하므로 상호 배타, 나머지는 타입 단위
+  - 장착 배타: BASIC ↔ FULL은 몸 영역을 공유하므로 상호 배타, 나머지는 타입 단위
 - **가격은 고정가** (LUT-758 — LUT-348 의 등급 차이 할증 폐지)
   - 어드민 입력가 `price` 가 곧 판매가. 응답 `price`/`effective_price`/`list_price` 는 모두 같은 값(필드는 구앱 호환·할인 행사용으로 유지)
   - 구매 차감·잔액 부족(120605) 판정도 같은 값 — 표시가 = 결제가
   - `LevelRarityPolicy` 는 레벨 → 등급 매핑(`<3` COMMON / `<10` UNCOMMON / `<200` RARE / `<500` EPIC / `<900` LEGENDARY / 그 이상 MYTHIC)과 잠금에만 쓴다
-- **상위 등급 부분 해금** (LUT-349) — 내 등급 이하는 전부 해금, 내 등급 위는 **각 섹션에서 가격이 가장 낮은 3개**만 해금.
+- **상위 등급 부분 해금** — 내 등급 이하는 전부 해금, 내 등급 위는 **각 섹션에서 가격이 가장 낮은 3개**만 해금.
   섹션 단위는 **탭(`ShopTabGroup`: WINGS=BASIC·FULL / ETC=나머지) × 희귀도**
 - **동시 구매 방어** — 다이아 낙관적 락(`@Version`) + `uk_user_item` 유니크 제약 (중복 구매는 실패 처리해 이중 차감 방지)
-- **선물하기** (LUT-887) — `POST /api/v1/shop/gifts`. 친구에게 아이템을 선물하고 핑크 다이아만 차감한다. 결제가 환불되면 그 핑크로 보낸 선물을 회수한다
-- **어드민 연동** — `/api/internal/shop-items`(아이템 관리), `/api/internal/shop-purchases`(구매이력, LUT-328),
-  `/api/internal/item-grants`(수동 지급·회수, 멱등, LUT-472), `/api/internal/diamond-bundles`(묶음상품), `/api/internal/diamond-payments`(결제이력)
+- **선물하기** — `POST /api/v1/shop/gifts`. 친구에게 아이템을 선물하고 핑크 다이아만 차감한다. 결제가 환불되면 그 핑크로 보낸 선물을 회수한다
+- **어드민 연동** — `/api/internal/shop-items`(아이템 관리), `/api/internal/shop-purchases`(구매이력),
+  `/api/internal/item-grants`(수동 지급·회수, 멱등), `/api/internal/diamond-bundles`(묶음상품), `/api/internal/diamond-payments`(결제이력)
 - **번들 삭제 금지** (LUT-404) — 결제 기록이 있는 다이아 번들은 삭제 불가, 활성 토글만 (CS·재무 증적)
 
 ### 인앱결제 · 구독 (IAP — Gamification Service)
@@ -606,7 +606,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 
 - **다이아 묶음** `POST /api/v1/diamond-bundles/{id}/purchase` — iOS는 `transaction_id`(App Store Server API 검증, 영수증 없어도 됨),
   Android는 `purchase_token`(Play Developer API). `store_transaction_id` 유니크로 **멱등 지급** — 같은 트랜잭션 재전달은 기존 기록으로 응답
-- **지급 신뢰성** (LUT-504) — 앱 기동 시 미완료 트랜잭션 여러 건이 동시에 재전달되면 `UserDiamond` 낙관적 락이 충돌하므로
+- **지급 신뢰성** — 앱 기동 시 미완료 트랜잭션 여러 건이 동시에 재전달되면 `UserDiamond` 낙관적 락이 충돌하므로
   최대 3회 재시도. 클라이언트는 서버 지급 성공 후에만 `finishTransaction` → 실패분은 다음 기동/전역 리스너가 직렬로 재처리
 - **구독** `POST /api/v1/subscriptions/verify`(최초 구매·복원 공용, 멱등) · `GET /api/v1/subscriptions/me`(만료+자동갱신이면 스토어 재조회로 자가 치유) ·
   스토어 서버 알림 웹훅 `POST /api/v1/webhooks/subscriptions/{apple|google}` — 상태의 진실은 항상 스토어 재조회
@@ -629,11 +629,11 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
   - 매일 자동 생성되는 일일 인스턴스
   - 미션 정보 스냅샷 저장
   - Strategy 패턴으로 일반/고정 미션 라우팅 분기
-- **미션 자동 종료 (QA-171)**: 목표 시간이 있으면 도달 시 정상 완료와 같은 Saga로 완료, 없으면 4시간(`maxExecutionMinutes=240`) 초과 시 자동 완료.
+- **미션 자동 종료**: 목표 시간이 있으면 도달 시 정상 완료와 같은 Saga로 완료, 없으면 4시간(`maxExecutionMinutes=240`) 초과 시 자동 완료.
   4시간 자동 종료 EXP는 설정 `mission.execution.base-exp`(기본 120)를 쓰되 정상 4시간 완료(`timedExp(240)=144`)보다 많지 않게 클램프
   (LUT-568 `MissionExpPolicy.autoCompleteExp` — 기본값이면 120). 목표 시간 없는 미션에는 종료 전 경고 알림(180·230분 시점) 발송
-- **길드 미션 라이프사이클**: 생성 즉시 모집중(`OPEN`) 전환(QA-185) → 멤버 자동 참가 → `IN_PROGRESS` → `COMPLETED`. 모집중 미션은 목록 노출/수행 차단(QA-181), 고정 길드미션은 고정 섹션으로 분류(QA-186)
-- **길드 미션 자동 참가**: 미션 공개(`OPEN`) 시 생성자 제외 활성 길드원 전원 등록, 길드 가입 시에는 진행 중(`OPEN`/`IN_PROGRESS`)인 **고정** 길드미션만 등록 (LUT-518)
+- **길드 미션 라이프사이클**: 생성 즉시 모집중(`OPEN`) 전환 → 멤버 자동 참가 → `IN_PROGRESS` → `COMPLETED`. 모집중 미션은 목록 노출/수행 차단, 고정 길드미션은 고정 섹션으로 분류
+- **길드 미션 자동 참가**: 미션 공개(`OPEN`) 시 생성자 제외 활성 길드원 전원 등록, 길드 가입 시에는 진행 중(`OPEN`/`IN_PROGRESS`)인 **고정** 길드미션만 등록
 - **소프트 삭제**: 미션 삭제 시 물리적 삭제 대신 논리적 삭제
 
 ### 길드 (Guild Service)
@@ -643,8 +643,8 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - **길드 초대 시스템** (비공개 길드용)
   - 마스터/관리자가 유저 초대
   - 초대 수락/거절/취소/만료 상태 관리
-- 길드 경험치/레벨 시스템 — 길드 미션 완료 시 수행 시간 기반 EXP를 길드 EXP로 부여(QA-174). 고정 길드미션도 동일하게 누적(QA-194/195/198).
-  단 **레벨·랭킹 기준은 활동 포인트**(LUT-483 — 유저×일자 `floor(min(하루 길드미션 EXP, 60) / 10)`, 하루 최대 6점, KST 경계), EXP는 표기용
+- 길드 경험치/레벨 시스템 — 길드 미션 완료 시 수행 시간 기반 EXP를 길드 EXP로 부여. 고정 길드미션도 동일하게 누적.
+  단 **레벨·랭킹 기준은 활동 포인트**(유저×일자 `floor(min(하루 길드미션 EXP, 60) / 10)`, 하루 최대 6점, KST 경계), EXP는 표기용
 - 길드 게시판 (공지사항, 일반 게시글)
 - 길드 채팅
 - 길드 거점 시스템 (지도 기반)
@@ -655,11 +655,11 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - 피드 좋아요/댓글
 - **피드 공개범위**: 미션 실행 완료 시 선택 (전체/친구/비공개), 유저 선호 공개범위 기억
 - **피드 필터**: 전체(ALL)/친구(FRIENDS)/길드(GUILD)/내 글(MINE) 탭별 조회
-- **미션 완료만으로는 피드가 생성되지 않음 (LUT-318)** — 완료 후 미션 상세 등록(기록 공유)에서 공개범위를 직접 선택할 때만 생성.
+- **미션 완료만으로는 피드가 생성되지 않음** — 완료 후 미션 상세 등록(기록 공유)에서 공개범위를 직접 선택할 때만 생성.
   `completeExecution()`의 `feedVisibility`는 "완료와 동시에 공유" 케이스용 선택 파라미터이며, 미지정 시 PRIVATE(피드 미생성)로 취급.
   생성된 피드는 note/image 변경 시 자동 동기화
-- **자동 피드 생성 축소 (QA-35)**: 칭호 획득/업적 달성/길드 가입/친구 추가 피드 비활성화, 레벨업/길드 레벨업은 10단위 마일스톤(Lv 10, 20, 30…)에서만 생성
-- **프로필 피드 탭 (LUT-334)**: 타 유저 프로필의 피드 그리드는 비로그인 열람 허용 (비로그인은 PUBLIC만 조회)
+- **자동 피드 생성 축소**: 칭호 획득/업적 달성/길드 가입/친구 추가 피드 비활성화, 레벨업/길드 레벨업은 10단위 마일스톤(Lv 10, 20, 30…)에서만 생성
+- **프로필 피드 탭**: 타 유저 프로필의 피드 그리드는 비로그인 열람 허용 (비로그인은 PUBLIC만 조회)
 - 피드 검색 기능
 
 ### 알림 (Notification Service)
@@ -668,15 +668,15 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - 푸시 알림 (FCM) — Redis Stream(`stream:app-push`) 비동기 발송, 유저 preferredLocale 기반 다국어 (발송 시점 현지화)
 - 실시간 알림 — Redis Pub/Sub → WebSocket `/user/queue/notifications` (멀티 인스턴스 릴레이, 웹 미읽음 뱃지 즉시 갱신)
 - 알림 설정 — 전체 푸시 on/off, 카테고리별(친구/길드/소셜/시스템/장착 아이템 푸시 `ITEM_PUSH`) on/off, 방해금지 시간(유저 타임존 기준, 푸시만 억제). MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM 카테고리는 토글 없이 항상 발송
-- 미션 리마인더 푸시 — 미션별 요일·시각(30분 단위) 설정, 유저 타임존 기준 발송 (LUT-282/295)
-- DM 열람 중 푸시 억제 — presence(Redis TTL 60초) 기반, 보고 있는 대화방의 알림 미생성 (LUT-263)
-- 앱 아이콘 숫자 = 알림 미읽음 수 (LUT-891). 읽음·삭제 때 badge-only silent push 로 다시 맞춘다 + 웹→앱 badgeSync 브릿지 (LUT-291)
+- 미션 리마인더 푸시 — 미션별 요일·시각(30분 단위) 설정, 유저 타임존 기준 발송
+- DM 열람 중 푸시 억제 — presence(Redis TTL 60초) 기반, 보고 있는 대화방의 알림 미생성
+- 앱 아이콘 숫자 = 알림 미읽음 수. 읽음·삭제 때 badge-only silent push 로 다시 맞춘다 + 웹→앱 badgeSync 브릿지
 - 디바이스 토큰 관리 (1유저 1활성 디바이스) — `/api/v1/device-tokens` (POST 등록 / DELETE 현재 기기 / DELETE `/all` / GET / POST `/badge/reset` / POST `/test-push` 테스트 발송), 알림 조회/읽음/삭제
-- 알림 전체 삭제 `DELETE /api/v1/notifications` (LUT-929) — 읽음 여부와 상관없이 내 알림을 모두 지우고 지운 개수를 돌려준다
+- 알림 전체 삭제 `DELETE /api/v1/notifications` — 읽음 여부와 상관없이 내 알림을 모두 지우고 지운 개수를 돌려준다
 - 알림 타입은 platform kernel `NotificationType`(39종 — 아이템 `ITEM_PURCHASED`·`SEASON_REWARD_ITEM`·`ITEM_GRANTED`, `SUBSCRIPTION_STIPEND`,
   `MISSION_AUTO_END_WARNING_FIRST/FINAL`·`MISSION_AUTO_ENDED`, `GUILD_CREATION_ELIGIBLE`, 장착 아이템 푸시 `EQUIPPED_ITEM_PUSH`, 어드민 자유 문구 `ADMIN_PUSH`,
   탑 층 해제 `TOWER_FLOOR_UNLOCKED`, 선물 `GIFT_RECEIVED`·`GIFT_REVOKED`, 방어권 사용 `PRACTICE_SHIELD_USED` 포함)에 정의
-- **어드민 푸시 발송** (LUT-508) — 어드민이 제목·본문·이동 링크를 직접 써서 전체 활성 유저 또는 일부 유저에게 발송.
+- **어드민 푸시 발송** — 어드민이 제목·본문·이동 링크를 직접 써서 전체 활성 유저 또는 일부 유저에게 발송.
   `POST /api/internal/push-campaigns`가 `admin_push_campaign` 이력(PENDING)을 커밋하면 `AdminPushCampaignDispatcher`가 비동기로 유저별
   `createNotification(ADMIN_PUSH)` 호출 — 표준 파이프라인을 타므로 SYSTEM 카테고리 토글·방해금지가 적용되고 결과는 성공/스킵/실패 건수로 이력에 남는다
 
@@ -695,11 +695,11 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 
 ### 국제화 (Internationalization)
 
-- 기본 언어: English, 지원 언어: Korean, Japanese, Arabic, Chinese(간체 `zh`, LUT-918). 번체는 화면이 영어이고 사용자 글만 번체로 번역한다
+- 기본 언어: English, 지원 언어: Korean, Japanese, Arabic, Chinese(간체 `zh`). 번체는 화면이 영어이고 사용자 글만 번체로 번역한다
 - 유저 언어 설정: `PUT /api/v1/mypage/preferred-locale`
 - 에러 메시지: i18n 메시지 키 (`error.xxx.yyy`) → MessageSource 자동 번역
 - 푸시 알림: 유저 locale 기반 다국어 발송
-- 콘텐츠 번역: Google Translation API — 피드·댓글·길드 글/댓글·길드·미션(LUT-894·914·915). 채팅·DM·탑 채팅은 묶음 번역 `POST /api/v1/translations`
+- 콘텐츠 번역: Google Translation API — 피드·댓글·길드 글/댓글·길드·미션. 채팅·DM·탑 채팅은 묶음 번역 `POST /api/v1/translations`
 - 금칙어: locale별 관리 (ko, en, ar, ja, zh — 값 검증 없음)
 - DB 다국어 컬럼: 16개 엔티티(+임베디드 2개)에 _en·_ar·_ja·_zh 필드 (Title, Achievement, Event, Mission, MissionTemplate, MissionCategory, CommonCode, ShopItem,
   DiamondBundle, ItemPushMessage, RecommendedMission, WidgetMessage, TowerFloor, TowerFloorGuide, TowerNpc, TowerNpcForm)
@@ -710,12 +710,12 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - 홈 화면 데이터 집계
 - 통합 검색 (피드, 미션, 사용자, 길드)
 - 다중 서비스 데이터 조합
-- 홈 화면 위젯 요약 `GET /api/v1/widget/summary` (LUT-775) — 연속 실천 일수·오늘 완료 여부·시간대별 문장
-- 채팅 묶음 번역 `POST /api/v1/translations` (LUT-894) — 길드 채팅·DM·탑 채팅에서 화면에 보이는 메시지만 번역
+- 홈 화면 위젯 요약 `GET /api/v1/widget/summary` — 연속 실천 일수·오늘 완료 여부·시간대별 문장
+- 채팅 묶음 번역 `POST /api/v1/translations` — 길드 채팅·DM·탑 채팅에서 화면에 보이는 메시지만 번역
 
 ### 레벨업 탑 (Tower Service)
 
-`tower_db`(LUT-629) 사용. 상세는 CLAUDE.md "레벨업 탑" 절.
+`tower_db` 사용. 상세는 CLAUDE.md "레벨업 탑" 절.
 
 - 층 목록·입장·자동 배정 (`/api/v1/tower/floors`, 비로그인 방문객 허용) — 미션을 시작하면 탑에 자동 착석(설정)
 - 실시간 위치·상태는 Redis presence + `tower:instance:realtime` 릴레이, 채팅·리액션·응원·입장 대기열
@@ -727,28 +727,28 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 
 - **유저 일별 활동 — DAU 신호** (LUT-598) — `UserActivityInterceptor`가 인증된 요청마다 Redis `active:{KST날짜}` 집합에 기록(비동기, 실패해도 요청 무영향),
   00:20 KST `UserActivityFlushScheduler`가 그제·어제분을 `user_daily_activity`에 멱등 적재
-- **언어별 사용자 수 — 기본 언어 밖 언어 수요** (LUT-900) — 같은 요청의 언어(유효한 `X-Content-Language` 정규화 값, 없으면 화면 언어)를
+- **언어별 사용자 수 — 기본 언어 밖 언어 수요** — 같은 요청의 언어(유효한 `X-Content-Language` 정규화 값, 없으면 화면 언어)를
   `active:lang:{KST날짜}:{언어}`에 기록, 활동 flush 와 함께 `user_daily_language`에 적재. 조회 `GET /api/internal/kpi/languages`
-- **KPI 일별 스냅샷 · 코호트** (LUT-601) — 00:40 KST `KpiSnapshotScheduler`가 어제·그제 `daily_kpi_snapshot` + `cohort_retention`·`cohort_revenue` 재계산(멱등).
+- **KPI 일별 스냅샷 · 코호트** — 00:40 KST `KpiSnapshotScheduler`가 어제·그제 `daily_kpi_snapshot` + `cohort_retention`·`cohort_revenue` 재계산(멱등).
   원천은 다른 서비스 Repository 대신 각 DB 에 읽기 전용 SQL(`*SourceReader`, ADR-008). 소급은 `POST /api/internal/kpi/rebuild`
-- **Micrometer 게이지** (LUT-605) — 최신 스냅샷을 `lut_kpi_*`로 `/showmethemoney/prometheus`에 노출 (`KpiMetricsExporter`)
-- **첫날 행동별 리텐션** (LUT-779) — 00:50 KST `FirstDayRetentionScheduler` 가 가입 후 24시간 행동으로 그룹을 나누고 D1·D7·D30 을 채운다.
+- **Micrometer 게이지** — 최신 스냅샷을 `lut_kpi_*`로 `/showmethemoney/prometheus`에 노출 (`KpiMetricsExporter`)
+- **첫날 행동별 리텐션** — 00:50 KST `FirstDayRetentionScheduler` 가 가입 후 24시간 행동으로 그룹을 나누고 D1·D7·D30 을 채운다.
   조회 `GET /api/internal/kpi/first-day-retention`
-- **미션 통계** (LUT-790) — `GET /api/internal/mission-stats/summary`·`/users`. 스냅샷 없이 요청 때 mission_db 를 읽는다
+- **미션 통계** — `GET /api/internal/mission-stats/summary`·`/users`. 스냅샷 없이 요청 때 mission_db 를 읽는다
 
 ### Image Moderation (이미지 검증)
 
 - ONNX Runtime 기반 NSFW 이미지 자동 검증 ($0 비용)
 - `@ModerateImage` AOP 어노테이션으로 자동 적용
 - Strategy Pattern: NoOp / ONNX NSFW / AWS Rekognition (설정 전환 가능)
-- 적용 대상: 프로필 이미지, 길드 이미지, 미션 이미지, 이벤트 이미지, 길드 채팅·DM 이미지(LUT-590)
+- 적용 대상: 프로필 이미지, 길드 이미지, 미션 이미지, 이벤트 이미지, 길드 채팅·DM 이미지
 
 ### Image Storage (이미지 저장)
 
 - `@Profile` 기반 환경별 저장소 분기 (Strategy Pattern)
 - **prod**: AWS S3 (`lut-images-prod`) 업로드 + CloudFront CDN 서빙 (`images.level-up-together.com`)
 - **dev/test**: 로컬 파일시스템 + Spring MVC 리소스 핸들러
-- S3 키 패턴: `profile/`, `guild/`, `missions/`, `events/`, `shop-items/`, `chats/`(LUT-590), `tower/`(LUT-635), `widget/`(LUT-797)
+- S3 키 패턴: `profile/`, `guild/`, `missions/`, `events/`, `shop-items/`, `chats/`, `tower/`, `widget/`
 - EC2 IAM Role 기반 인증 (AccessKey 불필요)
 
 ## 스케줄러
@@ -759,22 +759,22 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 |-------------------------------------|------------------------------------|------------------------------------------|
 | `DailyMissionInstanceScheduler`     | `0 0 0 * * *` (KST)                | 고정 미션 일일 인스턴스 자동 생성 + 자정 자동완료              |
 | `MissionAutoCompleteScheduler`      | 5분 간격 (fixedRate)                  | 목표 시간 도달 미션 완료 + 만료(4시간 초과) 미션 자동 종료 + 종료 전 경고 알림(180·230분) 발송 |
-| `MissionIdempotencyKeyCleanupScheduler` | `0 15 * * * *` (KST, 매시)       | 24시간 지난 미션 생성 멱등 키 삭제 (LUT-577)               |
+| `MissionIdempotencyKeyCleanupScheduler` | `0 15 * * * *` (KST, 매시)       | 24시간 지난 미션 생성 멱등 키 삭제               |
 | `MissionReminderScheduler`          | 매시 0,30분 (zone 미지정 → JVM 기본 UTC) | 미션 리마인더 푸시 — 설정 요일·시각(30분 단위), 유저 타임존 매칭      |
-| `ItemPushScheduler`                 | `0 * * * * *` (매분, lock 50s)       | 장착 아이템 푸시 — 유저 로컬 시각 슬롯 + 30분 캐치업 창, 상태·백오프 판정 (LUT-516/545/573) |
+| `ItemPushScheduler`                 | `0 * * * * *` (매분, lock 50s)       | 장착 아이템 푸시 — 유저 로컬 시각 슬롯 + 30분 캐치업 창, 상태·백오프 판정 |
 | `TokenMaintenanceScheduler`         | `0 0 2 * * *` (KST), `0 30 2` (KST) | 만료된 OAuth 세션 정리 + 고아 user_sessions 참조 정리   |
 | `DailyMvpHistoryScheduler`          | `0 0 0 * * *` (Asia/Seoul · Asia/Riyadh · UTC) | 타임존별 일간 MVP 히스토리 기록                       |
 | `SeasonRewardScheduler`             | `0 0 3 * * *` (KST)                | 종료된 시즌의 순위 보상 자동 부여                       |
-| `SubscriptionStipendScheduler`      | `0 10 0 * * *` (UTC)               | 구독자 일일 블루다이아 1개 지급 (LUT-453, 멱등=구독ID+지급일) + 푸시(LUT-489) |
-| `SubscriptionLedgerReconcileScheduler` | `0 30 0 * * *` (UTC)            | 활성·최근 만료 Android 구독 원장 증분 대조 + 초회 주문 STORE 정정 (LUT-677, 백필 `source=daily` 는 0 이 정상) |
-| `UserActivityFlushScheduler`        | `0 20 0 * * *` (KST)               | Redis `active:{날짜}` 활동 집합 → `stats_db.user_daily_activity` 적재 (그제·어제, 멱등, LUT-598) |
-| `KpiSnapshotScheduler`              | `0 40 0 * * *` (KST)               | 어제·그제 `daily_kpi_snapshot` + 최근 코호트 리텐션(창이 닫힌 지표만) + 13개월 전~당월 코호트 매출 재계산(창이 닫힌 점만, LUT-660) (멱등, LUT-601) |
-| `FirstDayRetentionScheduler`        | `0 50 0 * * *` (KST)               | 첫날 행동별 리텐션 — 새 가입자 그룹 분류 + 미확정 D1·D7·D30 채우기 (멱등, LUT-779) |
-| `PracticeShieldScheduler`           | `0 5/10 * * * *` (10분마다, lock 9분) | 연속 실천 방어권 — 놓친 날을 방어권으로 덮고, 다음 날 아침 사용 알림 (LUT-924) |
-| `TowerSeatReconcileScheduler`       | 5분 fixedDelay                       | 탑 미션 중 점유자를 실제 미션 상태와 대조해 끝난 유저 정리 (LUT-632) |
-| `TowerPresenceCleanupScheduler`     | 1분 fixedDelay                       | 탑 방문객 무조작 퇴장·고아 presence·연결 집합 정리 (LUT-631·701) |
-| `TowerQueueScheduler`               | 2초 fixedDelay                       | 탑 입장 대기열 — 마감 지난 표 정리, 남는 자리만큼 다음 순번 입장 (LUT-701) |
-| `TowerPixelArtRecoveryScheduler`    | 10분 fixedDelay                      | 탑 픽셀아트 변환이 대기로 10분 넘게 남은 층을 다시 보낸다 (LUT-727) |
+| `SubscriptionStipendScheduler`      | `0 10 0 * * *` (UTC)               | 구독자 일일 블루다이아 1개 지급 (멱등=구독ID+지급일) + 푸시 |
+| `SubscriptionLedgerReconcileScheduler` | `0 30 0 * * *` (UTC)            | 활성·최근 만료 Android 구독 원장 증분 대조 + 초회 주문 STORE 정정 (백필 `source=daily` 는 0 이 정상) |
+| `UserActivityFlushScheduler`        | `0 20 0 * * *` (KST)               | Redis `active:{날짜}` 활동 집합 → `stats_db.user_daily_activity` 적재 (그제·어제, 멱등) |
+| `KpiSnapshotScheduler`              | `0 40 0 * * *` (KST)               | 어제·그제 `daily_kpi_snapshot` + 최근 코호트 리텐션(창이 닫힌 지표만) + 13개월 전~당월 코호트 매출 재계산(창이 닫힌 점만) (멱등) |
+| `FirstDayRetentionScheduler`        | `0 50 0 * * *` (KST)               | 첫날 행동별 리텐션 — 새 가입자 그룹 분류 + 미확정 D1·D7·D30 채우기 (멱등) |
+| `PracticeShieldScheduler`           | `0 5/10 * * * *` (10분마다, lock 9분) | 연속 실천 방어권 — 놓친 날을 방어권으로 덮고, 다음 날 아침 사용 알림 |
+| `TowerSeatReconcileScheduler`       | 5분 fixedDelay                       | 탑 미션 중 점유자를 실제 미션 상태와 대조해 끝난 유저 정리 |
+| `TowerPresenceCleanupScheduler`     | 1분 fixedDelay                       | 탑 방문객 무조작 퇴장·고아 presence·연결 집합 정리 |
+| `TowerQueueScheduler`               | 2초 fixedDelay                       | 탑 입장 대기열 — 마감 지난 표 정리, 남는 자리만큼 다음 순번 입장 |
+| `TowerPixelArtRecoveryScheduler`    | 10분 fixedDelay                      | 탑 픽셀아트 변환이 대기로 10분 넘게 남은 층을 다시 보낸다 |
 
 ## 캐싱 전략
 
@@ -790,7 +790,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | `userExists`                                          | 5분  | JWT 인증 필터 유저 존재 확인          |
 | `reportUnderReview`                                   | 1분  | 신고 진행 상태                    |
 | `missionCategories`, `activeMissionCategories`        | 1시간 | 마스터 데이터 (Admin evict+reload) |
-| `guildLevelConfigs`, `userLevelConfigs`               | 1시간 | 레벨 설정 (LUT-534 — 무기한 캐시가 컬럼 추가 후 스테일 JSON 반환) |
+| `guildLevelConfigs`, `userLevelConfigs`               | 1시간 | 레벨 설정 (무기한 캐시가 컬럼 추가 후 스테일 JSON 반환) |
 
 그 외 설정·조회 캐시(출석 보상, 업적, `profanityWords`, `userDetailedTitleInfo` 등)는 각 `*CacheService`의 `@Cacheable`을 사용하며 **기본 설정에는 TTL이 없어(무기한) 이벤트 evict에 의존**합니다.
 
@@ -832,9 +832,9 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 
 ## 모니터링
 
-- **Actuator**: `/showmethemoney` (`/health` 만 공개, 나머지는 내부 API 키 필요 — LUT-605). 노출도 `health,info,prometheus` 로 축소(LUT-672·675 — dev 2026-10-30, prod 는 v1.1.4 운영 배포 때)
+- **Actuator**: `/showmethemoney` (`/health` 만 공개, 나머지는 내부 API 키 필요). 노출도 `health,info,prometheus` 로 축소(dev 2026-10-30, prod 는 v1.1.4 운영 배포 때)
 - **Metrics**: Micrometer + Prometheus(`/showmethemoney/prometheus`) → Grafana Cloud(Alloy 스크레이프). KPI 게이지 `lut_kpi_*`,
-  HTTP 지연은 SLO 버킷(100ms·300ms·1s·3s)만 노출(LUT-615)
+  HTTP 지연은 SLO 버킷(100ms·300ms·1s·3s)만 노출
 
 ## CI/CD
 
@@ -846,9 +846,9 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 ## Internal API (Admin Backend ↔ MVP)
 
 `/api/internal/**` 경로는 Admin Backend가 MVP의 도메인 데이터를 조회/조작하기 위해 사용합니다. `SecurityConfig`에서는 `permitAll`이지만
-**VPC 내부 접근 + 공유 시크릿 헤더 인증**(LUT-244)으로 보호됩니다 — `InternalApiKeyFilter`가 `X-Internal-Api-Key` 헤더를
+**VPC 내부 접근 + 공유 시크릿 헤더 인증**으로 보호됩니다 — `InternalApiKeyFilter`가 `X-Internal-Api-Key` 헤더를
 `app.security.internal-api.key`와 상수시간 비교 (키 미설정 시 fail-open). 상세: [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)
-같은 필터가 **액추에이터(`/showmethemoney/**`)도 보호**합니다(LUT-605) — `/showmethemoney/health` 만 공개(ALB·배포 헬스체크), 나머지는
+같은 필터가 **액추에이터(`/showmethemoney/**`)도 보호**합니다 — `/showmethemoney/health` 만 공개(ALB·배포 헬스체크), 나머지는
 `X-Internal-Api-Key` 헤더 또는 HTTP Basic 비밀번호로 키를 보내야 합니다(Grafana Alloy 스크레이프용). KPI 스냅샷은 `lut_kpi_*` Micrometer
 게이지로 `/showmethemoney/prometheus` 에 노출됩니다(`KpiMetricsExporter`).
 
@@ -858,15 +858,15 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | 서비스 (DB)                       | 베이스 경로 (`/api/internal/` 생략)                                                                 |
 |--------------------------------|-------------------------------------------------------------------------------------------------|
 | user (user_db)                 | `users`(검색·상세·블랙리스트·신고 처리 warn/suspend-from-report·즉시 탈퇴), `terms`, `daily-mvp-exclusions` |
-| guild (guild_db)               | `guilds`(검색·통계·활성 토글, 신고 처리 `ban-from-report`), `guilds/{guildId}`(게시글·댓글 관리), `guilds/source-locale`(원문 언어 백필, LUT-892·894) |
-| mission (mission_db)           | `missions`, `mission-templates`, `mission-participants`, `mission-comments`, `mission-images`(변형 백필, LUT-409), `guilds/exp`(길드 EXP 백필 — 경로는 길드 하위지만 mission 소유), `recommended-missions`(첫 미션 추천, LUT-782), `missions/source-locale`(원문 언어 백필, LUT-894) |
-| feed (feed_db)                 | `feeds`, `feed-comments`, `feeds/given-likes`(좋아요 주기 백필, LUT-890), `feeds/source-locale`(원문 언어 백필, LUT-892) |
-| meta (meta_db)                 | `user-level-configs`, `guild-level-configs`, `attendance-reward-configs`, `mission-categories`, `profanity-words`, `app-settings`(LUT-708), `widget-messages`(위젯 문장·색 구간, LUT-775·816) |
+| guild (guild_db)               | `guilds`(검색·통계·활성 토글, 신고 처리 `ban-from-report`), `guilds/{guildId}`(게시글·댓글 관리), `guilds/source-locale`(원문 언어 백필) |
+| mission (mission_db)           | `missions`, `mission-templates`, `mission-participants`, `mission-comments`, `mission-images`(변형 백필), `guilds/exp`(길드 EXP 백필 — 경로는 길드 하위지만 mission 소유), `recommended-missions`(첫 미션 추천), `missions/source-locale`(원문 언어 백필) |
+| feed (feed_db)                 | `feeds`, `feed-comments`, `feeds/given-likes`(좋아요 주기 백필), `feeds/source-locale`(원문 언어 백필) |
+| meta (meta_db)                 | `user-level-configs`, `guild-level-configs`, `attendance-reward-configs`, `mission-categories`, `profanity-words`, `app-settings`, `widget-messages`(위젯 문장·색 구간) |
 | gamification (gamification_db) | `achievements`, `achievement-categories`, `titles`, `title-grants`, `check-logic-types`, `events`, `seasons`, `seasons/{seasonId}/rank-rewards`, `experience-history`, `mvp-history` |
-| gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템, LUT-657), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사, LUT-516/528/573), `shop-purchases`(LUT-328), `item-grants`(LUT-472), `shop-gifts`(선물 내역·선물 제한, LUT-887), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`, LUT-887), `subscription-payments`(+ `POST /reconcile`, LUT-617) |
-| notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력, LUT-508)                                                  |
-| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush, LUT-598), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild, LUT-601), `kpi/languages`(언어별 사용자 수, LUT-900), `kpi/first-day-retention`(첫날 리텐션, LUT-779), `mission-stats`(미션 통계, LUT-790) |
-| tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악, LUT-637)·`POST /{id}/pixel-art`(LUT-728), LUT-629/635), `tower/settings`(탑 전체 동시 접속 상한, LUT-635), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`, LUT-705), `tower/floors/{floorId}/guide`(첫 방문 안내, LUT-734), `tower/floors/{floorId}/npcs`(NPC, LUT-693), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함, LUT-760) |
+| gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사), `shop-purchases`, `item-grants`, `shop-gifts`(선물 내역·선물 제한), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`), `subscription-payments`(+ `POST /reconcile`) |
+| notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력)                                                  |
+| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild), `kpi/languages`(언어별 사용자 수), `kpi/first-day-retention`(첫날 리텐션), `mission-stats`(미션 통계) |
+| tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악)·`POST /{id}/pixel-art`), `tower/settings`(탑 전체 동시 접속 상한), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`), `tower/floors/{floorId}/guide`(첫 방문 안내), `tower/floors/{floorId}/npcs`(NPC), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함) |
 
 ## 관련 프로젝트
 
@@ -915,7 +915,7 @@ SSH 터널이나 외부 서비스 연결이 필요한 테스트는 로컬에서 
 ### Race Condition (중복 키 오류)
 
 동시 요청의 "없으면 생성"이 유니크 제약에 부딪히는 경우(`DataIntegrityViolationException`), **insert 를 별도 트랜잭션(`REQUIRES_NEW`) 전용 `*Creator` 빈**에
-두고 호출부가 예외를 잡은 뒤 **재조회**합니다 (LUT-538/539). 같은 트랜잭션에서 `saveAndFlush()` + catch 로 흡수하면 제약 위반이 영속성 컨텍스트를
+두고 호출부가 예외를 잡은 뒤 **재조회**합니다. 같은 트랜잭션에서 `saveAndFlush()` + catch 로 흡수하면 제약 위반이 영속성 컨텍스트를
 오염시켜 트랜잭션이 rollback-only 가 되고, 재조회해도 커밋 시 `UnexpectedRollbackException`(요청 500)이 납니다.
 
 ```java
