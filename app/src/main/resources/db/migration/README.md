@@ -11,7 +11,7 @@
 
 ```
 V<major>_<minor>_<patch>_<seq3>__<ticket>_<desc>.sql
-V1_1_4_001__lut600_add_mission_tag.sql      → 버전 1.1.4.1
+user/V1_2_1_001__lut950_terms_multilingual.sql   → 버전 1.2.1.1
 ```
 
 - 릴리스 번호가 앞이라 번호가 릴리스를 넘어도 계속 커진다 (Flyway 는 되돌아가는 번호를 거부한다)

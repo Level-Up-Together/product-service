@@ -1,7 +1,7 @@
 # DB 마이그레이션 — Flyway + 릴리스 SQL (LUT-595)
 
 product-service 10개 DB 의 스키마 변경을 **서버 기동 시 Flyway 가 적용**하고, 큰 데이터 보정은 지금처럼 **`level-up-together-sql` 레포 + 사람이 수동 적용**한다.
-결정 배경은 [ADR-007](adr/ADR-007-Flyway%20Per-Database%20Migrations-20261023.md). 기준: `epic/v1.2.1`, 2026-12-08.
+결정 배경은 [ADR-007](adr/ADR-007-Flyway%20Per-Database%20Migrations-20261023.md). 기준: `epic/v1.2.1`, 2026-12-10.
 
 ## 1. 한눈에
 

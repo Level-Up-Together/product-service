@@ -175,7 +175,7 @@ medium:missions/{userId}/{missionId}/{executionDate}_{uuid}_medium.{ext} (긴 �
 # application.yml (기본값)
 app:
   upload:
-    chat-image: # LUT-590 (profile-image / mission-image 도 같은 형태 — mission-image 기본 max-size 는 LUT-608 부터 10485760(10MB), 한 요청 최대 5장이라 spring.servlet.multipart.max-request-size 55MB)
+    chat-image: # LUT-590 (profile-image / mission-image 도 같은 형태. spring.servlet.multipart 는 max-file-size 15MB · max-request-size 55MB)
       path: ${user.dir}/uploads/chats
       max-size: 5242880
       allowed-extensions: jpg,jpeg,png,gif,webp
@@ -191,3 +191,5 @@ app:
       bucket: lut-images-prod
       cdn-base-url: https://images.level-up-together.com
 ```
+
+미션 사진 한도는 확인 필요다. `MissionImageProperties.maxSize` 기본값은 LUT-608 에서 10485760(10MB)으로 올렸다. 그런데 `application.yml` 의 `app.upload.mission-image.max-size` 가 아직 5242880(5MB)이다. yml 값이 기본값을 덮으므로, 지금 S3·로컬 저장소 모두 5MB 를 넘는 미션 사진을 거절한다. config-repository 의 `product-service*.yml` 에는 이 키가 없다.

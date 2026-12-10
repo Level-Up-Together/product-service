@@ -186,15 +186,17 @@ DBS='feed_db notification_db' PGPASSWORD=... DB_HOST=... ./delete_user.sh <uuid>
 
 ## SQL 직접 실행 (스크립트 없이)
 
+`uid` 값은 따옴표 없이 넘긴다. SQL 파일의 `:'uid'` 가 값을 따옴표로 감싸므로, 값에 따옴표를 넣으면 이중 따옴표가 되어 아무 행도 맞지 않는다(`delete_user.sh` 의 `psql_run` 주석). SQL 파일 머리 주석의 `-v uid="'<USER-UUID>'"` 예시는 이 규칙과 다르다.
+
 ```bash
 # 단일 DB만 검증 (dev 온프레미스 / prod RDS 동일)
 PGPASSWORD=... psql -h <db-host> -U lut -d feed_db \
-  -v ON_ERROR_STOP=1 -v uid="'abc-123-uuid'" \
+  -v ON_ERROR_STOP=1 -v uid='abc-123-uuid' \
   -f sql/count/feed_db.sql
 
 # 단일 DB 삭제
 PGPASSWORD=... psql -h <db-host> -U lut -d feed_db \
-  -v ON_ERROR_STOP=1 -v uid="'abc-123-uuid'" \
+  -v ON_ERROR_STOP=1 -v uid='abc-123-uuid' \
   -f sql/delete/feed_db.sql
 ```
 

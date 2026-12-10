@@ -67,7 +67,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `noticeservice`       | -               | 공지/안내 (Admin Feign)                          |
 | `supportservice`      | -               | 1:1 문의 + 신고 처리 (Admin Feign)               |
 | `statsservice`        | stats_db        | **지표 집계(IR KPI)** — 유저 일별 활동(DAU 신호) 수집·적재 + 일별 KPI 스냅샷·코호트 리텐션·코호트 매출 + 첫날 행동별 리텐션 + 미션 통계 조회 + 언어별 사용자 수 |
-| `towerservice`        | tower_db        | **레벨업 탑**(v1.1.5) — 층(어드민 CRUD·유저 목록, 저장 규칙 7개), 입장·인스턴스 배정·자동 착석(630), 미션 연동·상태 브로드캐스트·자리 기록(632), presence·실시간 위치(631)·채팅/모더레이션(633)·NPC(693)·대기열(701)·방문객(705)·픽셀아트(727) — 상세는 "레벨업 탑" 절 |
+| `towerservice`        | tower_db        | **레벨업 탑**(v1.1.5) — 층(어드민 CRUD·유저 목록, 저장 규칙 7개), 입장·인스턴스 배정·자동 착석, 미션 연동·상태 브로드캐스트·자리 기록, presence·실시간 위치·채팅/모더레이션·NPC·대기열·방문객·픽셀아트 — 상세는 "레벨업 탑" 절 |
 
 ### Transaction Manager (Critical)
 
@@ -299,7 +299,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 **5번째 기본 언어 — 중국어(간체) `zh`**: 언어 코드는 `zh` 하나이고 **간체**다. 번체(`zh-TW`·`zh-HK`·`zh-MO`·`zh-Hant`)는 기본 언어가 아니다 — 지금처럼 화면은 영어, 사용자 글만 `X-Content-Language: zh-TW` 로 번체 번역.
 - **간체·번체 판정은 한 곳** platform kernel `ChineseScriptUtils.isTraditional(tag)`(product 에서는 `SupportedLocale.isTraditionalChinese`) — 문자(`Hant`·`Hans`)가 지역(TW·HK·MO)보다 우선, 둘 다 없으면 간체. `extractLanguageCode` 는 `zh`·`zh-CN`·`zh-SG`·`zh-Hans` → `zh`, 번체 → 기본값 `en`. `ContentLocaleResolver`(헤더 정규화)·`Mission.localizedColumnCode`·platform `CommonCodeDto` 가 모두 이 함수를 쓴다.
 - **번역 대상 코드는 `zh-CN`**: 화면 언어 `zh` 는 Google 목록(`GOOGLE_LANGUAGES`)에 없다 → `ContentLocaleResolver.resolve`(= `ContentLocaleContextHolder.targetLocale`)가 `translationTarget` 으로 `zh-CN` 을 돌려준다. 헤더로 오던 간체 독자와 번역 캐시를 함께 쓰고, 응답 `translation.target_locale`·언어 통계 기록 값도 `zh-CN`(`ui_language` 표시는 `isUiLanguageTarget`). **번역 대상에 `SupportedLocale` 코드를 직접 넘기지 말 것** — `isTranslatable("zh")` 는 false 라 오류 없이 "번역 안 됨"이 된다. 글 삭제 때 지우는 Redis 키도 `zh-CN`.
-- **다국어 칸**: `*_ja` 가 있던 모든 엔티티·요청·응답 DTO 옆에 `*_zh`(JSON `title_zh`·`name_zh`·`description_zh`·`text_zh`·`code_title_zh` …). Flyway gamification `V1_2_0_003`·meta `V1_2_0_003`·mission `V1_2_0_002`·tower `V1_2_0_003` — 전부 NULL 허용, 값은 LUT-922 가 채운다. `LocaleUtils.getLocalizedText` 5개 언어 오버로드(비면 다른 언어처럼 대표 값 = 한국어, 위젯 문장만 en → ko).
+- **다국어 칸**: `*_ja` 가 있던 모든 엔티티·요청·응답 DTO 옆에 `*_zh`(JSON `title_zh`·`name_zh`·`description_zh`·`text_zh`·`code_title_zh` …). Flyway gamification `V1_2_0_003`·meta `V1_2_0_003`·mission `V1_2_0_002`·tower `V1_2_0_003` — 전부 NULL 허용, 값은 Flyway 가 아니라 SQL 레포 데이터 SQL 로 채웠다(LUT-922, dev·prod 2026-12-08 적용 — 운영에만 있는 문장은 보충 SQL `V007`~`V009`). `LocaleUtils.getLocalizedText` 5개 언어 오버로드(비면 다른 언어처럼 대표 값 = 한국어, 위젯 문장만 en → ko).
 - **zh 는 어디서나 선택 값**(구 어드민·구 앱 호환): 탑 층·NPC 이름·대사처럼 ko·en·ja·ar 가 `@NotBlank` 인 요청에서도 zh 는 없어도 되고 DB 칸도 NULL 허용, 입력 폼의 "버튼·동의 문구 ko·en·ja·ar 필수" 검사(`150408`)에도 넣지 않았다. 길이 검사(`TowerNpcTextRule`)는 zh 도 본다. 임베디드 `TowerNpcLine` 은 표 세 개(`tower_npc_line`·`tower_npc_locked_line`·`tower_floor_guide_line`)에 `text_zh` 가 있다.
 - `Mission.hasLocalizedText`·`hasLocalizedTitle`: 대상이 `zh`·`zh-CN` 이면 zh 칸을 본다. `zh-TW` 는 false(번체 독자에게는 번역한다).
 - platform kernel: `CommonCodeDto.codeTitleZh`, 이름을 언어별로 싣는 파사드 DTO 4개(`UserTitleDto`·`UserItemDto`·`SeasonRankRewardDto`·`SeasonRewardItemDto`)·이벤트 8개에 zh 값. **예전 생성자는 남겼다**(zh = null) — 새 발행처는 zh 까지 받는 생성자를 쓴다.
@@ -426,7 +426,7 @@ public void handleEvent(YourEvent event) { ...}
 **알림 행 커밋 뒤**(afterCommit) Redis Stream `stream:app-push` → `AppPushMessageConsumer` → `FcmPushService`(FCM).
 스트림은 넣을 때마다 24시간보다 오래된 기록을 함께 자른다(XADD `MINID ~`, LUT-930 — product `AppPushMessageProducer`·admin `InquiryReplyPushPublisher` 둘 다. 소비해도 스트림 기록은 지워지지 않는다).
 소비는 **처리 뒤 확인(XACK)** 이다(LUT-932 — 예전 auto-ack 는 배포·재시작 때 푸시를 잃었다): 일시 실패(예외)는 대기 목록에 남고 30초 워치독의 `PushStreamRecovery` 가 60초 넘게 남은 메시지를 XCLAIM 해 다시 처리한다(3번 받으면 포기, 적재 뒤 10분 지나면 보내지 않음, 다시 처리 땐 INQUIRY_REPLIED in-app 저장 생략). 형식 오류·대상 없음은 바로 확인. **소비자에서 다시 해도 소용없는 실패를 예외로 던지지 말 것** — 대기 목록에 남아 3번 반복된다. FCM 토큰별 실패는 `FcmPushService` 가 삼키므로 다시 보내지 않는다.
-지표(`global/messaging/PushMetrics`·`PushStreamMetrics`): `lut_push_stream_published_total{result}`·`lut_push_consumed_total{result}`·`lut_push_fcm_sent_total`·`lut_push_fcm_failed_total{code}` + 게이지 `lut_push_stream_length`·`lut_push_stream_pending`(30초 캐시). 라벨은 고정 집합만 — 새 결과 값을 더할 때도 상수로.
+지표(`global/messaging/PushMetrics`·`notificationservice/messaging/config/PushStreamMetrics`): `lut_push_stream_published_total{result}`·`lut_push_consumed_total{result}`·`lut_push_fcm_sent_total`·`lut_push_fcm_failed_total{code}` + 게이지 `lut_push_stream_length`·`lut_push_stream_pending`(30초 캐시). 라벨은 고정 집합만 — 새 결과 값을 더할 때도 상수로.
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
@@ -522,7 +522,7 @@ public void handleEvent(YourEvent event) { ...}
 | `missionCategories`, `activeMissionCategories`        | 1시간 | 마스터 데이터 (Admin evict+reload) |
 | `guildLevelConfigs`, `userLevelConfigs`               | 1시간 | 레벨 설정 (LUT-534 — 무기한 캐시가 컬럼 추가 후 스테일 JSON을 돌려줘 길드 레벨 강등 사고) |
 
-그 외 설정·조회 캐시(출석 보상, 업적, `profanityWords`, `userDetailedTitleInfo`, `appSettings`(엔티티가 아니라 파싱한 값만 캐시) 등)는 각 `*CacheService`의 `@Cacheable` 사용 — **기본 설정은 TTL 없음(무기한)**이라 evict 이벤트에 전적으로 의존한다.
+그 외 설정·조회 캐시(출석 보상, 업적, `profanityWords`, `userDetailedTitleInfo`, `appSettings`(엔티티가 아니라 파싱한 값만 캐시) 등)는 각 `*CacheService`·`TitleService`·`ProfanityValidationService` 의 `@Cacheable` 사용 — **기본 설정은 TTL 없음(무기한)**이라 evict 이벤트에 전적으로 의존한다.
 **캐시되는 엔티티에 컬럼을 추가할 때는 배포 직후 해당 키를 evict할 것**: 옛 JSON은 역직렬화 오류 없이 새 필드만 `null`로 살아남으므로 `RedisConfig`의 "오류 시 evict" 안전망에 걸리지 않는다. `@PostConstruct warmUpCache()`류 self-invocation은 캐시 프록시를 타지 않아 기동 시 갱신 효과가 없다.
 길드 레벨 재판정(`GuildExperienceService.processLevelUp`)은 **강등 금지** — 재판정 결과가 현재 레벨보다 낮으면 유지한다. 현재 레벨의 기준값을 읽지 못하면(스테일 캐시 신호) warn, 기준값이 멀쩡하면(길드 미션 수행 취소 LUT-860 으로 포인트가 줄었거나 어드민이 기준을 올림) debug 만 남기고 레벨 안 포인트를 0 으로 둔다.
 
@@ -538,7 +538,7 @@ IR 용 KPI(DAU/WAU/MAU·리텐션)의 원천. 예전엔 "앱을 열었다" 신�
   `SADD active:lang:{KST날짜}:{언어} userId` + 색인 `active:lang:{KST날짜}`(그날 언어 목록 — flush 가 `KEYS`/`SCAN` 없이 키를 찾는다). 언어 기록은 DAU 기록 다음이라 실패해도 DAU 는 남는다.
 - **적재**: `UserActivityFlushScheduler` 00:20 KST → `UserActivityFlushService.flush(date)` 가 집합을 읽어 `user_daily_activity`(user_id×activity_date 유니크, `device_types` 정렬 쉼표) 에 upsert. 멱등. 이어서 `UserLanguageFlushService.flush(date)`(LUT-900)가 `user_daily_language`(user_id×activity_date×language 유니크 — 하루에 언어가 둘일 수 있다)에 없는 행만 넣는다 — **트랜잭션·try/catch 가 따로**라 한쪽 실패가 다른 쪽을 막지 않는다. 수동: `POST /api/internal/stats/activity/flush?date=YYYY-MM-DD`(둘 다, 응답에 `flushed_language_rows` 추가).
 - **설정** `app.stats.activity.enabled`(기본 true) · `excluded-user-ids`(팀원·운영자·QA·E2E 봇 — config-repository 환경별, 운영 20명 LUT-678). 이 목록은 DAU 수집(인터셉터)뿐 아니라 **KPI 전 지표**에서 뺀다(아래). `DeviceTypeResolver` 는 LUT-598 에서 `global/web` 로 이동(user-service 전용 아님).
-- **DB**: `stats_db` 신설(9번째). DB 자체는 수동 생성(`CREATE DATABASE stats_db`), 테이블은 dev Flyway `db/migration/stats/` · prod 는 SQL 레포 V008 수동. 날짜 경계는 **KST**.
+- **DB**: `stats_db`. DB 자체는 수동 생성(`CREATE DATABASE stats_db`), 테이블은 Flyway `db/migration/stats/`(prod 는 Flyway baseline `1.1.3.12` 이하인 `V1_1_3_008`·`V1_1_3_012` 를 SQL 레포로 수동 적용했다). 날짜 경계는 **KST**.
 
 ## KPI 일별 스냅샷 · 코호트 (`statsservice/kpi`)
 

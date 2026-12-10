@@ -62,14 +62,14 @@ level-up-together-platform/    ← includeBuild (별도 레포, CI에서는 GitH
 └── saga/      ← Saga 프레임워크
 ```
 
-> **서비스 모듈이 하나인 이유**: user↔guild, user↔gamification 등 4쌍의 순환 의존이 있어 독립 Gradle 모듈로 분리 불가. 디렉토리로 논리적 경계를 유지하되 단일 컴파일 단위로
-> 구성.
+> **서비스 모듈이 하나인 이유**: user↔guild, user↔gamification 등 서비스 간 순환 의존(ADR-005 작성 시점 2026-02-12 에 4쌍)이 있어 독립 Gradle 모듈로 분리 불가.
+> 디렉토리로 논리적 경계를 유지하되 단일 컴파일 단위로 구성.
 
 > **adminservice**(홈 배너, featured content)는 별도 레포 `admin-service`(Admin Backend)로 이전됨.
 
 **주요 아키텍처 특징:**
 
-- **Facade Pattern**: 서비스 간 통신은 Facade 인터페이스 (`UserQueryFacade`, `GuildQueryFacade`, `GamificationQueryFacade`, `MissionQueryFacade`)를 통해 수행
+- **Facade Pattern**: 서비스 간 통신은 Facade 인터페이스 (`UserQueryFacade`, `GuildQueryFacade`, `GamificationQueryFacade`, `MissionQueryFacade`, `TowerQueryFacade`)를 통해 수행
 - **Event-Driven**: Spring Events를 활용한 서비스 간 느슨한 결합 + 프로필 스냅샷 동기화
 - **Redis Caching**: 자주 조회되는 데이터의 캐싱으로 성능 최적화
 - **Redis Streams / Pub-Sub**: `stream:app-push`로 FCM 푸시 비동기 발행(`AppPushMessageProducer/Consumer`), `notification:realtime`·`chat:guild:realtime`·`chat:dm:realtime`·`tower:instance:realtime` Pub/Sub으로 WebSocket 실시간 릴레이(인스턴스 로컬 브로커 보완, ADR-009)
@@ -213,7 +213,7 @@ graph LR
     end
 
     subgraph "Infrastructure"
-        FACADE["Facade Interfaces<br/>(UserQuery/GuildQuery/GamificationQuery/MissionQuery)"]
+        FACADE["Facade Interfaces<br/>(UserQuery/GuildQuery/GamificationQuery/MissionQuery/TowerQuery)"]
         SAGA["saga"]
         EVENTS["Spring Events"]
         CACHE["Redis Cache"]
@@ -548,7 +548,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - JWT 기반 토큰 인증 (멀티 디바이스 지원)
 - **회원탈퇴 cool-down** — 탈퇴 후 `app.user.withdrawal.cool-down-days`(기본 7일)이 지나야 동일 이메일+provider 재가입 허용
 - **약관 관리** — `terms` → `term_versions`(DRAFT→PUBLISHED 단방향) → `user_term_agreements`. 게시가 재동의 트리거,
-  최신 버전 판정은 `published_at DESC`. 어드민은 `/api/internal/terms`
+  최신 버전 판정은 `published_at DESC`. 한국어가 정본이고 번역은 `*_en`·`*_ja`·`*_ar`·`*_zh` 칸(게시에는 영어 필수). 어드민은 `/api/internal/terms`
 - 친구 관리 (친구 요청/수락/거절, 전체 유저 닉네임 검색)
 - **유저 차단** — `friendship.status = BLOCKED`, `POST/DELETE /api/v1/friends/block/{targetId}`, `GET /api/v1/friends/blocked`.
   피드·댓글 쿼리 제외, DM·친구요청·상호작용 알림 차단, 피차단자에겐 비노출
@@ -686,7 +686,8 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - **신고 처리** (`ReportController`)
   - `POST /api/v1/reports` — 신고 접수
   - `GET /api/v1/reports/check` — 처리 대기 여부 확인
-  - 어드민 조치(`ReportActionType` — `WARNING` / `USER_SUSPENDED` / `CONTENT_DELETED`)의 부수 효과를 Internal API로 MVP에 적용.
+  - 어드민 조치(admin-service `ReportActionType`) 중 `WARNING` / `USER_SUSPENDED` / `CONTENT_DELETED` 의 부수 효과를 Internal API로 MVP에 적용.
+    `PROFILE_RESET` 은 MVP 를 부르지 않는다.
     길드 차단은 별도 조치 유형이 아니라 `CONTENT_DELETED` + 대상 `GUILD`(`POST /api/internal/guilds/{guildId}/ban-from-report`)
     - 경고 누적 3회 → 자동 30일 정지, 정지 누적 3회 → 영구강퇴 (임계값·기간은 admin-service 가 요청에 담아 보내는 값)
     - 경고·정지·영구강퇴 결과는 사용자에게 알림 발송 (길드 차단·콘텐츠 삭제는 알림 없음)
@@ -701,8 +702,8 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - 푸시 알림: 유저 locale 기반 다국어 발송
 - 콘텐츠 번역: Google Translation API — 피드·댓글·길드 글/댓글·길드·미션. 채팅·DM·탑 채팅은 묶음 번역 `POST /api/v1/translations`
 - 금칙어: locale별 관리 (ko, en, ar, ja, zh — 값 검증 없음)
-- DB 다국어 컬럼: 16개 엔티티(+임베디드 2개)에 _en·_ar·_ja·_zh 필드 (Title, Achievement, Event, Mission, MissionTemplate, MissionCategory, CommonCode, ShopItem,
-  DiamondBundle, ItemPushMessage, RecommendedMission, WidgetMessage, TowerFloor, TowerFloorGuide, TowerNpc, TowerNpcForm)
+- DB 다국어 컬럼: 18개 엔티티(+임베디드 2개 `TowerNpcCard`·`TowerNpcLine`)에 _en·_ar·_ja·_zh 필드 (Title, Achievement, Event, Mission, MissionTemplate, MissionCategory, CommonCode, ShopItem,
+  DiamondBundle, ItemPushMessage, RecommendedMission, WidgetMessage, TowerFloor, TowerFloorGuide, TowerNpc, TowerNpcForm, Term, TermVersion)
 - 타임존: UTC 기반 저장, ISO 8601 포맷
 
 ### BFF (Backend-for-Frontend)
@@ -771,6 +772,7 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 | `KpiSnapshotScheduler`              | `0 40 0 * * *` (KST)               | 어제·그제 `daily_kpi_snapshot` + 최근 코호트 리텐션(창이 닫힌 지표만) + 13개월 전~당월 코호트 매출 재계산(창이 닫힌 점만) (멱등) |
 | `FirstDayRetentionScheduler`        | `0 50 0 * * *` (KST)               | 첫날 행동별 리텐션 — 새 가입자 그룹 분류 + 미확정 D1·D7·D30 채우기 (멱등) |
 | `PracticeShieldScheduler`           | `0 5/10 * * * *` (10분마다, lock 9분) | 연속 실천 방어권 — 놓친 날을 방어권으로 덮고, 다음 날 아침 사용 알림 |
+| `TranslationOrphanCleanupScheduler` | `0 30 4 * * *` (KST)               | 원문이 없어진 번역문 정리 + 7일 지난 탑 채팅 번역문 삭제 |
 | `TowerSeatReconcileScheduler`       | 5분 fixedDelay                       | 탑 미션 중 점유자를 실제 미션 상태와 대조해 끝난 유저 정리 |
 | `TowerPresenceCleanupScheduler`     | 1분 fixedDelay                       | 탑 방문객 무조작 퇴장·고아 presence·연결 집합 정리 |
 | `TowerQueueScheduler`               | 2초 fixedDelay                       | 탑 입장 대기열 — 마감 지난 표 정리, 남는 자리만큼 다음 순번 입장 |
@@ -852,7 +854,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 `X-Internal-Api-Key` 헤더 또는 HTTP Basic 비밀번호로 키를 보내야 합니다(Grafana Alloy 스크레이프용). KPI 스냅샷은 `lut_kpi_*` Micrometer
 게이지로 `/showmethemoney/prometheus` 에 노출됩니다(`KpiMetricsExporter`).
 
-베이스 경로 **58개**(2026-12-08 코드 기준, 중첩 경로 포함 — chat·bff·notice·support 에는 내부 API 없음). 엔드포인트·도입 티켓·신고 처리
+베이스 경로 **58개**(2026-12-10 코드 기준, 중첩 경로 포함 — chat·bff·notice·support 에는 내부 API 없음). 엔드포인트·도입 티켓·신고 처리
 워크플로우 전체는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md).
 
 | 서비스 (DB)                       | 베이스 경로 (`/api/internal/` 생략)                                                                 |

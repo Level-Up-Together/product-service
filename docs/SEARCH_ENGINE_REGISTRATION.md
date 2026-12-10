@@ -28,7 +28,7 @@ LUT-799 반영 내용 (2026-11-12, 웹)
 - 랜딩 주소가 다섯 개가 됐다: `/`(방문자 언어, 예전과 같다)와 `/ko`·`/en`·`/ja`·`/ar`(그 언어로 고정).
 - 언어별 주소는 방문자의 쿠키·`Accept-Language` 와 상관없이 그 언어로 나온다. `<html lang>`·제목·설명·og·JSON-LD(`WebPage.inLanguage`)가 그 언어다.
 - 다섯 주소 모두 같은 hreflang 묶음을 싣는다: `ko`·`en`·`ja`·`ar` + `x-default`(= `/`). canonical 은 각자 자기 주소다.
-- **LUT-920(2026-12-06)으로 `/zh`(중국어 간체)가 더해졌다** — 랜딩은 6개, hreflang 은 `zh-Hans` 를 포함한다(웹 `src/lib/utils/landing-locale.ts` `LANDING_LOCALES`).
+- **LUT-920(2026-12-06)으로 `/zh`(중국어 간체)가 더해졌다** — 랜딩은 6개, hreflang 은 `zh-Hans` 를 포함한다(주소 목록은 웹 `src/lib/utils/landing-locale.ts` `LANDING_LOCALES`, `zh` → `zh-Hans` 는 `src/lib/utils/ui-locale.ts` `htmlLang`).
 - 사이트맵이 1개 → 5개 항목이 됐고, 항목마다 대체 언어 링크가 있다.
 - 기존 링크는 그대로 동작한다: `/`, `/landing`(→ `/` 301), UTM 쿼리.
 - 정한 것(티켓 "정할 것"): 주소는 `/ko` 같은 경로 · `/` 는 그대로 두고 `x-default` · 로그인한 유저가 `/ko` 로 오면 `/home`(`/` 와 같은 규칙).
