@@ -486,7 +486,7 @@ erDiagram
 ./gradlew :level-up-together-platform:kernel:test   # 288 tests
 ./gradlew :level-up-together-platform:infra:test    # 98 tests (resolver/profanity 테스트는 service 모듈)
 ./gradlew :level-up-together-platform:saga:test     # 72 tests
-./gradlew :service:test                             # 7,247 tests (12개 skipped)
+./gradlew :service:test                             # 7,251 tests (12개 skipped)
 ./gradlew :app:test                                 # 128 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
 
 # 단일 테스트 클래스 실행 (모듈 지정)
