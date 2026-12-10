@@ -21,7 +21,7 @@ allowed-tools: Agent, Read, Write, Grep, Glob, Bash
 
 `.claude/agents/` 디렉토리의 기존 에이전트를 참고한다.
 
-### 기존 에이전트 목록 (18개)
+### 기존 에이전트 목록 (19개)
 
 | 에이전트 | 용도 | model | tools 특징 |
 |---------|------|-------|-----------|
@@ -43,6 +43,7 @@ allowed-tools: Agent, Read, Write, Grep, Glob, Bash
 | `test-runner` | 테스트 실행/분석 | sonnet | Bash,Read,Grep,Glob |
 | `fullstack-sync` | API 변경 시 프론트 동기화 | sonnet | Read,Grep,Glob,Bash |
 | `qa-investigate` | QA 이슈 조사/근본원인 분석 | sonnet | Read,Grep,Glob,Bash (읽기 전용) |
+| `tech-doc-writer` | 기술 문서(ADR·런북·docs·CLAUDE.md) 작성·현행화 (maxTurns 60) | inherit | Read,Write,Edit,Grep,Glob,Bash (문서만 수정) |
 
 ### 작업 로그 분석 (`prompt_log/claude_log_*.log`)
 
