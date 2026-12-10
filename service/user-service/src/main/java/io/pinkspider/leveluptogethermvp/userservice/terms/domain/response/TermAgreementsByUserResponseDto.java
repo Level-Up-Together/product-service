@@ -28,6 +28,9 @@ public class TermAgreementsByUserResponseDto {
     private Boolean isAgreed;
     private String agreedAt;
 
+    /** LUT-950: 보여 줄 언어의 제목 — 요청 언어 → 영어 → 한국어 정본 순 ({@code term_title} 은 한국어 정본 그대로) */
+    private String localizedTitle;
+
     // Native query 결과 매핑을 위한 생성자 (컬럼 순서대로)
     public TermAgreementsByUserResponseDto(
             Number termId,
@@ -44,5 +47,6 @@ public class TermAgreementsByUserResponseDto {
         this.version = version;
         this.isAgreed = isAgreed != null ? isAgreed : false;
         this.agreedAt = agreedAt != null ? agreedAt.toString() : null;
+        this.localizedTitle = termTitle; // 번역을 고르기 전에는 정본 그대로
     }
 }

@@ -61,6 +61,10 @@ public class UserTermAgreement {
     @Column(name = "agreed_at", updatable = false)
     private LocalDateTime agreedAt;
 
+    /** LUT-950: 동의할 때 화면에 보여 준 약관 언어 (ko·en·ja·ar·zh, NULL = 기록 없음 — 예전 동의·언어를 안 보낸 요청) */
+    @Column(name = "agreed_locale", length = 10)
+    private String agreedLocale;
+
     @PrePersist
     void onCreate() {
         if (!Boolean.TRUE.equals(isAgreed)) {

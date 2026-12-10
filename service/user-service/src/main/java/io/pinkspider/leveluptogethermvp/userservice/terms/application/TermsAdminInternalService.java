@@ -96,6 +96,10 @@ public class TermsAdminInternalService {
                         .description(request.description())
                         .type(request.type())
                         .isRequired(request.isRequired() != null ? request.isRequired() : false)
+                        .titleEn(translation(request.titleEn()))
+                        .titleJa(translation(request.titleJa()))
+                        .titleAr(translation(request.titleAr()))
+                        .titleZh(translation(request.titleZh()))
                         .build();
 
         Term saved = termsRepository.save(term);
@@ -120,6 +124,11 @@ public class TermsAdminInternalService {
         term.setDescription(request.description());
         term.setType(request.type());
         term.setIsRequired(request.isRequired());
+        // LUT-950: 번역은 null = 그대로(구 어드민 호환), 빈 문자열 = 지움
+        term.setTitleEn(patched(term.getTitleEn(), request.titleEn()));
+        term.setTitleJa(patched(term.getTitleJa(), request.titleJa()));
+        term.setTitleAr(patched(term.getTitleAr(), request.titleAr()));
+        term.setTitleZh(patched(term.getTitleZh(), request.titleZh()));
 
         Term saved = termsRepository.save(term);
         log.info("약관 수정: id={}, code={}", saved.getId(), saved.getCode());
@@ -184,6 +193,10 @@ public class TermsAdminInternalService {
                         .terms(term)
                         .version(request.version())
                         .content(request.content())
+                        .contentEn(translation(request.contentEn()))
+                        .contentJa(translation(request.contentJa()))
+                        .contentAr(translation(request.contentAr()))
+                        .contentZh(translation(request.contentZh()))
                         .build();
 
         TermVersion saved = termVersionRepository.save(version);
@@ -216,6 +229,11 @@ public class TermsAdminInternalService {
 
         version.setVersion(request.version());
         version.setContent(request.content());
+        // LUT-950: 번역은 null = 그대로(구 어드민 호환), 빈 문자열 = 지움
+        version.setContentEn(patched(version.getContentEn(), request.contentEn()));
+        version.setContentJa(patched(version.getContentJa(), request.contentJa()));
+        version.setContentAr(patched(version.getContentAr(), request.contentAr()));
+        version.setContentZh(patched(version.getContentZh(), request.contentZh()));
 
         TermVersion saved = termVersionRepository.save(version);
         log.info("약관 버전 수정: versionId={}, version={}", versionId, saved.getVersion());
@@ -241,6 +259,9 @@ public class TermsAdminInternalService {
     /**
      * 약관 버전 게시. DRAFT → PUBLISHED 단방향 전환이며 되돌릴 수 없다. 게시 시점부터 공개 약관 목록과 유저 재동의(pending) 판정에 반영된다.
      * (LUT-364)
+     *
+     * <p>LUT-950: 영어 제목(약관)과 영어 본문(버전)이 있어야 게시할 수 있다 — 번역이 없는 언어는 영어로 보이므로 영어가 마지막 대체 언어다. 일본어·
+     * 아랍어·중국어는 선택. 번역도 게시와 함께 고정된다.
      */
     @Transactional(transactionManager = "userTransactionManager")
     public TermVersionAdminResponse publishTermVersion(Long versionId) {
@@ -252,6 +273,10 @@ public class TermsAdminInternalService {
 
         if (version.isPublished()) {
             throw new CustomException("400", "error.terms.version.already_published");
+        }
+        if (translation(version.getTerms().getTitleEn()) == null
+                || translation(version.getContentEn()) == null) {
+            throw new CustomException("400", "error.terms.version.english_required");
         }
 
         version.publish();
@@ -325,5 +350,17 @@ public class TermsAdminInternalService {
                                                 userId)));
 
         return UserAgreementSummaryAdminPageResponse.from(summaryPage);
+    }
+
+    // ==================== LUT-950 번역 ====================
+
+    /** 저장할 번역 — 비었거나 공백뿐이면 번역 없음(null) */
+    private static String translation(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    /** 수정 요청의 번역 — null 이면 지금 값 그대로(구 어드민 호환), 빈 문자열이면 지움 */
+    private static String patched(String current, String requested) {
+        return requested == null ? current : translation(requested);
     }
 }

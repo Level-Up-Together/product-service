@@ -572,6 +572,7 @@ public class Oauth2Service {
                                                                     .termVersionId(
                                                                             t.getTermVersionId())
                                                                     .isAgreed(t.isAgreed())
+                                                                    .locale(t.getLocale())
                                                                     .build())
                                             .toList())
                             .build();

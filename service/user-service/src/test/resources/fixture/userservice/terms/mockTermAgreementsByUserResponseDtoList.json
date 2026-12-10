@@ -2,10 +2,11 @@
   {
     "term_id": "term_id",
     "term_title": "term_title",
-    "is_required":  true,
+    "is_required": true,
     "latest_version_id": "latest_version_id",
-    "version":  "version",
+    "version": "version",
     "is_agreed": true,
-    "agreed_at":  "agreed_at"
+    "agreed_at": "agreed_at",
+    "localized_title": "localized_title"
   }
 ]

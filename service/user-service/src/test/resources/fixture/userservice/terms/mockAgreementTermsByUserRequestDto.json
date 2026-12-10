@@ -1,8 +1,9 @@
 {
   "agreement_terms_list": [
     {
-      "term_version_id":  1,
-      "is_agreed": true
+      "term_version_id": 1,
+      "is_agreed": true,
+      "locale": "en"
     }
   ]
 }

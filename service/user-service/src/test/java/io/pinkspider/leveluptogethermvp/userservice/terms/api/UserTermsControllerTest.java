@@ -6,6 +6,7 @@ import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
@@ -71,12 +72,15 @@ class UserTermsControllerTest {
                         "fixture/userservice/terms/mockRecentTermsResponseDtoList.json",
                         new TypeReference<List<RecentTermsResponseDto>>() {});
 
-        when(userTermsService.getRecentAllTerms()).thenReturn(mockRecentTermsResponseDtoList);
+        when(userTermsService.getRecentAllTerms(anyString()))
+                .thenReturn(mockRecentTermsResponseDtoList);
 
         // then
         ResultActions resultActions =
                 mockMvc.perform(
                                 RestDocumentationRequestBuilders.get("/terms/list")
+                                        .param("lang", "en")
+                                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ko-KR")
                                         .contentType("application/json;charset=UTF-8"))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -85,14 +89,34 @@ class UserTermsControllerTest {
                                         preprocessResponse(prettyPrint()),
                                         resource(
                                                 ResourceSnippetParameters.builder()
-                                                        .description("01. 최신버전 약관 전체 읽기")
+                                                        .description(
+                                                                "01. 최신버전 약관 전체 읽기 — LUT-950:"
+                                                                        + " localized_* 는 lang →"
+                                                                        + " Accept-Language 언어 (없으면"
+                                                                        + " 영어 → 한국어 정본)")
                                                         .requestHeaders(
                                                                 headerWithName(
                                                                                 HttpHeaders
                                                                                         .CONTENT_TYPE)
                                                                         .description(
                                                                                 "application/json;"
-                                                                                    + " charset=UTF-8"))
+                                                                                    + " charset=UTF-8"),
+                                                                headerWithName(
+                                                                                HttpHeaders
+                                                                                        .ACCEPT_LANGUAGE)
+                                                                        .description(
+                                                                                "보여 줄 언어 (lang 이"
+                                                                                        + " 없을 때)")
+                                                                        .optional())
+                                                        .queryParameters(
+                                                                parameterWithName("lang")
+                                                                        .description(
+                                                                                "보여 줄 언어"
+                                                                                    + " (ko·en·ja·ar·zh,"
+                                                                                    + " 스토어 링크용 —"
+                                                                                    + " Accept-Language"
+                                                                                    + " 보다 우선)")
+                                                                        .optional())
                                                         .responseFields(
                                                                 fieldWithPath("code")
                                                                         .type(JsonFieldType.STRING)
@@ -130,11 +154,55 @@ class UserTermsControllerTest {
                                                                         .optional(),
                                                                 fieldWithPath("value[].content")
                                                                         .type(JsonFieldType.STRING)
-                                                                        .description("content"))
+                                                                        .description("본문 — 한국어 정본"),
+                                                                fieldWithPath(
+                                                                                "value[].localized_title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950: 보여 줄 언어의"
+                                                                                        + " 제목"),
+                                                                fieldWithPath(
+                                                                                "value[].localized_content")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950: 보여 줄 언어의"
+                                                                                        + " 본문"),
+                                                                fieldWithPath(
+                                                                                "value[].content_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950:"
+                                                                                    + " localized_content"
+                                                                                    + " 의 실제 언어"),
+                                                                fieldWithPath(
+                                                                                "value[].is_translation")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "LUT-950: 번역본인가"
+                                                                                    + " (한국어 정본이"
+                                                                                    + " 아니면 true)"))
                                                         .build())));
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        // lang 이 Accept-Language 보다 우선
+        verify(userTermsService).getRecentAllTerms("en");
+    }
+
+    @Test
+    @DisplayName("GET /terms/list : LUT-950 lang 이 없으면 Accept-Language, 둘 다 없으면 영어")
+    void getRecentAllTerms_localeFallback() throws Exception {
+        when(userTermsService.getRecentAllTerms(anyString())).thenReturn(List.of());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get("/terms/list")
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "ja-JP,ja;q=0.9"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+        mockMvc.perform(RestDocumentationRequestBuilders.get("/terms/list"))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+
+        verify(userTermsService).getRecentAllTerms("ja");
+        verify(userTermsService).getRecentAllTerms("en");
     }
 
     @Test
@@ -147,7 +215,7 @@ class UserTermsControllerTest {
                         "fixture/userservice/terms/mockTermAgreementsByUserResponseDtoList.json",
                         new TypeReference<List<TermAgreementsByUserResponseDto>>() {});
 
-        when(userTermsService.getTermAgreementsByUser(anyString()))
+        when(userTermsService.getTermAgreementsByUser(anyString(), anyString()))
                 .thenReturn(mockTermAgreementsByUserResponseDtoList);
 
         // then
@@ -155,6 +223,7 @@ class UserTermsControllerTest {
                 mockMvc.perform(
                                 RestDocumentationRequestBuilders.get(
                                                 "/terms/agreements/{userId}", mockUserId)
+                                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ja")
                                         .contentType("application/json;charset=UTF-8"))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -172,7 +241,14 @@ class UserTermsControllerTest {
                                                                                         .CONTENT_TYPE)
                                                                         .description(
                                                                                 "application/json;"
-                                                                                    + " charset=UTF-8"))
+                                                                                    + " charset=UTF-8"),
+                                                                headerWithName(
+                                                                                HttpHeaders
+                                                                                        .ACCEPT_LANGUAGE)
+                                                                        .description(
+                                                                                "localized_title 언어"
+                                                                                    + " (LUT-950)")
+                                                                        .optional())
                                                         .pathParameters(
                                                                 parameterWithName("userId")
                                                                         .type(SimpleType.STRING)
@@ -187,6 +263,13 @@ class UserTermsControllerTest {
                                                                 fieldWithPath("value[]")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description("value"),
+                                                                fieldWithPath(
+                                                                                "value[].localized_title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950: 보여 줄 언어의"
+                                                                                    + " 제목 (term_title"
+                                                                                    + " 은 한국어 정본)"),
                                                                 fieldWithPath("value[].term_id")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("term_id"),
@@ -214,6 +297,7 @@ class UserTermsControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        verify(userTermsService).getTermAgreementsByUser(mockUserId, "ja");
     }
 
     @Test
@@ -270,7 +354,16 @@ class UserTermsControllerTest {
                                                                 fieldWithPath(
                                                                                 "agreement_terms_list[].is_agreed")
                                                                         .type(JsonFieldType.BOOLEAN)
-                                                                        .description("is_agreed"))
+                                                                        .description("is_agreed"),
+                                                                fieldWithPath(
+                                                                                "agreement_terms_list[].locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950 (선택): 동의할"
+                                                                                    + " 때 보여 준 약관"
+                                                                                    + " 언어 — 목록 응답의"
+                                                                                    + " content_locale")
+                                                                        .optional())
                                                         .responseFields(
                                                                 fieldWithPath("code")
                                                                         .type(JsonFieldType.STRING)
@@ -294,7 +387,8 @@ class UserTermsControllerTest {
                         "fixture/userservice/terms/mockTermAgreementsByUserResponseDtoList.json",
                         new TypeReference<List<TermAgreementsByUserResponseDto>>() {});
 
-        when(userTermsService.getPendingTermsByUser(anyString())).thenReturn(mockPendingTermsList);
+        when(userTermsService.getPendingTermsByUser(anyString(), anyString()))
+                .thenReturn(mockPendingTermsList);
 
         // then
         ResultActions resultActions =
@@ -333,6 +427,14 @@ class UserTermsControllerTest {
                                                                 fieldWithPath("value[]")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description("미동의 약관 목록"),
+                                                                fieldWithPath(
+                                                                                "value[].localized_title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950: 보여 줄 언어의"
+                                                                                    + " 제목 (Accept-Language,"
+                                                                                    + " 없으면 영어 →"
+                                                                                    + " 한국어)"),
                                                                 fieldWithPath("value[].term_id")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("term_id"),

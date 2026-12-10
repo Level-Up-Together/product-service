@@ -737,7 +737,9 @@ class TermsAdminInternalServiceTest {
         void publishTermVersion_success() {
             // given
             Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            term.setTitleEn("Terms of Service"); // LUT-950: 게시에는 영어 제목·본문이 필요하다
             TermVersion draftVersion = createTestTermVersion(1L, term, "1.0");
+            draftVersion.setContentEn("Terms text");
 
             when(termVersionRepository.findByIdWithTerms(1L)).thenReturn(Optional.of(draftVersion));
             when(termVersionRepository.save(any(TermVersion.class))).thenReturn(draftVersion);
@@ -992,6 +994,178 @@ class TermsAdminInternalServiceTest {
             verify(userTermAgreementsRepository).findDistinctUserIds("test", pageable);
             verify(userTermAgreementsRepository).countByUsersId(TEST_USER_ID);
             verify(userTermAgreementsRepository).countAgreedByUsersId(TEST_USER_ID);
+        }
+    }
+
+    // ==================== LUT-950 번역 ====================
+
+    @Nested
+    @DisplayName("LUT-950 번역 저장·게시")
+    class TranslationTest {
+
+        @Test
+        @DisplayName("약관을 만들 때 제목 번역을 저장한다 — 공백뿐인 번역은 없음")
+        void createTerms_savesTitleTranslations() {
+            when(termsRepository.existsByCode("TERMS_NEW")).thenReturn(false);
+            when(termsRepository.save(any(Term.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            TermsAdminResponse response =
+                    termsAdminInternalService.createTerms(
+                            new TermsAdminRequest(
+                                    "TERMS_NEW",
+                                    "이용약관",
+                                    "설명",
+                                    "REQUIRED",
+                                    true,
+                                    "Terms",
+                                    "利用規約",
+                                    "  ",
+                                    null));
+
+            assertThat(response.titleEn()).isEqualTo("Terms");
+            assertThat(response.titleJa()).isEqualTo("利用規約");
+            assertThat(response.titleAr()).isNull();
+            assertThat(response.titleZh()).isNull();
+        }
+
+        @Test
+        @DisplayName("약관을 고칠 때 번역 null 은 그대로(구 어드민), 빈 문자열은 지움, 값은 바꿈")
+        void updateTerms_patchesTitleTranslations() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            term.setTitleEn("Terms");
+            term.setTitleJa("利用規約");
+            term.setTitleAr("الشروط");
+            when(termsRepository.findById(1L)).thenReturn(Optional.of(term));
+            when(termsRepository.save(any(Term.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            TermsAdminResponse response =
+                    termsAdminInternalService.updateTerms(
+                            1L,
+                            new TermsAdminRequest(
+                                    "TERMS_001",
+                                    "이용약관",
+                                    "설명",
+                                    "REQUIRED",
+                                    true,
+                                    null,
+                                    "",
+                                    "شروط الخدمة",
+                                    "服务条款"));
+
+            assertThat(response.titleEn()).isEqualTo("Terms");
+            assertThat(response.titleJa()).isNull();
+            assertThat(response.titleAr()).isEqualTo("شروط الخدمة");
+            assertThat(response.titleZh()).isEqualTo("服务条款");
+        }
+
+        @Test
+        @DisplayName("버전을 만들 때 본문 번역을 저장한다")
+        void createTermVersion_savesContentTranslations() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            when(termsRepository.findById(1L)).thenReturn(Optional.of(term));
+            when(termVersionRepository.existsByTermsIdAndVersion(1L, "2.0")).thenReturn(false);
+            when(termVersionRepository.save(any(TermVersion.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            TermVersionAdminResponse response =
+                    termsAdminInternalService.createTermVersion(
+                            1L,
+                            new TermVersionAdminRequest(
+                                    "2.0", "한국어 정본", "English", null, "", "中文"));
+
+            assertThat(response.contentEn()).isEqualTo("English");
+            assertThat(response.contentJa()).isNull();
+            assertThat(response.contentAr()).isNull();
+            assertThat(response.contentZh()).isEqualTo("中文");
+        }
+
+        @Test
+        @DisplayName("버전을 고칠 때 번역 null 은 그대로, 빈 문자열은 지움")
+        void updateTermVersion_patchesContentTranslations() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            TermVersion version = createTestTermVersion(1L, term, "2.0");
+            version.setContentEn("English");
+            version.setContentJa("日本語");
+            when(termVersionRepository.findByIdWithTerms(1L)).thenReturn(Optional.of(version));
+            when(termVersionRepository.save(any(TermVersion.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            TermVersionAdminResponse response =
+                    termsAdminInternalService.updateTermVersion(
+                            1L,
+                            new TermVersionAdminRequest("2.0", "한국어 정본", null, "", "عربي", null));
+
+            assertThat(response.contentEn()).isEqualTo("English");
+            assertThat(response.contentJa()).isNull();
+            assertThat(response.contentAr()).isEqualTo("عربي");
+            assertThat(response.contentZh()).isNull();
+        }
+
+        @Test
+        @DisplayName("영어 제목과 영어 본문이 있으면 게시한다 — 다른 언어는 선택")
+        void publish_withEnglish() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            term.setTitleEn("Terms");
+            TermVersion version = createTestTermVersion(1L, term, "2.0");
+            version.setContentEn("English");
+            when(termVersionRepository.findByIdWithTerms(1L)).thenReturn(Optional.of(version));
+            when(termVersionRepository.save(any(TermVersion.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            TermVersionAdminResponse response = termsAdminInternalService.publishTermVersion(1L);
+
+            assertThat(response.status()).isEqualTo(TermVersionStatus.PUBLISHED.name());
+            assertThat(response.publishedAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("영어 본문이 없으면 게시하지 않는다")
+        void publish_withoutEnglishContent_throws() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            term.setTitleEn("Terms");
+            TermVersion version = createTestTermVersion(1L, term, "2.0");
+            version.setContentEn(" ");
+            when(termVersionRepository.findByIdWithTerms(1L)).thenReturn(Optional.of(version));
+
+            assertThatThrownBy(() -> termsAdminInternalService.publishTermVersion(1L))
+                    .isInstanceOf(CustomException.class)
+                    .hasMessageContaining("error.terms.version.english_required");
+            assertThat(version.isPublished()).isFalse();
+        }
+
+        @Test
+        @DisplayName("영어 제목이 없으면 게시하지 않는다")
+        void publish_withoutEnglishTitle_throws() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            TermVersion version = createTestTermVersion(1L, term, "2.0");
+            version.setContentEn("English");
+            when(termVersionRepository.findByIdWithTerms(1L)).thenReturn(Optional.of(version));
+
+            assertThatThrownBy(() -> termsAdminInternalService.publishTermVersion(1L))
+                    .isInstanceOf(CustomException.class)
+                    .hasMessageContaining("error.terms.version.english_required");
+        }
+
+        @Test
+        @DisplayName("이미 게시된 버전은 다시 게시하지 않는다")
+        void publish_alreadyPublished_throws() {
+            Term term = createTestTerm(1L, "TERMS_001", "이용약관");
+            TermVersion version = createPublishedTermVersion(1L, term, "1.0");
+            when(termVersionRepository.findByIdWithTerms(1L)).thenReturn(Optional.of(version));
+
+            assertThatThrownBy(() -> termsAdminInternalService.publishTermVersion(1L))
+                    .isInstanceOf(CustomException.class)
+                    .hasMessageContaining("error.terms.version.already_published");
+        }
+
+        @Test
+        @DisplayName("없는 버전은 게시할 수 없다")
+        void publish_notFound_throws() {
+            when(termVersionRepository.findByIdWithTerms(9L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> termsAdminInternalService.publishTermVersion(9L))
+                    .isInstanceOf(CustomException.class)
+                    .hasMessageContaining("error.terms.version.not_found");
         }
     }
 }
