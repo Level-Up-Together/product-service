@@ -1029,6 +1029,13 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 - **최신 버전 판정은 `published_at DESC`로 통일** — 과거엔 `version::NUMERIC`(semver 입력 시 SQL 캐스팅
   에러)/`created_at`/`id` 3기준이 혼재했다. 어드민 응답의 `latest_version`만 id 최대값(DRAFT 포함, 작업 중 버전 노출용).
 - 유저 동의 저장(`agreementTermsByUser`)은 미게시 버전을 거부한다 (`error.terms.version.not_published`).
+- **다국어** (LUT-950, Flyway user `V1_2_1_001`, 설계 Notion "약관 다국어 지원 설계"): 한국어(`terms.title`·`term_versions.content`)가 **정본**, 번역은
+  `terms.title_en/ja/ar/zh`·`term_versions.content_en/ja/ar/zh`(NULL = 없음) — 같은 버전의 사본이라 게시 뒤 고정. **게시에는 영어 제목·본문 필수**
+  (`error.terms.version.english_required`), ja·ar·zh 는 선택. 공개 API `GET /terms/list`·pending·agreements 는 `lang` 쿼리(스토어 링크용) → `Accept-Language`
+  언어로 `localized_title`(+ list 는 `localized_content`·`content_locale`·`is_translation`)을 싣는다 — 그 언어가 없으면 **영어 → 한국어**
+  (`TermsLocalePolicy`, 공용 `LocaleUtils` 는 바로 한국어라 쓰지 않음). 기존 `term_title`·`content` 는 한국어 정본 그대로(의미 변경 없음).
+  동의 요청·가입 완료 요청의 약관 항목에 선택 `locale`(보여 준 `content_locale`) → `user_term_agreements.agreed_locale`(5개 밖·없음 = NULL).
+  어드민 수정 요청의 번역 null = 그대로(구 어드민 호환), 빈 문자열 = 지움. 네이티브 SQL 의 번역 칸은 기존 칸 **뒤에** 붙였다(인덱스 9~16 / 7~10) — app `TermsLocalizationQueryIntegrationTest`(H2, TEXT 가 CLOB 으로 와서 `TermsService.text` 가 읽는다).
 
 ## HTTP API 테스트
 

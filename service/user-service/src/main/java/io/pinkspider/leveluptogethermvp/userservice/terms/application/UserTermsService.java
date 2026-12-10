@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.userservice.terms.application;
 
 import io.pinkspider.global.exception.CustomException;
+import io.pinkspider.leveluptogethermvp.userservice.terms.domain.policy.TermsLocalePolicy;
 import io.pinkspider.leveluptogethermvp.userservice.terms.domain.request.AgreementTermsByUserRequestDto;
 import io.pinkspider.leveluptogethermvp.userservice.terms.domain.response.RecentTermsResponseDto;
 import io.pinkspider.leveluptogethermvp.userservice.terms.domain.response.TermAgreementsByUserResponseDto;
@@ -28,13 +29,20 @@ public class UserTermsService {
         return termsService.getRecentAllTerms();
     }
 
-    public List<TermAgreementsByUserResponseDto> getTermAgreementsByUser(String userId) {
-        return termsService.getTermAgreementsByUser(userId);
+    /** LUT-950: {@code locale} 언어의 제목·본문을 {@code localized_*} 에 싣는다 ({@link TermsLocalePolicy}) */
+    public List<RecentTermsResponseDto> getRecentAllTerms(String locale) {
+        return termsService.getRecentAllTerms(locale);
+    }
+
+    public List<TermAgreementsByUserResponseDto> getTermAgreementsByUser(
+            String userId, String locale) {
+        return termsService.getTermAgreementsByUser(userId, locale);
     }
 
     /** 사용자가 아직 동의하지 않은 약관 목록 조회 (약관 버전 업데이트 시 새로 동의가 필요한 약관만 반환) */
-    public List<TermAgreementsByUserResponseDto> getPendingTermsByUser(String userId) {
-        return termsService.getPendingTermsByUser(userId);
+    public List<TermAgreementsByUserResponseDto> getPendingTermsByUser(
+            String userId, String locale) {
+        return termsService.getPendingTermsByUser(userId, locale);
     }
 
     @Transactional
@@ -47,9 +55,17 @@ public class UserTermsService {
                                     userTermAgreementsService.findAllByUserIdAndTermVersionId(
                                             userId, agreementTerms.getTermVersionId());
 
+                            // LUT-950: 동의할 때 화면에 보여 준 약관 언어 (모르는 값·없음 = 기록 안 함)
+                            String agreedLocale =
+                                    TermsLocalePolicy.normalizeAgreedLocale(
+                                            agreementTerms.getLocale());
+
                             if (userTermAgreement != null) {
                                 validatePublished(userTermAgreement.getTermVersion());
                                 userTermAgreement.setIsAgreed(agreementTerms.isAgreed());
+                                if (agreedLocale != null) {
+                                    userTermAgreement.setAgreedLocale(agreedLocale);
+                                }
                                 userTermAgreementsService.save(userTermAgreement);
                             } else {
                                 Users user = userService.findByUserId(userId);
@@ -63,6 +79,7 @@ public class UserTermsService {
                                                 .users(user)
                                                 .termVersion(termVersion)
                                                 .isAgreed(agreementTerms.isAgreed()) // null 방지
+                                                .agreedLocale(agreedLocale)
                                                 .build();
 
                                 userTermAgreementsService.save(entity);

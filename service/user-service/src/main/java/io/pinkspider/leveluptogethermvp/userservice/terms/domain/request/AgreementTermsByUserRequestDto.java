@@ -32,5 +32,11 @@ public class AgreementTermsByUserRequestDto {
 
         @JsonProperty("is_agreed")
         private boolean isAgreed;
+
+        /**
+         * LUT-950 (선택): 동의할 때 화면에 보여 준 약관 언어 — 약관 목록 응답의 {@code content_locale}. 화면 언어
+         * 5개(ko·en·ja·ar·zh) 밖이면 기록하지 않는다. 구 웹·구 앱은 보내지 않는다.
+         */
+        private String locale;
     }
 }

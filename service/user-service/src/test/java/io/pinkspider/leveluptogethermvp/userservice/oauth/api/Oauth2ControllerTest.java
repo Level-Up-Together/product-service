@@ -510,6 +510,15 @@ class Oauth2ControllerTest {
                                                                                 "agreed_terms[].is_agreed")
                                                                         .type(JsonFieldType.BOOLEAN)
                                                                         .description("동의 여부"),
+                                                                fieldWithPath(
+                                                                                "agreed_terms[].locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "LUT-950 (선택): 동의할"
+                                                                                    + " 때 보여 준 약관"
+                                                                                    + " 언어 — 약관 목록의"
+                                                                                    + " content_locale")
+                                                                        .optional(),
                                                                 fieldWithPath("device_type")
                                                                         .type(JsonFieldType.STRING)
                                                                         .description(

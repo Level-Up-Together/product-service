@@ -62,6 +62,27 @@ public class TermVersion extends LocalDateTimeBaseEntity {
     @Column(name = "content", columnDefinition = "text")
     private String content;
 
+    // LUT-950: 본문 번역본 (한국어 content 가 정본, NULL = 번역 없음). 게시 뒤에는 content 처럼 바꿀 수 없다.
+    @Lob
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "content_en", columnDefinition = "text")
+    private String contentEn;
+
+    @Lob
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "content_ja", columnDefinition = "text")
+    private String contentJa;
+
+    @Lob
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "content_ar", columnDefinition = "text")
+    private String contentAr;
+
+    @Lob
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
+    @Column(name = "content_zh", columnDefinition = "text")
+    private String contentZh;
+
     @CreatedBy
     @Column(name = "created_by")
     @Comment("생성자")
