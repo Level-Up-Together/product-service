@@ -55,21 +55,21 @@ class GuestInquiryRateLimiterTest {
             int ipPerHour, int ipPerDay, int emailPerHour, int emailPerDay) {
         return limiter(
                 new GuestInquiryRateLimiter.Limits(
-                        ipPerHour, ipPerDay, OFF, OFF, emailPerHour, emailPerDay, OFF, OFF));
+                        ipPerHour, ipPerDay, OFF, OFF, emailPerHour, emailPerDay, OFF, OFF, OFF));
     }
 
     /** 전체 상한만 보는 제한기 */
     private GuestInquiryRateLimiter totalLimiter(int totalPerHour, int totalPerDay) {
         return limiter(
                 new GuestInquiryRateLimiter.Limits(
-                        OFF, OFF, OFF, OFF, OFF, OFF, totalPerHour, totalPerDay));
+                        OFF, OFF, OFF, OFF, OFF, OFF, totalPerHour, totalPerDay, OFF));
     }
 
     /** 망 한도만 보는 제한기 */
     private GuestInquiryRateLimiter networkLimiter(int networkPerHour, int networkPerDay) {
         return limiter(
                 new GuestInquiryRateLimiter.Limits(
-                        OFF, OFF, networkPerHour, networkPerDay, OFF, OFF, OFF, OFF));
+                        OFF, OFF, networkPerHour, networkPerDay, OFF, OFF, OFF, OFF, OFF));
     }
 
     private GuestInquiryRateLimiter limiter(GuestInquiryRateLimiter.Limits limits) {
@@ -295,7 +295,9 @@ class GuestInquiryRateLimiterTest {
     @DisplayName("한 망이 한도를 넘겨 두드려도 전체 상한을 소진시키지 못한다")
     void blockedNetworkDoesNotBurnTotal() {
         GuestInquiryRateLimiter limiter =
-                limiter(new GuestInquiryRateLimiter.Limits(OFF, OFF, 2, OFF, OFF, OFF, 4, OFF));
+                limiter(
+                        new GuestInquiryRateLimiter.Limits(
+                                OFF, OFF, 2, OFF, OFF, OFF, 4, OFF, OFF));
 
         // 한 /24 가 주소·이메일을 바꿔 가며 200번 — 통과는 2건뿐
         int accepted = 0;
@@ -345,7 +347,9 @@ class GuestInquiryRateLimiterTest {
     @DisplayName("한 IP 가 한도를 넘겨 두드려도 전체 상한을 소진시키지 못한다")
     void blockedIpDoesNotBurnTotal() {
         GuestInquiryRateLimiter limiter =
-                limiter(new GuestInquiryRateLimiter.Limits(1, OFF, OFF, OFF, OFF, OFF, 3, OFF));
+                limiter(
+                        new GuestInquiryRateLimiter.Limits(
+                                1, OFF, OFF, OFF, OFF, OFF, 3, OFF, OFF));
 
         assertThat(limiter.allow(IP, "a@example.com")).isTrue();
         for (int i = 0; i < 50; i++) {
@@ -357,11 +361,19 @@ class GuestInquiryRateLimiterTest {
         assertThat(limiter.allow("198.51.100.2", "c@example.com")).isTrue();
     }
 
+    /** Redis 실패 때의 서버 안 상한만 보는 제한기 — IP 한도는 {@code ipPerHour} */
+    private GuestInquiryRateLimiter fallbackLimiter(int ipPerHour, int fallbackPerHour) {
+        return limiter(
+                new GuestInquiryRateLimiter.Limits(
+                        ipPerHour, OFF, OFF, OFF, OFF, OFF, OFF, OFF, fallbackPerHour));
+    }
+
     @Test
-    @DisplayName("Redis 가 실패하면 무제한으로 열지 않고 이 서버 안의 1시간 상한으로 받는다")
+    @DisplayName("Redis 가 실패하면 무제한으로 열지 않고 이 서버 안의 따로 둔 1시간 상한으로 받는다")
     void redisFailure_usesLocalLimit() {
         when(valueOps.increment(anyString())).thenThrow(new IllegalStateException("redis down"));
-        GuestInquiryRateLimiter limiter = totalLimiter(2, OFF);
+        // 전체 상한(OFF)이 아니라 따로 둔 상한 2 가 쓰인다
+        GuestInquiryRateLimiter limiter = fallbackLimiter(OFF, 2);
 
         assertThat(limiter.allow("198.51.100.1", "a@example.com")).isTrue();
         assertThat(limiter.allow("198.51.100.2", "b@example.com")).isTrue();
@@ -373,13 +385,48 @@ class GuestInquiryRateLimiterTest {
     }
 
     @Test
+    @DisplayName("Redis 실패 중에도 한 IP 가 서버 안 상한을 혼자 다 쓰지 못한다 — IPv6 는 /64 단위")
+    void redisFailure_perIpLimit() {
+        when(valueOps.increment(anyString())).thenThrow(new IllegalStateException("redis down"));
+        GuestInquiryRateLimiter limiter = fallbackLimiter(2, 5);
+
+        assertThat(limiter.allow(IP, "a@example.com")).isTrue();
+        assertThat(limiter.allow(IP, "b@example.com")).isTrue();
+        for (int i = 0; i < 20; i++) {
+            assertThat(limiter.allow(IP, "spam" + i + "@example.com")).isFalse();
+        }
+        // 막힌 요청은 서버 안 상한을 쓰지 않았다 — 남은 3건은 다른 IP 가 쓴다
+        assertThat(limiter.allow("2001:db8:1:1::1", "c@example.com")).isTrue();
+        assertThat(limiter.allow("2001:db8:1:1::2", "d@example.com")).isTrue();
+        assertThat(limiter.allow("2001:db8:1:1::3", "e@example.com")).isFalse();
+        assertThat(limiter.allow("198.51.100.9", "e@example.com")).isTrue();
+        // 상한 5건이 찼다
+        assertThat(limiter.allow("198.51.100.10", "f@example.com")).isFalse();
+
+        // 다음 시간 창에서 IP 별 횟수도 처음부터
+        now += HOUR;
+        assertThat(limiter.allow(IP, "g@example.com")).isTrue();
+    }
+
+    @Test
+    @DisplayName("Redis 실패 중 IP 를 모르는 요청은 서버 안 상한만 본다")
+    void redisFailure_unknownIp() {
+        when(valueOps.increment(anyString())).thenThrow(new IllegalStateException("redis down"));
+        GuestInquiryRateLimiter limiter = fallbackLimiter(1, 2);
+
+        assertThat(limiter.allow(null, "a@example.com")).isTrue();
+        assertThat(limiter.allow(null, "b@example.com")).isTrue();
+        assertThat(limiter.allow(null, "c@example.com")).isFalse();
+    }
+
+    @Test
     @DisplayName("Redis 가 횟수를 주지 않아도(null) 서버 안 상한으로 판단한다")
     void nullCount_usesLocalLimit() {
         when(valueOps.increment(anyString())).thenReturn(null);
-        GuestInquiryRateLimiter limiter = totalLimiter(1, OFF);
+        GuestInquiryRateLimiter limiter = fallbackLimiter(OFF, 1);
 
         assertThat(limiter.allow(IP, EMAIL)).isTrue();
-        assertThat(limiter.allow(IP, EMAIL)).isFalse();
+        assertThat(limiter.allow("198.51.100.1", EMAIL)).isFalse();
         verify(redis, never()).expire(anyString(), any(Duration.class));
     }
 }
