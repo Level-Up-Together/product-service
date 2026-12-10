@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build
 ./gradlew clean build
 
-# Run service + app tests (7,100+ — platform kernel/infra/saga 테스트는 platform 레포에서 별도 실행)
+# Run service + app tests (7,300+ — platform kernel/infra/saga 테스트는 platform 레포에서 별도 실행)
 ./gradlew test
 
 # Run tests by module
@@ -131,6 +131,12 @@ All REST endpoints return `ApiResult<T>`:
 `CustomException(code, messageKey)` — `RestExceptionHandler.resolveMessage()`가 `messageKey`로 MessageSource 조회, 없으면 원문
 반환.
 
+**피드 없음 404 · 볼 수 없는 피드 403** (LUT-954, `feedservice/api/exception/FeedExceptionHandler`): 플랫폼 `RestExceptionHandler`(HIGHEST_PRECEDENCE+1)는
+`CustomException` 을 500 + error 로그로 낸다(`AUTH_001` 만 401). 그래서 피드는 전용 예외 두 개를 `HIGHEST_PRECEDENCE` 어드바이스로 먼저 받는다(시즌 `BffSeasonExceptionHandler` 와 같은 구조, error 로그 없음).
+`FeedNotFoundException`(`000600` `error.feed.not_found`) → 404, `FeedAccessDeniedException`(`000720` `error.feed.access_denied`) → 403. 본문 `code`·`message` 는 예전과 같다(하위호환).
+예전엔 둘 다 500 이라 웹이 "없는 글"과 서버 오류를 구분하지 못했다. 피드 없음 8곳(`FeedQueryService` 3·`FeedCommandService` 5 — 상세·댓글 목록·좋아요·댓글 쓰기·삭제·공개범위 수정·어드민 조회/삭제)과
+`FeedAccessChecker.assertAccessible`(상세·댓글 목록·좋아요·댓글 쓰기·댓글 좋아요)이 이 예외를 던진다. 두 예외는 `CustomException` 을 상속하므로 예전처럼 잡던 코드는 그대로 동작한다.
+
 **ApiStatus 코드 규칙** (6자리: 서비스 2자리 + 카테고리 2자리 + 일련번호 2자리):
 
 | 서비스                  | 접두사 | 서비스                  | 접두사 |
@@ -151,12 +157,12 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 288    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,009  | all service unit + controller tests (2026-12-08)              |
-| `app`             | 120    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크 (2026-12-08) |
+| `service`         | 7,197  | all service unit + controller tests, 12개 skipped (2026-12-10) |
+| `app`             | 126    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-10) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
-두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-08 기준 INSTRUCTION 94.5% /
-BRANCH 90.5%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하므로 새 조건 로직에는 양쪽 경로 테스트를 함께 작성할 것.
+두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-10 기준 INSTRUCTION 94.61% /
+BRANCH 90.70%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하므로 새 조건 로직에는 양쪽 경로 테스트를 함께 작성할 것.
 분기 공략 시 `jacocoTestReport.xml`의 `<line nr mb cb>`(mb=미커버 분기 수)로 정확한 라인을 찾을 수 있다. app 모듈의 75% 룰은
 `check` 미연결·측정 대상 없음(무효).
 
@@ -377,8 +383,8 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   길드 글·댓글 수정/삭제(사용자·어드민 소프트/영구), 길드 이름·소개 수정(값이 바뀔 때만)·해체(`dissolveGuild`·마지막 마스터 탈퇴), 미션 제목·설명 수정(바뀔 때만, 사용자·어드민)·삭제, 길드 채팅·DM 삭제.
   **원문을 지우거나 고치는 곳을 새로 만들면 이 이벤트를 낼 것.** 새 번역 대상(`ContentType` 추가)도 같다.
 - **원문 없는 번역문 정리** (`translation/origin/TranslationOrphanCleanupService`, 스케줄러 매일 04:30 KST·ShedLock, `app.translation.orphan-cleanup.enabled` 기본 true·test false):
-  번역문이 있는 글 ID 를 종류별로 500개씩 훑어(`findContentIdsAfter` 커서), 원문을 가진 서비스의 `TranslationOriginLookup`(feed·guild·mission·chat 구현 — 정리가 다른 서비스 저장소를 직접 보지 않는다)이
-  "있다" 고 답하지 않은 글의 번역문을 지운다. 지운 것으로 보는 것: 행 없음(피드·DB 연쇄 삭제 댓글), `is_deleted`(댓글·길드 글·길드 댓글·미션·채팅·DM), 비활성 길드(해체). 확인이 실패한 종류는 건너뛴다(지우지 않는다).
+  번역문이 있는 글 ID 를 종류별로 500개씩 훑어(`findContentIdsAfter` 커서), 원문을 가진 서비스의 `TranslationOriginLookup`(구현 9개 — 탑 채팅 밖 모든 `ContentType`, 정리가 다른 서비스 저장소를 직접 보지 않는다)이
+  "있다" 고 답하지 않은 글의 번역문을 지운다. 지운 것으로 보는 것: 행 없음(피드·DB 연쇄 삭제 댓글·친구 요청·길드 초대·NPC 글), `is_deleted`(댓글·길드 글·길드 댓글·미션·채팅·DM), 비활성 길드(해체), 자기소개가 비었거나 탈퇴한 유저(자기소개). 선물 행은 회수·탈퇴 뒤에도 남아 번역문도 남는다. 확인이 실패한 종류는 건너뛴다(지우지 않는다).
   미션 삭제 때 피드 일괄 삭제(`deleteFeedsByMissionId`·`ByReferenceId`)처럼 지운 ID 를 모르는 경로는 이 정리가 맡는다. **탑 채팅**은 원문이 Redis 최근 50건뿐이라 확인할 수 없어 만든 지 7일 지난 번역문을 지운다(Redis 사본도 7일 TTL).
   배포 뒤 첫 실행이 이미 쌓인 번역문을 정리한다(따로 부르는 내부 API 없음). 새 번역 대상을 더하면 `TranslationOriginLookup` 구현도 더할 것(없으면 정리에서 빠진다).
 - 탈퇴는 글을 지우지 않는다(익명화) — 번역문도 원문을 따라 남는다. JPQL·커밋 뒤 실행은 app `TranslationOrphanCleanupIntegrationTest`(H2).
@@ -1030,7 +1036,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   에러)/`created_at`/`id` 3기준이 혼재했다. 어드민 응답의 `latest_version`만 id 최대값(DRAFT 포함, 작업 중 버전 노출용).
 - 유저 동의 저장(`agreementTermsByUser`)은 미게시 버전을 거부한다 (`error.terms.version.not_published`).
 - **다국어** (LUT-950, Flyway user `V1_2_1_001`, 설계 Notion "약관 다국어 지원 설계"): 한국어(`terms.title`·`term_versions.content`)가 **정본**, 번역은
-  `terms.title_en/ja/ar/zh`·`term_versions.content_en/ja/ar/zh`(NULL = 없음) — 같은 버전의 사본이라 게시 뒤 고정. **게시에는 영어 제목·본문 필수**
+  `terms.title_en/ja/ar/zh`·`term_versions.content_en/ja/ar/zh`(NULL = 없음) — 본문 번역은 같은 버전의 사본이라 게시 뒤 고정(제목 번역은 약관 행에 있어 한국어 제목처럼 언제든 수정). **게시에는 영어 제목·본문 필수**
   (`error.terms.version.english_required`), ja·ar·zh 는 선택. 공개 API `GET /terms/list`·pending·agreements 는 `lang` 쿼리(스토어 링크용) → `Accept-Language`
   언어로 `localized_title`(+ list 는 `localized_content`·`content_locale`·`is_translation`)을 싣는다 — 그 언어가 없으면 **영어 → 한국어**
   (`TermsLocalePolicy`, 공용 `LocaleUtils` 는 바로 한국어라 쓰지 않음). 기존 `term_title`·`content` 는 한국어 정본 그대로(의미 변경 없음).

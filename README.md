@@ -479,15 +479,15 @@ erDiagram
 # 빌드
 ./gradlew clean build
 
-# 전체 테스트 실행 (service + app, 약 7,100 tests — platform 테스트는 포함되지 않음)
+# 전체 테스트 실행 (service + app, 약 7,300 tests — platform 테스트는 포함되지 않음)
 ./gradlew test
 
-# 모듈별 테스트 실행 (platform 2026-12-06 · service/app 2026-12-08 기준)
+# 모듈별 테스트 실행 (platform 2026-12-06 · service/app 2026-12-10 기준)
 ./gradlew :level-up-together-platform:kernel:test   # 288 tests
 ./gradlew :level-up-together-platform:infra:test    # 98 tests (resolver/profanity 테스트는 service 모듈)
 ./gradlew :level-up-together-platform:saga:test     # 72 tests
-./gradlew :service:test                             # 7,009 tests
-./gradlew :app:test                                 # 120 tests (@SpringBootTest·통합·벤치마크, 일부 @Disabled)
+./gradlew :service:test                             # 7,197 tests (12개 skipped)
+./gradlew :app:test                                 # 126 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
 
 # 단일 테스트 클래스 실행 (모듈 지정)
 ./gradlew :service:test --tests "*.Oauth2ControllerTest"

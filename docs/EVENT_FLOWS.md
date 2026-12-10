@@ -1,7 +1,7 @@
 # Event-Driven 이벤트 흐름
 
 서비스 간 비동기 통신을 위한 `ApplicationEvent` + `@TransactionalEventListener(AFTER_COMMIT)` 흐름 정리.
-이벤트 레코드는 대부분 platform kernel `io.pinkspider.global.event`, 서비스 로컬 이벤트는 표에 (로컬)로 표기. 2026-12-08(`epic/v1.2.1`) 코드 기준.
+이벤트 레코드는 대부분 platform kernel `io.pinkspider.global.event`, 서비스 로컬 이벤트는 표에 (로컬)로 표기. 2026-12-10(`epic/v1.2.1`) 코드 기준.
 
 > **자동 피드 생성 축소 (QA-35)**: 칭호 획득/업적 달성/길드 가입/친구 추가/연속 출석 피드는 비활성화(`FeedProjectionEventListener` 핸들러가 로그만 남김). 레벨업/길드 레벨업 피드는 **10단위 마일스톤**(Lv 10, 20, 30…)에서만 생성. 길드 창설 피드는 **공개 길드만** (LUT-517).
 
@@ -95,6 +95,7 @@
 | MissionCommentService        | `MissionCommentDeletedEvent`       | `UserStatsCounterEventListener`      | commentsReceived 감소 — 작성 이벤트와 대칭 가드 (LUT-418) |
 | ReportService                | `ContentReportedEvent`             | `NotificationEventListener`          | 신고 접수 알림 — 피신고 유저 + (길드 콘텐츠 시) 길드마스터    |
 | AdminPushCampaignService     | `AdminPushCampaignCreatedEvent` (로컬) | `AdminPushCampaignDispatcher`    | 캠페인 이력 커밋 후 대상 유저별 `createNotification(ADMIN_PUSH)` — PENDING 아니면 스킵 (LUT-508) |
+| FeedCommandService·GuildPostService·GuildPostAdminInternalService·GuildService·GuildMemberService·MissionService·MissionAdminService·GuildChatService·GuildDirectMessageService·MyPageService | `TranslationInvalidatedEvent` (로컬, global `translation/event`) | `TranslationInvalidationListener` | 원문 글 삭제·수정 → 그 글의 번역문(`content_translation` 행 + Redis 키)을 `TranslationService.deleteTranslationCaches`(REQUIRES_NEW)로 삭제. 실패는 error 로그만 (LUT-947, 내는 곳 목록은 CLAUDE.md "콘텐츠 번역") |
 
 "차단 관계 스킵" = `NotificationEventListener.isBlockedInteraction` → `UserQueryFacade.isBlockedBetween` 양방향 판정 (LUT-367).
 
@@ -105,10 +106,10 @@
   `AdminPushCampaignDispatcher`, `GuildMissionEventListener`·`MissionStateHistoryEventListener`(+ `REQUIRES_NEW` `missionTransactionManager`).
 - **`@Async`(기본 executor)**: `UserSignedUpEventListener`.
 - **동기**(커밋 후 발행 스레드에서 실행): `FeedProjectionEventListener`, `ChatEventListener`, `HomeCacheEvictListener`, `UserLevelUpProfileSyncListener`,
-  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2).
+  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2), `TranslationInvalidationListener`(LUT-947).
 - **`fallbackExecution = true`**(트랜잭션 밖 발행도 실행): `FeedProjectionEventListener`(`TitleEquippedEvent` 제외), `ChatEventListener` 전부,
   `UserSignedUpEventListener`, `UserWithdrawnEventListener`(guild), `NotificationEventListener.handleContentReported`·`handleTowerFloorUnlocked`,
-  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부. 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
+  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부, `TranslationInvalidationListener`(LUT-947). 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
 - `UserLevelUpProfileSyncListener` 는 동기 AFTER_COMMIT 콜백 안(트랜잭션 동기화 해제 후)에서 `UserProfileChangedEvent` 를 발행한다. 수신 `*ProfileSnapshotEventListener` 4개는
   LUT-653(2026-11-02)부터 `fallbackExecution = true` 라 이 경로도 받는다 — 그 전엔 "활성 트랜잭션 없음"으로 **버려져** 레벨업 뒤 미션 댓글 `userLevel` 이 옛 값으로 남았다(dev 로그 재현 2026-10-28). 각 리스너 테스트가 어노테이션을 가드하고, app `UserLevelUpSnapshotSyncIntegrationTest` 가 실제 트랜잭션으로 "레벨업 → 미션 댓글 레벨 갱신" 을 확인한다. 이미 어긋난 행은 SQL 레포 1.1.4 V001 로 보정.
   **규칙**: AFTER_COMMIT 리스너 안에서 이벤트를 재발행하면 그 수신자는 반드시 `fallbackExecution = true` 여야 한다.
@@ -120,6 +121,8 @@
 - **완료한 수행 취소** (LUT-860): `MissionExecutionCancelService`·`MissionExecutionCancelTxService` 가 파사드 `cancelExperience`·`undoMissionCompletion`·`undoMissionPractice`·`cancelGuildMissionExperience` 를 직접 호출. 이벤트는 피드 삭제(`MissionFeedUnsharedEvent`)만.
 - **연속 실천 방어권 배치** (LUT-924): `PracticeShieldScheduler` → `PracticeShieldBatchService` 가 직접 방어권을 쓰고, 알림만 이벤트(`PracticeShieldUsedEvent`).
 - **가입 보상 성장의 새싹** (LUT-607): `UserSignedUpEventListener` 가 `LevelRewardItemService.grantOnSignup` 을 직접 호출, 알림만 이벤트(예전 LUT-593 의 레벨 5 레벨업 트리거는 없앴다).
+- **원문 없는 번역문 정리** (LUT-947): 지운 ID 를 모르는 경로(피드 일괄 삭제·DB 연쇄 삭제 댓글·친구 요청 거절 등)는 이벤트가 아니라 `TranslationOrphanCleanupScheduler`(매일 04:30 KST)가 서비스별 `TranslationOriginLookup` 에 물어 지운다.
+- **알림 문장 안 사용자 글 번역** (LUT-941): `NotificationEventListener` 가 `GuildDirectMessageEvent`·`GuildBulletinCreatedEvent`·`MissionCommentEvent`·`GuildInvitationEvent`·`ShopGiftReceivedEvent` 를 받을 때 `NotificationTextTranslator` 를 직접 불러 받는 사람 언어로 번역한다(이벤트 추가 없음).
 - **채팅 이미지 파일 삭제** (LUT-590): 이벤트가 아니라 `ChatImageService.deleteAfterCommit` 이 `TransactionSynchronization.afterCommit` 으로 처리.
 - **유저 일별 활동 수집** (LUT-598): 이벤트가 아니라 `UserActivityInterceptor` → `UserActivityRecorder.recordAsync`(`@Async`) 직접 호출.
 - **실시간 STOMP 전파**: 이벤트가 아니라 Redis pub/sub 퍼블리셔(afterCommit 발행) → 릴레이. CLAUDE.md "WebSocket 실시간 전파" 참조.
