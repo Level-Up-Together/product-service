@@ -36,6 +36,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedCommentLik
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedLike;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.ActivityType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
+import io.pinkspider.leveluptogethermvp.feedservice.domain.exception.FeedNotFoundException;
 import io.pinkspider.leveluptogethermvp.feedservice.infrastructure.ActivityFeedImageRepository;
 import io.pinkspider.leveluptogethermvp.feedservice.infrastructure.ActivityFeedRepository;
 import io.pinkspider.leveluptogethermvp.feedservice.infrastructure.FeedCommentLikeRepository;
@@ -181,11 +182,7 @@ public class FeedCommandService {
         ActivityFeed feed =
                 activityFeedRepository
                         .findById(feedId)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                        .orElseThrow(() -> new FeedNotFoundException());
 
         feedAccessChecker.assertAccessible(feed, userId);
 
@@ -275,11 +272,7 @@ public class FeedCommandService {
         ActivityFeed feed =
                 activityFeedRepository
                         .findById(feedId)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                        .orElseThrow(() -> new FeedNotFoundException());
 
         feedAccessChecker.assertAccessible(feed, userId);
 
@@ -641,11 +634,7 @@ public class FeedCommandService {
         ActivityFeed feed =
                 activityFeedRepository
                         .findById(feedId)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                        .orElseThrow(() -> new FeedNotFoundException());
 
         if (!feed.getUserId().equals(userId)) {
             throw new CustomException(
@@ -664,11 +653,7 @@ public class FeedCommandService {
         ActivityFeed feed =
                 activityFeedRepository
                         .findById(feedId)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                        .orElseThrow(() -> new FeedNotFoundException());
 
         if (!feed.getUserId().equals(userId)) {
             throw new CustomException(
@@ -1081,13 +1066,7 @@ public class FeedCommandService {
     @Transactional(transactionManager = "feedTransactionManager")
     public void deleteFeedByAdmin(Long id, String reason, String adminInfo) {
         ActivityFeed feed =
-                activityFeedRepository
-                        .findById(id)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                activityFeedRepository.findById(id).orElseThrow(() -> new FeedNotFoundException());
 
         log.info("Admin 피드 삭제: feedId={}, adminInfo={}, reason={}", id, adminInfo, reason);
         invalidateFeedTranslations(feed.getId());
