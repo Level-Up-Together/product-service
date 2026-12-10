@@ -401,7 +401,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 ## Browse-First (비로그인 열람) — QA-110/QA-111
 
 비로그인 상태에서도 홈/피드/길드의 GET 요청을 허용 (작성/수정/삭제는 인증 필요). `SecurityConfig`에서 `HttpMethod.GET`만 `permitAll`로 화이트리스트.
-예외: 탑(방문객)·NPC 쪽지·채팅 묶음 번역은 POST·DELETE 도 비로그인 허용이다(LUT-630·633·701·705·738·760·894 — 아래 두 번째 목록).
+예외: 탑(방문객)·NPC 쪽지·채팅 묶음 번역·고객 문의 접수는 POST·DELETE 도 비로그인 허용이다(LUT-630·633·701·705·738·760·894 — 아래 두 번째 목록).
 
 ```
 /api/v1/bff/home, /api/v1/bff/home/mvp (LUT-252), /api/v1/bff/guild/list, /api/v1/bff/guild/{guildId}
@@ -417,9 +417,10 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 /api/v1/bff/season/current, /api/v1/bff/season/{seasonId} (LUT-804)
 /api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/chat, /tower/chat/reactions,
 /tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
+/api/v1/support/inquiries/types (비로그인 문의 접수 폼)
 ```
 
-GET 이 아닌 비로그인 허용(방문객이 쓰는 탑·NPC 쪽지·채팅 묶음 번역):
+GET 이 아닌 비로그인 허용(방문객이 쓰는 탑·NPC 쪽지·채팅 묶음 번역, 고객 문의 접수):
 
 ```
 POST   /api/v1/tower/floors/*/enter, /tower/leave (LUT-630)
@@ -427,6 +428,7 @@ POST   /api/v1/tower/instances/*/chat, /tower/instances/*/reactions (LUT-633), /
 POST   /api/v1/tower/npcs/*/entries, /tower/npcs/entries/*/reports (LUT-760)
 DELETE /api/v1/tower/queue/* (LUT-701)
 POST   /api/v1/translations (LUT-894 — 탑 채팅 방문객)
+POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email 필수·IP/이메일 횟수 제한, 내 문의 목록·상세 GET 은 로그인 전용)
 ```
 
 - `GET /api/v1/guilds/my` 는 `{guildId}` permitAll 보다 **먼저** `authenticated()` 로 선언돼 있다(QA-201 — 리터럴 `my` 가 `{guildId}` 에 매칭돼 인증을 우회하던 문제).

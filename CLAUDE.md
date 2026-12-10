@@ -157,8 +157,8 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 288    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,197  | all service unit + controller tests, 12개 skipped (2026-12-10) |
-| `app`             | 126    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-10) |
+| `service`         | 7,242  | all service unit + controller tests, 12개 skipped (2026-12-10) |
+| `app`             | 128    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-10) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
 두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-10 기준 INSTRUCTION 94.61% /
@@ -1007,6 +1007,20 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 - **캐시**: `UserProfileInfo.countryCode`(공개 값)가 `userProfile`(5분)에 들어간다. 배포 시점엔 모두 null 이라 옛 캐시 JSON 의 빈 값이 맞는 값 — 키 버전 불필요. 참고로 이 캐시는 record 를 되살리지 못해(`NON_FINAL` 타입 정보) 실제로는 매번 원본 조회로 떨어진다(기존 동작).
 - **2단계**: 채팅·DM·친구·차단·받은 요청·통합 검색·길드 게시판/댓글·미션 댓글·가입 신청·길드 초대·받은 선물·홈/시즌 MVP·탑 채팅·NPC 쪽지. **필드 이름 = 그 객체의 닉네임 필드에서 `nickname` → `country_code`**(`sender_country_code`·`user_country_code`·`other_user_country_code`·`friend_country_code`·`requester_country_code`·`author_country_code`·`inviter/invitee_country_code`, `author_name` 옆은 `author_country_code`) — 웹과 약속한 규칙이라 새 곳도 따를 것.
   작성자가 여럿인 목록은 **스냅샷 컬럼 없이 조회 때 묶음**으로 읽는다 — `global/country/PublicCountryCodes.load(userQueryFacade, ids)` → `UserQueryFacade.getPublicCountryCodes`(platform kernel, product 는 `users` PK IN 한 번·500개씩, 켠 유저만 맵에). 실패하면 국기 없이 응답. 탑 채팅 이력(Redis)은 조회 때 다시 채운다. 홈·시즌 MVP 캐시는 `UserProfileChangedEvent` 에 비운다(`HomeCacheEvictListener.handleProfileChanged`). 알림 목록은 보낸 사람 필드가 없어 대상 아님.
+
+## 고객 문의 — 비로그인 접수 (supportservice)
+
+문의는 product 가 저장하지 않는다 — admin-service 로 넘겨 `admin_db.customer_inquiry` 에 쌓고, 답변도 어드민에서 한다(`AdminInquiryFeignClient`).
+
+- **비로그인도 접수한다**: 계정 문제(로그인 불가·탈퇴·결제)로 문의하는 사람은 로그인하지 못하는 경우가 많다. 문의 유형 `GET /api/v1/support/inquiries/types` 와 접수 `POST /api/v1/support/inquiries`
+  두 개만 비로그인 허용(`SecurityConfigPublicEndpointTest`), 내 문의 목록·상세(`GET /support/inquiries`·`/{id}`)는 로그인 전용.
+- **비로그인 접수** (`CustomerInquiryService.createGuestInquiry`): 요청 본문의 `email`(답변 받을 주소, 선택 필드)이 **필수**다. 순서 = 이메일 형식(254자 이하·주소 모양) 400 `000301` →
+  내용 5000자 초과 400 `000303` → 접수 횟수 429 `000302` → 어드민에 `X-User-Id` 없이 전달(어드민은 유저 ID 없이 저장, `guest: true`). 거절은 `GuestInquiryException` →
+  `GuestInquiryExceptionHandler`(이 컨트롤러 한정 `HIGHEST_PRECEDENCE` — 플랫폼은 `CustomException` 을 500 으로 낸다). 로그인 접수는 예전 그대로이고 본문 `email` 은 무시한다(계정 이메일 사용).
+- **접수 횟수 제한** (`GuestInquiryRateLimiter`, Redis 고정 창): 같은 IP 1시간 5건·하루 20건, 같은 이메일 1시간 3건·하루 10건(`app.support.guest-inquiry.{ip-per-hour,ip-per-day,email-per-hour,email-per-day}`).
+  IP 는 `ClientIpResolver`, 이메일은 키에 원문 대신 SHA-256 앞 32자리(소문자·공백 제거 후). 거절된 요청도 센다. Redis 장애 때는 통과(탑 방문객 제한과 같은 정책).
+- **답변은 이메일로**: 비로그인 문의는 알림을 받을 유저가 없어 답변을 등록해도 푸시(`INQUIRY_REPLIED`)가 나가지 않는다. **서버는 메일을 보내지 않는다**(메일 발송 기능이 없다) —
+  어드민 화면의 "메일로 보내기"(mailto)로 운영자가 자기 메일 앱에서 보낸다.
 
 ## 유저 차단
 
