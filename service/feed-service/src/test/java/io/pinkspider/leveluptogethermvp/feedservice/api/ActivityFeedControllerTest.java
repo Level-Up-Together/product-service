@@ -33,6 +33,8 @@ import io.pinkspider.leveluptogethermvp.feedservice.api.dto.GivenLikeResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.application.FeedCommandService;
 import io.pinkspider.leveluptogethermvp.feedservice.application.FeedQueryService;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedSearchType;
+import io.pinkspider.leveluptogethermvp.feedservice.domain.exception.FeedAccessDeniedException;
+import io.pinkspider.leveluptogethermvp.feedservice.domain.exception.FeedNotFoundException;
 import io.pinkspider.util.MockUtil;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -931,6 +933,46 @@ class ActivityFeedControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    // LUT-954: 없는 피드는 404, 볼 수 없는 피드는 403 — 본문 code·message 는 예전과 같다(예전엔 둘 다 500)
+    @Test
+    @DisplayName("GET /api/v1/feeds/{feedId} : 없는 피드 → 404 + 000600")
+    void getFeed_notFound_404() throws Exception {
+        when(feedQueryService.getFeed(anyLong(), any(), any()))
+                .thenThrow(new FeedNotFoundException());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get("/api/v1/feeds/{feedId}", 999L)
+                                .with(user(MOCK_USER_ID)))
+                .andExpect(MockMvcResultMatchers.status().isNotFound())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("000600"));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/feeds/{feedId} : 볼 수 없는 피드 → 403 + 000720")
+    void getFeed_accessDenied_403() throws Exception {
+        when(feedQueryService.getFeed(anyLong(), any(), any()))
+                .thenThrow(new FeedAccessDeniedException());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get("/api/v1/feeds/{feedId}", 7L)
+                                .with(user(MOCK_USER_ID)))
+                .andExpect(MockMvcResultMatchers.status().isForbidden())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("000720"));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/feeds/{feedId}/comments : 볼 수 없는 피드의 댓글 → 403")
+    void getComments_accessDenied_403() throws Exception {
+        when(feedQueryService.getComments(anyLong(), any(), anyInt(), anyInt(), any()))
+                .thenThrow(new FeedAccessDeniedException());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get("/api/v1/feeds/{feedId}/comments", 7L)
+                                .with(user(MOCK_USER_ID)))
+                .andExpect(MockMvcResultMatchers.status().isForbidden())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value("000720"));
     }
 
     @Test
