@@ -413,5 +413,5 @@ BFF 로 화면 데이터를 묶어 내리는 결정은 그대로다. 본문과 �
 
 - 컨트롤러는 4개다(`bffservice/api`). `BffHomeController`(`/api/v1/bff` — `/home`·`/home/mvp`·`/guild/{guildId}`·`/guild/list`·`/mission/today`·`/search`), `BffSeasonController`(`/api/v1/bff/season/current`·`/{seasonId}`), `BffTranslationController`(`POST /api/v1/translations`), `BffWidgetController`(`GET /api/v1/widget/summary`).
 - 홈은 카테고리를 `categoryIds`(여러 개)로 받는다. 예전 `categoryId` 하나는 `categoryIds` 가 비었을 때만 쓴다(`BffHomeService.resolveCategoryIds`). MVP 는 `/home/mvp` 로 따로 받는다.
-- `bffExecutor` 빈은 platform 레포 `infra` 의 `AsyncConfig` 에 있다. core 10·max 20·queue 50, 스레드 이름 `bff-home-` 이다. 거절된 작업은 `AsyncExecutionHandler` 가 error 로그만 남긴다(본문의 `CallerRunsPolicy` 가 아니다).
+- `bffExecutor` 빈은 platform 레포 `infra` 의 `AsyncConfig` 에 있다. core 10·max 20·queue 50, 스레드 이름 `bff-home-` 이다. 꽉 차서 거절된 작업은 platform `CallerRunsRejectedHandler` 가 요청 스레드에서 직접 실행한다(warn 로그) — 본문의 `CallerRunsPolicy` 와 같은 동작이다. 2026-12-10 까지는 `AsyncExecutionHandler` 가 로그만 남기고 작업을 버려, `join()` 으로 기다리는 요청이 끝나지 않을 수 있었다(LUT-957).
 - `BffHomeService`·`BffGuildService`·`BffMissionService` 는 `bffExecutor` 를 `ContentLocaleContextHolder.propagating(...)` 으로 감싼다. 감싸지 않으면 작업 스레드가 `X-Content-Language` 값을 잃어 오류 없이 Accept-Language 로 번역한다.
