@@ -486,8 +486,8 @@ erDiagram
 ./gradlew :level-up-together-platform:kernel:test   # 288 tests
 ./gradlew :level-up-together-platform:infra:test    # 98 tests (resolver/profanity 테스트는 service 모듈)
 ./gradlew :level-up-together-platform:saga:test     # 72 tests
-./gradlew :service:test                             # 7,197 tests (12개 skipped)
-./gradlew :app:test                                 # 126 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
+./gradlew :service:test                             # 7,242 tests (12개 skipped)
+./gradlew :app:test                                 # 128 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
 
 # 단일 테스트 클래스 실행 (모듈 지정)
 ./gradlew :service:test --tests "*.Oauth2ControllerTest"
@@ -682,7 +682,8 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 
 ### 고객 지원 / 신고 (Support Service)
 
-- **1:1 문의** (`CustomerInquiryController`) — 문의 등록, 어드민 답변 시 사용자 푸시 + in-app 알림
+- **1:1 문의** (`CustomerInquiryController`) — 문의 등록, 어드민 답변 시 사용자 푸시 + in-app 알림.
+  비로그인도 접수한다 — 답변 받을 이메일 필수, 같은 IP·이메일 접수 횟수 제한, 답변은 운영자가 이메일로 보낸다(푸시 없음)
 - **신고 처리** (`ReportController`)
   - `POST /api/v1/reports` — 신고 접수
   - `GET /api/v1/reports/check` — 처리 대기 여부 확인
@@ -692,7 +693,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
     - 경고 누적 3회 → 자동 30일 정지, 정지 누적 3회 → 영구강퇴 (임계값·기간은 admin-service 가 요청에 담아 보내는 값)
     - 경고·정지·영구강퇴 결과는 사용자에게 알림 발송 (길드 차단·콘텐츠 삭제는 알림 없음)
     - 상세 워크플로우: [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "신고 처리 워크플로우"
-- **1:1 문의 API** — `POST /api/v1/support/inquiries`(등록), `GET`(내 문의 목록), `GET /{id}`(상세), `GET /types`(문의 유형)
+- **1:1 문의 API** — `POST /api/v1/support/inquiries`(등록, 비로그인 허용 — 그때는 `email` 필수), `GET`(내 문의 목록), `GET /{id}`(상세), `GET /types`(문의 유형, 비로그인 허용)
 
 ### 국제화 (Internationalization)
 

@@ -1,10 +1,14 @@
 package io.pinkspider.leveluptogethermvp.supportservice.api;
 
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
@@ -16,6 +20,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import io.pinkspider.global.component.LmObjectMapper;
+import io.pinkspider.global.web.ClientIpResolver;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.supportservice.api.dto.InquiryCreateRequest;
 import io.pinkspider.leveluptogethermvp.supportservice.api.dto.InquiryResponse;
@@ -23,12 +28,14 @@ import io.pinkspider.leveluptogethermvp.supportservice.api.dto.InquiryStatus;
 import io.pinkspider.leveluptogethermvp.supportservice.api.dto.InquiryType;
 import io.pinkspider.leveluptogethermvp.supportservice.api.dto.InquiryTypeOption;
 import io.pinkspider.leveluptogethermvp.supportservice.application.CustomerInquiryService;
+import io.pinkspider.leveluptogethermvp.supportservice.application.GuestInquiryException;
 import io.pinkspider.leveluptogethermvp.supportservice.core.feignclient.AdminInquiryPageApiResponse;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
@@ -64,6 +71,8 @@ class CustomerInquiryControllerTest {
     private final LmObjectMapper objectMapper = new LmObjectMapper();
 
     @MockitoBean private CustomerInquiryService customerInquiryService;
+
+    @MockitoBean private ClientIpResolver clientIpResolver;
 
     private static final String MOCK_USER_ID = "test-user-123";
 
@@ -111,7 +120,13 @@ class CustomerInquiryControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("Customer Inquiry")
-                                                        .description("새 문의 등록 (JWT 토큰 인증 필요)")
+                                                        .description(
+                                                                "새 문의 등록. 비로그인도 접수한다 — 그때는 email(답변"
+                                                                    + " 받을 주소)이 필수이고 답변은 이메일로 보낸다."
+                                                                    + " 비로그인 거절: 이메일 없음·형식 오류 400"
+                                                                    + " 000301, 접수 횟수 초과 429"
+                                                                    + " 000302, 내용 5000자 초과 400"
+                                                                    + " 000303")
                                                         .requestFields(
                                                                 fieldWithPath("title")
                                                                         .type(JsonFieldType.STRING)
@@ -129,7 +144,17 @@ class CustomerInquiryControllerTest {
                                                                                     + " SUGGESTION,"
                                                                                     + " GUILD,"
                                                                                     + " MISSION,"
-                                                                                    + " OTHER)"))
+                                                                                    + " OTHER)"),
+                                                                fieldWithPath("email")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "답변 받을 이메일 (최대"
+                                                                                    + " 254자) —"
+                                                                                    + " 비로그인 접수에서만"
+                                                                                    + " 쓰고 그때는 필수."
+                                                                                    + " 로그인 유저가 보내면"
+                                                                                    + " 무시한다")
+                                                                        .optional())
                                                         .responseFields(
                                                                 fieldWithPath("code")
                                                                         .type(JsonFieldType.STRING)
@@ -459,5 +484,145 @@ class CustomerInquiryControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/support/inquiries : 비로그인은 이메일과 함께 접수한다")
+    void createGuestInquiryTest() throws Exception {
+        InquiryCreateRequest request =
+                InquiryCreateRequest.builder()
+                        .title("로그인이 안 돼요")
+                        .content("구글 로그인이 계속 실패합니다.")
+                        .inquiryType(InquiryType.ACCOUNT)
+                        .email("guest@example.com")
+                        .build();
+        when(clientIpResolver.resolve(any())).thenReturn("203.0.113.7");
+        when(customerInquiryService.createGuestInquiry(
+                        any(InquiryCreateRequest.class), eq("203.0.113.7")))
+                .thenReturn(createMockInquiryResponse());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/support/inquiries")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.id").value(1));
+
+        ArgumentCaptor<InquiryCreateRequest> captor =
+                ArgumentCaptor.forClass(InquiryCreateRequest.class);
+        verify(customerInquiryService).createGuestInquiry(captor.capture(), eq("203.0.113.7"));
+        assertThat(captor.getValue().getEmail()).isEqualTo("guest@example.com");
+        // 로그인 접수 경로는 타지 않는다
+        verify(customerInquiryService, never()).createInquiry(any(), any());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/support/inquiries : 로그인 유저는 이메일을 보내도 로그인 접수 경로를 탄다")
+    void createInquiry_loggedInWithEmail_usesLoggedInPath() throws Exception {
+        InquiryCreateRequest request =
+                InquiryCreateRequest.builder()
+                        .title("앱이 자꾸 튕겨요")
+                        .content("내용")
+                        .inquiryType(InquiryType.BUG)
+                        .email("other@example.com")
+                        .build();
+        when(customerInquiryService.createInquiry(anyString(), any(InquiryCreateRequest.class)))
+                .thenReturn(createMockInquiryResponse());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/support/inquiries")
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(MockMvcResultMatchers.status().isOk());
+
+        verify(customerInquiryService).createInquiry(eq(MOCK_USER_ID), any());
+        verify(customerInquiryService, never()).createGuestInquiry(any(), any());
+    }
+
+    @Test
+    @DisplayName("비로그인 접수에 이메일이 없으면 400 000301")
+    void createGuestInquiry_emailRequired() throws Exception {
+        when(customerInquiryService.createGuestInquiry(any(), any()))
+                .thenThrow(GuestInquiryException.emailRequired());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/support/inquiries")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"title\":\"제목\",\"content\":\"내용\","
+                                                + "\"inquiry_type\":\"ACCOUNT\"}"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.code")
+                                .value(GuestInquiryException.CODE_EMAIL_REQUIRED))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("비로그인 접수 횟수를 넘으면 429 000302")
+    void createGuestInquiry_rateLimited() throws Exception {
+        when(customerInquiryService.createGuestInquiry(any(), any()))
+                .thenThrow(GuestInquiryException.rateLimited());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/support/inquiries")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"title\":\"제목\",\"content\":\"내용\","
+                                                + "\"inquiry_type\":\"ACCOUNT\","
+                                                + "\"email\":\"guest@example.com\"}"))
+                .andExpect(MockMvcResultMatchers.status().isTooManyRequests())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.code")
+                                .value(GuestInquiryException.CODE_RATE_LIMITED));
+    }
+
+    @Test
+    @DisplayName("비로그인 접수 내용이 너무 길면 400 000303")
+    void createGuestInquiry_contentTooLong() throws Exception {
+        when(customerInquiryService.createGuestInquiry(any(), any()))
+                .thenThrow(GuestInquiryException.contentTooLong());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/support/inquiries")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"title\":\"제목\",\"content\":\"내용\","
+                                                + "\"inquiry_type\":\"ACCOUNT\","
+                                                + "\"email\":\"guest@example.com\"}"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.code")
+                                .value(GuestInquiryException.CODE_CONTENT_TOO_LONG));
+    }
+
+    @Test
+    @DisplayName("이메일이 254자를 넘으면 서비스까지 가지 않고 400")
+    void createInquiry_emailTooLong_rejectedByValidation() throws Exception {
+        String email = "a".repeat(243) + "@example.com"; // 255자
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post("/api/v1/support/inquiries")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"title\":\"제목\",\"content\":\"내용\","
+                                                + "\"inquiry_type\":\"ACCOUNT\",\"email\":\""
+                                                + email
+                                                + "\"}"))
+                .andExpect(MockMvcResultMatchers.status().isBadRequest());
+
+        verify(customerInquiryService, never()).createGuestInquiry(any(), any());
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/support/inquiries/types : 비로그인도 문의 유형을 받는다")
+    void getInquiryTypes_withoutLogin() throws Exception {
+        when(customerInquiryService.getInquiryTypeOptions())
+                .thenReturn(new InquiryTypeOption[] {InquiryTypeOption.from(InquiryType.ACCOUNT)});
+
+        mockMvc.perform(RestDocumentationRequestBuilders.get("/api/v1/support/inquiries/types"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value[0].value").value("ACCOUNT"));
     }
 }

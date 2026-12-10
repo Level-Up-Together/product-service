@@ -274,6 +274,14 @@ public class SecurityConfig {
                                                 "/api/v1/rankings/level",
                                                 "/api/v1/rankings/level/**")
                                         .permitAll()
+                                        // 고객 문의 — 비로그인도 접수한다(로그인하지 못하는 계정 문제 문의).
+                                        // 문의 유형 조회와 접수만 연다. 내 문의 목록·상세(GET)는 인증 유지.
+                                        .requestMatchers(
+                                                HttpMethod.GET, "/api/v1/support/inquiries/types")
+                                        .permitAll()
+                                        .requestMatchers(
+                                                HttpMethod.POST, "/api/v1/support/inquiries")
+                                        .permitAll()
                                         // LUT-350: 비로그인 상점 열람 (레벨 1 = COMMON 기준가).
                                         // 구매는 POST 라 여기 걸리지 않고 인증이 유지된다.
                                         // LUT-629: 탑 층 목록 — 비로그인 열람 허용(방문객 입구)

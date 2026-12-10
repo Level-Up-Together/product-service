@@ -115,7 +115,8 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/tower/floors/1/instances", // LUT-738
                 "/api/v1/tower/npcs/1/entries/random", // LUT-760
                 "/api/v1/shop-items", // LUT-350
-                "/api/v1/diamond-bundles" // LUT-356
+                "/api/v1/diamond-bundles", // LUT-356
+                "/api/v1/support/inquiries/types" // 비로그인 문의 접수 폼의 문의 유형
             })
     void 익명_GET_은_401_이_아니어야_한다(String path) throws Exception {
         int status = mockMvc.perform(get(path)).andReturn().getResponse().getStatus();
@@ -144,7 +145,10 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/diamonds/me", // LUT-356: 잔액은 개인 데이터 — 묶음상품 permitAll 이 새지 않는지
                 "/api/v1/tower/me", // LUT-713: 내 자리는 로그인 유저만 — 탑 공개 GET 이 새지 않는지
                 // LUT-887: 받은 선물은 개인 데이터 — 상점 목록 공개 GET 이 새지 않는지
-                "/api/v1/shop/gifts/received/unopened"
+                "/api/v1/shop/gifts/received/unopened",
+                // 내 문의 목록·상세는 로그인 유저만 — 문의 유형 GET·접수 POST 공개가 새지 않는지
+                "/api/v1/support/inquiries",
+                "/api/v1/support/inquiries/1"
             })
     void 익명_GET_은_401_이어야_한다(String path) throws Exception {
         int status = mockMvc.perform(get(path)).andReturn().getResponse().getStatus();
@@ -258,6 +262,22 @@ class SecurityConfigPublicEndpointTest {
         int status = mockMvc.perform(post(path)).andReturn().getResponse().getStatus();
         Assertions.assertThat(status)
                 .as("%s 는 방문객(비로그인) 입장/퇴장이 허용돼야 한다 (LUT-630 permitAll POST 누락 의심)", path)
+                .isNotEqualTo(401);
+    }
+
+    /**
+     * 고객 문의 접수는 비로그인도 한다 — 로그인하지 못하는 계정 문제로 문의하는 사람이 있다. 이메일 필수·횟수 제한은 서비스가 본다(400 {@code
+     * 000301}·429 {@code 000302}).
+     */
+    @Test
+    void 문의_접수_익명_POST_는_401_이_아니어야_한다() throws Exception {
+        int status =
+                mockMvc.perform(post("/api/v1/support/inquiries"))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+        Assertions.assertThat(status)
+                .as("비로그인 문의 접수가 허용돼야 한다 (SecurityConfig permitAll POST 누락 의심)")
                 .isNotEqualTo(401);
     }
 
