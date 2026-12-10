@@ -428,7 +428,7 @@ POST   /api/v1/tower/instances/*/chat, /tower/instances/*/reactions (LUT-633), /
 POST   /api/v1/tower/npcs/*/entries, /tower/npcs/entries/*/reports (LUT-760)
 DELETE /api/v1/tower/queue/* (LUT-701)
 POST   /api/v1/translations (LUT-894 — 탑 채팅 방문객)
-POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email 필수·IP/이메일 횟수 제한, 내 문의 목록·상세 GET 은 로그인 전용)
+POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email 필수·IP/이메일/전체 횟수 제한, 내 문의 목록·상세 GET 은 로그인 전용)
 ```
 
 - `GET /api/v1/guilds/my` 는 `{guildId}` permitAll 보다 **먼저** `authenticated()` 로 선언돼 있다(QA-201 — 리터럴 `my` 가 `{guildId}` 에 매칭돼 인증을 우회하던 문제).

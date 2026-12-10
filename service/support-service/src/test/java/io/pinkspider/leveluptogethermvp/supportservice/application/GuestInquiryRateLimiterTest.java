@@ -48,10 +48,28 @@ class GuestInquiryRateLimiterTest {
                 .thenAnswer(inv -> counters.merge(inv.getArgument(0), 1L, Long::sum));
     }
 
+    /** 전체 상한은 걸리지 않게 크게 둔 제한기 — IP·이메일 한도만 본다 */
     private GuestInquiryRateLimiter limiter(
             int ipPerHour, int ipPerDay, int emailPerHour, int emailPerDay) {
+        return limiter(ipPerHour, ipPerDay, emailPerHour, emailPerDay, 10_000, 10_000);
+    }
+
+    private GuestInquiryRateLimiter limiter(
+            int ipPerHour,
+            int ipPerDay,
+            int emailPerHour,
+            int emailPerDay,
+            int totalPerHour,
+            int totalPerDay) {
         return new GuestInquiryRateLimiter(
-                redis, ipPerHour, ipPerDay, emailPerHour, emailPerDay, () -> now);
+                redis,
+                ipPerHour,
+                ipPerDay,
+                emailPerHour,
+                emailPerDay,
+                totalPerHour,
+                totalPerDay,
+                () -> now);
     }
 
     @Test
@@ -62,8 +80,8 @@ class GuestInquiryRateLimiterTest {
         assertThat(limiter.allow(IP, EMAIL)).isTrue();
         assertThat(limiter.allow(IP, EMAIL)).isTrue();
 
-        // IP 시간·IP 하루·이메일 시간·이메일 하루 = 키 4개
-        assertThat(counters).hasSize(4);
+        // IP 시간·IP 하루·이메일 시간·이메일 하루·전체 시간·전체 하루 = 키 6개
+        assertThat(counters).hasSize(6);
         assertThat(counters.values()).containsOnly(2L);
         verify(redis)
                 .expire(
@@ -153,7 +171,7 @@ class GuestInquiryRateLimiterTest {
         assertThat(limiter.allow(" ", EMAIL)).isTrue();
         assertThat(limiter.allow(null, EMAIL)).isFalse();
 
-        assertThat(counters.keySet()).allMatch(k -> k.startsWith("support:guest-inquiry:email:"));
+        assertThat(counters.keySet()).noneMatch(k -> k.startsWith("support:guest-inquiry:ip:"));
     }
 
     @Test
@@ -163,7 +181,11 @@ class GuestInquiryRateLimiterTest {
 
         assertThat(limiter.allow(IP, EMAIL)).isFalse();
 
-        assertThat(counters.keySet()).noneMatch(k -> k.startsWith("support:guest-inquiry:email:"));
+        assertThat(counters.keySet())
+                .noneMatch(
+                        k ->
+                                k.startsWith("support:guest-inquiry:email:")
+                                        || k.startsWith("support:guest-inquiry:total"));
     }
 
     @Test
@@ -179,20 +201,103 @@ class GuestInquiryRateLimiterTest {
     }
 
     @Test
-    @DisplayName("Redis 가 실패하면 통과시킨다")
-    void failOpen() {
-        when(valueOps.increment(anyString())).thenThrow(new IllegalStateException("redis down"));
+    @DisplayName("IPv6 는 앞 64비트가 같으면 같은 IP 로 센다 — 뒷자리를 바꿔도 한도에 걸린다")
+    void ipv6SharesPrefix() {
+        GuestInquiryRateLimiter limiter = limiter(2, 100, 100, 100);
 
-        assertThat(limiter(5, 20, 3, 10).allow(IP, EMAIL)).isTrue();
+        assertThat(limiter.allow("2001:db8:1234:5678::1", "a@example.com")).isTrue();
+        assertThat(limiter.allow("2001:db8:1234:5678:aaaa:bbbb:cccc:dddd", "b@example.com"))
+                .isTrue();
+        assertThat(limiter.allow("2001:db8:1234:5678:ffff::9", "c@example.com")).isFalse();
+        // 다른 /64 는 따로 센다
+        assertThat(limiter.allow("2001:db8:1234:5679::1", "c@example.com")).isTrue();
+    }
+
+    @Test
+    @DisplayName("ipKey — IPv4 는 그대로, IPv6 는 /64, IPv4 를 감싼 IPv6 는 IPv4 로, 못 푸는 값은 원문(길이 제한)")
+    void ipKey() {
+        assertThat(GuestInquiryRateLimiter.ipKey(" 203.0.113.7 ")).isEqualTo("203.0.113.7");
+        assertThat(GuestInquiryRateLimiter.ipKey("2001:db8:1234:5678::1"))
+                .isEqualTo("20010db812345678/64");
+        assertThat(GuestInquiryRateLimiter.ipKey("2001:DB8:1234:5678:AAAA:BBBB:CCCC:DDDD"))
+                .isEqualTo("20010db812345678/64");
+        assertThat(GuestInquiryRateLimiter.ipKey("fe80::1%en0")).isEqualTo("fe80000000000000/64");
+        assertThat(GuestInquiryRateLimiter.ipKey("::1")).isEqualTo("0000000000000000/64");
+        assertThat(GuestInquiryRateLimiter.ipKey("::ffff:203.0.113.7")).isEqualTo("203.0.113.7");
+        // 주소로 풀 수 없는 값 — 예외 없이 원문을 쓴다
+        assertThat(GuestInquiryRateLimiter.ipKey("1.2.3.4:8080")).isEqualTo("1.2.3.4:8080");
+        assertThat(GuestInquiryRateLimiter.ipKey("not:an:ip")).isEqualTo("not:an:ip");
+        assertThat(GuestInquiryRateLimiter.ipKey("x".repeat(200))).hasSize(64);
+    }
+
+    @Test
+    @DisplayName("IP 와 이메일을 매번 바꿔도 비로그인 접수 전체의 1시간 상한에 걸린다")
+    void totalPerHour() {
+        GuestInquiryRateLimiter limiter = limiter(100, 100, 100, 100, 3, 100);
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(limiter.allow("198.51.100." + i, "user" + i + "@example.com")).isTrue();
+        }
+        assertThat(limiter.allow("198.51.100.99", "another@example.com")).isFalse();
+
+        now += HOUR;
+        assertThat(limiter.allow("198.51.100.99", "another@example.com")).isTrue();
+    }
+
+    @Test
+    @DisplayName("비로그인 접수 전체의 하루 상한에 걸리면 시간 창이 바뀌어도 막는다")
+    void totalPerDay() {
+        now = (now / DAY) * DAY;
+        GuestInquiryRateLimiter limiter = limiter(100, 100, 100, 100, 100, 2);
+
+        assertThat(limiter.allow("198.51.100.1", "a@example.com")).isTrue();
+        now += HOUR;
+        assertThat(limiter.allow("198.51.100.2", "b@example.com")).isTrue();
+        now += HOUR;
+        assertThat(limiter.allow("198.51.100.3", "c@example.com")).isFalse();
+
+        now += DAY;
+        assertThat(limiter.allow("198.51.100.3", "c@example.com")).isTrue();
+    }
+
+    @Test
+    @DisplayName("한 IP 가 한도를 넘겨 두드려도 전체 상한을 소진시키지 못한다")
+    void blockedIpDoesNotBurnTotal() {
+        GuestInquiryRateLimiter limiter = limiter(1, 100, 100, 100, 3, 100);
+
+        assertThat(limiter.allow(IP, "a@example.com")).isTrue();
+        for (int i = 0; i < 50; i++) {
+            assertThat(limiter.allow(IP, "spam" + i + "@example.com")).isFalse();
+        }
+
+        // 전체 횟수는 통과한 1건뿐 — 다른 사람은 계속 접수한다
+        assertThat(limiter.allow("198.51.100.1", "b@example.com")).isTrue();
+        assertThat(limiter.allow("198.51.100.2", "c@example.com")).isTrue();
+    }
+
+    @Test
+    @DisplayName("Redis 가 실패하면 무제한으로 열지 않고 이 서버 안의 1시간 상한으로 받는다")
+    void redisFailure_usesLocalLimit() {
+        when(valueOps.increment(anyString())).thenThrow(new IllegalStateException("redis down"));
+        GuestInquiryRateLimiter limiter = limiter(5, 20, 3, 10, 2, 100);
+
+        assertThat(limiter.allow("198.51.100.1", "a@example.com")).isTrue();
+        assertThat(limiter.allow("198.51.100.2", "b@example.com")).isTrue();
+        assertThat(limiter.allow("198.51.100.3", "c@example.com")).isFalse();
+
+        now += HOUR;
+        assertThat(limiter.allow("198.51.100.3", "c@example.com")).isTrue();
         verify(redis, never()).expire(anyString(), any(Duration.class));
     }
 
     @Test
-    @DisplayName("Redis 가 횟수를 주지 않으면(null) 막지 않는다")
-    void nullCount() {
+    @DisplayName("Redis 가 횟수를 주지 않아도(null) 서버 안 상한으로 판단한다")
+    void nullCount_usesLocalLimit() {
         when(valueOps.increment(anyString())).thenReturn(null);
+        GuestInquiryRateLimiter limiter = limiter(5, 20, 3, 10, 1, 100);
 
-        assertThat(limiter(1, 1, 1, 1).allow(IP, EMAIL)).isTrue();
+        assertThat(limiter.allow(IP, EMAIL)).isTrue();
+        assertThat(limiter.allow(IP, EMAIL)).isFalse();
         verify(redis, never()).expire(anyString(), any(Duration.class));
     }
 }
