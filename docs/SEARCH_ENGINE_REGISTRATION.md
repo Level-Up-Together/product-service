@@ -66,7 +66,7 @@ Google 등록 기록
 |---|---|
 | 등록 흔적 | 없음. DNS TXT 레코드(도메인에 붙이는 확인용 글자) 없음. 웹 코드에 확인용 메타 태그·파일 없음. Search Console 에 도메인 속성이 추가만 돼 있고 "확인 안됨"이었다 (→ 같은 날 Google 등록, 위 "진행 현황") |
 | `robots.txt` | 200. 전체 허용, `/api/` 만 차단, 사이트맵 주소 포함 (웹 `src/app/robots.ts`) |
-| 사이트맵 `sitemap.xml` | 200. `/` 1개만 (웹 `src/app/sitemap.ts`) → LUT-799 로 5개(`/` + 언어별 4개, 대체 언어 링크 포함. 운영 배포 뒤 반영) |
+| 사이트맵 `sitemap.xml` | 200. `/` 1개만 (웹 `src/app/sitemap.ts`) → LUT-799 로 5개(`/` + 언어별 4개, 대체 언어 링크 포함) → LUT-920 로 6개(`/zh` 추가) |
 | 랜딩 언어 | 같은 주소가 요청 헤더 `Accept-Language` 에 따라 ko·en·ja 로 바뀐다. 헤더 없이 오면 영어 |
 | hreflang(언어별 페이지를 서로 이어 주는 표시) | 없음 → LUT-799 로 추가(운영 배포 뒤 반영) |
 | canonical(대표 주소 표시) | 랜딩에 `https://level-up-together.com` |
