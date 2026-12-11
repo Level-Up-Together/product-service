@@ -132,6 +132,7 @@ class MyPageControllerTest {
                 UserInfo.builder()
                         .startDate(LocalDate.of(2024, 1, 1))
                         .daysSinceJoined(365L)
+                        .totalAttendanceDays(365L)
                         .clearedMissionsCount(50)
                         .clearedMissionBooksCount(5)
                         .rankingPercentile(15.5)
@@ -390,7 +391,18 @@ class MyPageControllerTest {
                                                                 fieldWithPath(
                                                                                 "value.user_info.days_since_joined")
                                                                         .type(JsonFieldType.NUMBER)
-                                                                        .description("가입 후 일수"),
+                                                                        .description(
+                                                                                "함께한 일수 — 실제 출석한 날"
+                                                                                        + " 수"),
+                                                                fieldWithPath(
+                                                                                "value.user_info.total_attendance_days")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "총 출석 — 출석한 날의 누적"
+                                                                                    + " 수(끊겨도 줄지"
+                                                                                    + " 않는다,"
+                                                                                    + " days_since_joined"
+                                                                                    + " 와 같은 값)"),
                                                                 fieldWithPath(
                                                                                 "value.user_info.cleared_missions_count")
                                                                         .type(JsonFieldType.NUMBER)
