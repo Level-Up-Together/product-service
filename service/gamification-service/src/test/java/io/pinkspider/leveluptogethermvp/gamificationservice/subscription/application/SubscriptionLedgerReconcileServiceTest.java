@@ -74,7 +74,15 @@ class SubscriptionLedgerReconcileServiceTest {
                         "GPA.3329-9857-6705-37595..5");
         when(verificationService.fetchGoogleSubscription("token-001")).thenReturn(state);
         when(historyRepository.countByUserId("user-1")).thenReturn(3L, 6L);
-        when(ledgerSync.syncRenewals(any(), any(), anyBoolean(), any(), any(), anyBoolean()))
+        when(ledgerSync.syncRenewals(
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        any(),
+                        anyBoolean()))
                 .thenReturn(4);
 
         SubscriptionLedgerReconcileResponse response = service.reconcileGoogle("user-1");
@@ -92,7 +100,9 @@ class SubscriptionLedgerReconcileServiceTest {
                         eq(false),
                         eq(NOW.minusMinutes(13)),
                         isNull(),
-                        eq(true));
+                        eq(true),
+                        eq(GoogleOrderLedgerSync.SOURCE_RECONCILE),
+                        eq(false));
         // 구독 행은 건드리지 않는다
         assertThat(sub.getExpiresAt()).isEqualTo(NOW.minusMinutes(13));
         assertThat(sub.getTestPurchase()).isFalse();
@@ -144,7 +154,47 @@ class SubscriptionLedgerReconcileServiceTest {
 
         verify(ledgerSync)
                 .syncRenewals(
-                        eq(sub), isNull(), eq(false), eq(NOW.minusMinutes(13)), isNull(), eq(true));
+                        eq(sub),
+                        isNull(),
+                        eq(false),
+                        eq(NOW.minusMinutes(13)),
+                        isNull(),
+                        eq(true),
+                        eq(GoogleOrderLedgerSync.SOURCE_RECONCILE),
+                        // 결제 대기(PENDING) = 최신 주문의 결제가 끝나지 않은 상태
+                        eq(true));
+    }
+
+    @Test
+    @DisplayName("LUT-965: 계정 보류 상태의 전수 대조도 '결제가 끝나지 않음' 으로 동기화한다")
+    void fullReconcilePassesUnpaidOnHold() {
+        UserSubscription sub = row("android", "token-001");
+        when(userSubscriptionRepository.findByUserId("user-1")).thenReturn(Optional.of(sub));
+        when(verificationService.fetchGoogleSubscription("token-001"))
+                .thenReturn(
+                        new GoogleSubscriptionState(
+                                "membership",
+                                "1m",
+                                NOW.minusDays(40),
+                                NOW.minusDays(2),
+                                true,
+                                false,
+                                GoogleSubscriptionState.STATE_ON_HOLD,
+                                null,
+                                "GPA.1..1"));
+
+        service.reconcileGoogle("user-1");
+
+        verify(ledgerSync)
+                .syncRenewals(
+                        eq(sub),
+                        eq("GPA.1..1"),
+                        eq(false),
+                        eq(NOW.minusDays(2)),
+                        isNull(),
+                        eq(true),
+                        eq(GoogleOrderLedgerSync.SOURCE_RECONCILE),
+                        eq(true));
     }
 
     @Test
@@ -157,7 +207,15 @@ class SubscriptionLedgerReconcileServiceTest {
                 .extracting("code")
                 .isEqualTo("120803");
         verify(ledgerSync, never())
-                .syncRenewals(any(), any(), anyBoolean(), any(), any(), anyBoolean());
+                .syncRenewals(
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        any(),
+                        anyBoolean());
     }
 
     @Test
@@ -247,11 +305,44 @@ class SubscriptionLedgerReconcileServiceTest {
                             NOW.plusDays(27),
                             null,
                             false,
-                            GoogleOrderLedgerSync.SOURCE_DAILY))
+                            GoogleOrderLedgerSync.SOURCE_DAILY,
+                            false))
                     .thenReturn(2);
 
             assertThat(service.reconcileGoogleIncremental("user-1")).isEqualTo(2);
             assertThat(sub.getTestPurchase()).isFalse();
+        }
+
+        @Test
+        @DisplayName("LUT-965: 유예 기간이면 '결제가 끝나지 않음' 으로 동기화한다 — 만료가 밀렸어도 갱신으로 적지 않게")
+        void incrementalPassesUnpaidInGracePeriod() {
+            UserSubscription sub = androidSub("user-1");
+            when(userSubscriptionRepository.findByUserId("user-1")).thenReturn(Optional.of(sub));
+            when(verificationService.fetchGoogleSubscription("token-user-1"))
+                    .thenReturn(
+                            new GoogleSubscriptionState(
+                                    "membership",
+                                    "1y",
+                                    NOW.minusDays(8),
+                                    NOW.plusDays(13),
+                                    true,
+                                    false,
+                                    GoogleSubscriptionState.STATE_IN_GRACE_PERIOD,
+                                    null,
+                                    "GPA.3348-7888-9745-73396..0"));
+
+            service.reconcileGoogleIncremental("user-1");
+
+            verify(ledgerSync)
+                    .syncRenewals(
+                            sub,
+                            "GPA.3348-7888-9745-73396..0",
+                            false,
+                            NOW.plusDays(13),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_DAILY,
+                            true);
         }
 
         @Test

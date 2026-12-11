@@ -157,8 +157,8 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 288    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,253  | all service unit + controller tests, 12개 skipped (2026-12-10) |
-| `app`             | 128    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-10) |
+| `service`         | 7,272  | all service unit + controller tests, 12개 skipped (2026-12-11) |
+| `app`             | 132    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-11) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
 두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-10 기준 INSTRUCTION 94.61% /
@@ -770,7 +770,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 | `GET /api/internal/diamond-bundles`                               | Internal      | Admin 다이아 묶음상품 관리          |
 | `GET /api/internal/diamond-payments`                              | Internal      | Admin 다이아 결제이력 조회 — 어드민은 `DIAMOND_PAYMENT_READ` 권한 필요. `user_id` 필터 지원 |
 | `GET /api/internal/subscription-payments`                         | Internal      | Admin 구독 결제 이력 — 유저 상세 탭(`user_id`)과 결제이력 통합 페이지(닉네임·기간·플랫폼·플랜·이벤트 필터) 공용. `subscription_payment_history` append-only 원장(만료 엄격 연장 시에만 기록, verify·웹훅 이중 도착 자연 멱등). 가격은 iOS JWS + Android Orders API |
-| `POST /api/internal/subscription-payments/reconcile`              | Internal      | Android 구독 원장을 Play 주문 연번(1..latest)과 전수 대조 — 누락 갱신 백필·어긋난 행 정정, 구독 권한은 불변 (LUT-617). `user_id` 필수 |
+| `POST /api/internal/subscription-payments/reconcile`              | Internal      | Android 구독 원장을 Play 갱신 주문 연번(`..0`~최신)과 전수 대조 — 누락 갱신 백필·어긋난 행 정정, 구독 권한은 불변 (LUT-617). `user_id` 필수 |
 | `POST/GET /api/internal/item-grants`, `DELETE .../{id}`           | Internal      | Admin 아이템 수동 지급/이력/회수 — 멱등(보유 시 no-op), 회수=인벤토리 삭제+이력 revoked 마킹, `ITEM_GRANTED` 푸시 |
 | `POST /api/v1/shop/gifts`                                         | 필요            | 친구에게 아이템 선물 — 핑크 다이아만 차감, `Idempotency-Key` |
 | `GET /api/v1/shop/gifts/received/unopened`, `POST .../{giftId}/open` | 필요         | 받은 선물(안 연 것, 최대 20개) · 선물 상자 열기 |
@@ -850,6 +850,16 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   = expires_at)으로 채운다. 주문 조회는 best-effort(권한 동기화를 막지 않음; 최신 주문만은 조회 실패 시 RTDN `eventTimeMillis`/now 로라도 기록, 중간 주문은
   다음 호출 때 재시도). 같은 주문 ID 행은 주문 기준으로 정정(append-only 의 유일한 예외, `correctFromStoreOrder`). 수동 전수 대조는
   `POST /api/internal/subscription-payments/reconcile?user_id=` (구독 권한은 안 바꿈, Android 만 — 120803/120804).
+- **Android 원장의 세 가지 함정** (LUT-965 — 운영의 첫 실사용 Android 체험 구독자 원장에 0원 "갱신" 3행이 생겼다):
+  ① **갱신 연번은 `..0` 부터다**(초회 주문 `GPA.xxxx` → 첫 갱신 `..0` → `..1`). 예전엔 `..1` 부터 대조해 첫 갱신 — 무료 체험 뒤 첫 유료 결제 포함 — 이
+  원장에 적히지 않았다. 초회 주문의 연번은 -1(`INITIAL_ORDER`)로 센다. `..1` 이상이 이미 있는 구독의 빠진 `..0` 은 수동 전수 대조만 채운다.
+  ② **"만료가 늘었다" 는 결제의 증거가 아니다.** Google 은 체험이 끝난 뒤 결제를 기다리는 동안(운영 관측 2건 — 만료가 조회 시각 + 24시간이었다)과 유예 기간에 결제 없이
+  만료만 뒤로 민다. 그래서 **거래(주문) 하나는 결제 행 하나** — `SubscriptionPaymentHistoryRecorder.record` 가 같은 거래 ID 의 `PURCHASE`·`RENEWAL` 행이
+  있으면 건너뛴다(적었으면 true. verify·RTDN·자가 치유·일일 정합·iOS 공통, `REFUND` 는 원 결제와 같은 거래 ID 라 제외).
+  ③ **결제가 끝난 주문만 적는다.** 유예 기간의 `latestOrderId` 는 결제 대기·실패 주문일 수 있다 — `orders.get` 의 `state` 가 `PENDING`·`CANCELED` 면 건너뛰고,
+  호출자가 넘기는 `latestUnpaid`(`GoogleSubscriptionState.isPaymentUnsettled()` = 결제 대기·유예 기간·계정 보류)가 true 면 주문 조회 실패 때의 폴백 기록도 하지 않는다
+  (낸 적 없는 결제가 정가로 매출에 잡힌다). **원장에 행을 쓰는 새 경로는 기록기를 거치고, `syncRenewals` 를 부르는 새 곳은 `latestUnpaid` 를 넘길 것.**
+  실제 DB 검증은 app `SubscriptionLedgerFlowIntegrationTest`(H2 — 체험 구매 → 일일 정합 → 만료만 밀림 → 유예 기간 → 결제 성공).
 - **스토어 API 실패는 일시/영구를 가른다** (LUT-617): `fetchGoogleSubscription`/`fetchGoogleOrder` 는 5xx·네트워크·토큰 발급 지연을
   `StoreTransientException` 으로 던지고 웹훅은 이를 잡지 않아 5xx → Pub/Sub 백오프 재시도. 4xx(잘못된 토큰·권한)·파싱 실패만 `120702`(폐기). 매핑 없는 상품(`120801`)도 웹훅에서는 폐기(200, RTDN 은 `dropped{unknown_product}`) — 잡지 않으면 500 으로 스토어가 계속 재전송한다(LUT-661). 클라이언트
   verify·내부 reconcile 은 transient 를 120702 로 감싸 응답 계약 유지. 액세스 토큰은 50분 캐시(백필이 주문을 여러 번 조회).

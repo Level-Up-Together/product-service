@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.subscription.applic
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -127,17 +128,110 @@ class SubscriptionPaymentHistoryRecorderTest {
                         "user-1", SubscriptionPaymentEventType.RENEWAL, NOW.plusMonths(1)))
                 .thenReturn(true);
 
-        recorder.record(
-                subscription(),
-                SubscriptionPaymentEventType.RENEWAL,
-                false,
-                null,
-                null,
-                null,
-                NOW.plusMonths(1),
-                NOW);
+        boolean recorded =
+                recorder.record(
+                        subscription(),
+                        SubscriptionPaymentEventType.RENEWAL,
+                        false,
+                        null,
+                        null,
+                        null,
+                        NOW.plusMonths(1),
+                        NOW);
 
+        assertThat(recorded).isFalse();
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("LUT-965: 같은 거래 ID 의 결제 행이 이미 있으면 만료가 달라도 저장하지 않는다 — 결제 없이 만료만 밀린 경우")
+    void recordSkipsWhenSameTransactionAlreadyPaid() {
+        // 체험 구매(PURCHASE) 행이 있는 주문. 스토어가 결제 없이 만료를 하루 뒤로 밀었다
+        when(repository.existsByUserIdAndEventTypeAndExpiresAt(
+                        "user-1", SubscriptionPaymentEventType.RENEWAL, NOW.plusDays(1)))
+                .thenReturn(false);
+        when(repository.existsByUserIdAndTransactionIdAndEventTypeIn(
+                        "user-1",
+                        "GPA.3348-7888",
+                        SubscriptionPaymentHistoryRecorder.PAYMENT_EVENTS))
+                .thenReturn(true);
+
+        boolean recorded =
+                recorder.record(
+                        subscription(),
+                        SubscriptionPaymentEventType.RENEWAL,
+                        true,
+                        null,
+                        null,
+                        "GPA.3348-7888",
+                        NOW.plusDays(1),
+                        NOW);
+
+        assertThat(recorded).isFalse();
+        verify(repository, never()).save(any());
+        verify(priceResolver, never()).resolve(any(), any(), anyBoolean(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("LUT-965: 결제 행으로 세는 종류는 구매·갱신뿐이다 — 환불은 원 결제와 같은 거래 ID 를 쓴다")
+    void paymentEventsExcludeRefund() {
+        assertThat(SubscriptionPaymentHistoryRecorder.PAYMENT_EVENTS)
+                .containsExactlyInAnyOrder(
+                        SubscriptionPaymentEventType.PURCHASE,
+                        SubscriptionPaymentEventType.RENEWAL);
+    }
+
+    @Test
+    @DisplayName("LUT-965: 환불(REFUND)은 원 결제와 거래 ID 가 같아도 저장한다 — 거래 ID 검사를 하지 않는다")
+    void refundWithSameTransactionIsRecorded() {
+        when(priceResolver.resolve(
+                        new BigDecimal("4900.00"),
+                        "KRW",
+                        false,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        NOW.toLocalDate()))
+                .thenReturn(new ResolvedPrice(new BigDecimal("4900.00"), "KRW", PriceSource.STORE));
+
+        boolean recorded =
+                recorder.record(
+                        subscription(),
+                        SubscriptionPaymentEventType.REFUND,
+                        false,
+                        new BigDecimal("4900.00"),
+                        "KRW",
+                        "tx-1001",
+                        NOW,
+                        NOW);
+
+        assertThat(recorded).isTrue();
+        verify(repository).save(any());
+        verify(repository, never())
+                .existsByUserIdAndTransactionIdAndEventTypeIn(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("LUT-965: 거래 ID 가 없으면 거래 ID 검사 없이 예전처럼 저장한다")
+    void nullTransactionSkipsTransactionGuard() {
+        when(priceResolver.resolve(
+                        null, null, false, SubscriptionPlan.MONTHLY, "ios", NOW.toLocalDate()))
+                .thenReturn(new ResolvedPrice(new BigDecimal("4900.00"), "KRW", PriceSource.LIST));
+
+        boolean recorded =
+                recorder.record(
+                        subscription(),
+                        SubscriptionPaymentEventType.RENEWAL,
+                        false,
+                        null,
+                        null,
+                        null,
+                        NOW.plusMonths(1),
+                        NOW);
+
+        assertThat(recorded).isTrue();
+        verify(repository).save(any());
+        verify(repository, never())
+                .existsByUserIdAndTransactionIdAndEventTypeIn(any(), any(), any());
     }
 
     @Test

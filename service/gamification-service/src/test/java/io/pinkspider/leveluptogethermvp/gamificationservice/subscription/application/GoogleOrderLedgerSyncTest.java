@@ -83,6 +83,9 @@ class GoogleOrderLedgerSyncTest {
                 .thenReturn(List.of());
         when(repository.findByUserIdAndEventTypeAndExpiresAt(any(), any(), any()))
                 .thenReturn(Optional.empty());
+        // 기록기는 "새로 적었다" 로 답한다 — 이미 있는 결제라 건너뛰는 경우는 테스트마다 false 로 바꾼다
+        when(recorder.record(any(), any(), anyBoolean(), any(), any(), any(), any(), any()))
+                .thenReturn(true);
     }
 
     /** n 번째 갱신 주문 — 기간 5분, 생성 시각 = 기간 시작 */
@@ -263,7 +266,7 @@ class GoogleOrderLedgerSyncTest {
         @DisplayName("주문이 404 면 중간은 건너뛰고 최신은 폴백 기록, 거부(4xx)도 건너뛴다")
         void notFoundAndRejectedAreCounted() {
             when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
-                    .thenReturn(List.of());
+                    .thenReturn(List.of(row(BASE + "..0", T0.plusMinutes(5), T0)));
             when(verificationService.fetchGoogleOrder(BASE + "..1")).thenReturn(Optional.empty());
             when(verificationService.fetchGoogleOrder(BASE + "..2"))
                     .thenThrow(new CustomException("120702", "error.iap.verification_failed"));
@@ -466,11 +469,309 @@ class GoogleOrderLedgerSyncTest {
         }
     }
 
+    @Nested
+    @DisplayName("LUT-965: 첫 갱신은 ..0 이고, 결제가 끝난 주문만 적는다")
+    class FirstRenewalAndUnpaidOrders {
+
+        /** 초회 주문(체험·구매) 행 — 기간 T0 ~ T0+5 */
+        private SubscriptionPaymentHistory initialRow() {
+            return row(BASE, T0.plusMinutes(5), T0);
+        }
+
+        /** Play 의 실제 번호대로: ..n 은 (n+1)번째 갱신 — 기간 T0+5(n+1) ~ T0+5(n+2) */
+        private GoogleOrder renewal(int n, String state) {
+            LocalDateTime start = T0.plusMinutes(5L * (n + 1));
+            return new GoogleOrder(
+                    BASE + ".." + n,
+                    state,
+                    start,
+                    new BigDecimal("4900.00"),
+                    "KRW",
+                    start,
+                    start.plusMinutes(5));
+        }
+
+        @Test
+        @DisplayName("원장에 초회 주문만 있고 Play 최신이 ..0 이면 ..0 을 유료 갱신 1건으로 적는다 — 체험 뒤 첫 유료 결제")
+        void firstRenewalIsRecorded() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenReturn(Optional.of(renewal(0, "PROCESSED")));
+
+            int written =
+                    sync.syncRenewals(sub, BASE + "..0", false, T0.plusMinutes(10), null, false);
+
+            assertThat(written).isEqualTo(1);
+            ArgumentCaptor<SubscriptionPaymentHistory> saved =
+                    ArgumentCaptor.forClass(SubscriptionPaymentHistory.class);
+            verify(repository).save(saved.capture());
+            assertThat(saved.getValue().getTransactionId()).isEqualTo(BASE + "..0");
+            assertThat(saved.getValue().getEventType())
+                    .isEqualTo(SubscriptionPaymentEventType.RENEWAL);
+            assertThat(saved.getValue().getTrial()).isFalse();
+            assertThat(saved.getValue().getPriceSource()).isEqualTo(PriceSource.STORE);
+            assertThat(saved.getValue().getPriceAmount()).isEqualByComparingTo("4900.00");
+            assertThat(saved.getValue().getOccurredAt()).isEqualTo(T0.plusMinutes(5));
+            assertThat(saved.getValue().getExpiresAt()).isEqualTo(T0.plusMinutes(10));
+            verify(metrics).ledgerRowsWritten("rtdn", 1);
+        }
+
+        @Test
+        @DisplayName("..0 을 적은 뒤 다시 부르면 아무것도 쓰지 않는다")
+        void firstRenewalAlreadyRecordedIsNoop() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(
+                            List.of(
+                                    initialRow(),
+                                    row(BASE + "..0", T0.plusMinutes(10), T0.plusMinutes(5))));
+
+            int written =
+                    sync.syncRenewals(sub, BASE + "..0", false, T0.plusMinutes(10), null, false);
+
+            assertThat(written).isZero();
+            verify(verificationService, never()).fetchGoogleOrder(BASE + "..0");
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("원장에 초회 주문만 있고 Play 최신이 ..2 면 ..0~..2 를 빈칸 없이 채운다")
+        void backfillsFromZeroWhenOnlyInitialOrderRecorded() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            for (int n = 0; n <= 2; n++) {
+                when(verificationService.fetchGoogleOrder(BASE + ".." + n))
+                        .thenReturn(Optional.of(renewal(n, "PROCESSED")));
+            }
+
+            int written =
+                    sync.syncRenewals(sub, BASE + "..2", false, T0.plusMinutes(20), null, false);
+
+            assertThat(written).isEqualTo(3);
+            ArgumentCaptor<SubscriptionPaymentHistory> saved =
+                    ArgumentCaptor.forClass(SubscriptionPaymentHistory.class);
+            verify(repository, times(3)).save(saved.capture());
+            assertThat(saved.getAllValues())
+                    .extracting(SubscriptionPaymentHistory::getTransactionId)
+                    .containsExactly(BASE + "..0", BASE + "..1", BASE + "..2");
+        }
+
+        @Test
+        @DisplayName("전수 대조(full)는 ..1 이 이미 있어도 ..0 부터 본다 — 예전 코드가 빠뜨린 첫 갱신을 채운다")
+        void fullReconcileStartsFromZero() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(
+                            List.of(
+                                    initialRow(),
+                                    row(BASE + "..1", T0.plusMinutes(15), T0.plusMinutes(10))));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenReturn(Optional.of(renewal(0, "PROCESSED")));
+            when(verificationService.fetchGoogleOrder(BASE + "..1"))
+                    .thenReturn(Optional.of(renewal(1, "PROCESSED")));
+
+            sync.syncRenewals(sub, BASE + "..1", false, T0.plusMinutes(15), null, true);
+
+            ArgumentCaptor<SubscriptionPaymentHistory> saved =
+                    ArgumentCaptor.forClass(SubscriptionPaymentHistory.class);
+            verify(repository, times(2)).save(saved.capture());
+            assertThat(saved.getAllValues())
+                    .extracting(SubscriptionPaymentHistory::getTransactionId)
+                    .contains(BASE + "..0");
+        }
+
+        @Test
+        @DisplayName("증분 대조는 ..1 이 이미 있으면 ..0 을 되짚지 않는다 — 빠진 ..0 은 전수 대조가 채운다")
+        void incrementalDoesNotGoBackToZero() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(
+                            List.of(
+                                    initialRow(),
+                                    row(BASE + "..1", T0.plusMinutes(15), T0.plusMinutes(10))));
+
+            int written =
+                    sync.syncRenewals(sub, BASE + "..1", false, T0.plusMinutes(15), null, false);
+
+            assertThat(written).isZero();
+            verify(verificationService, never()).fetchGoogleOrder(BASE + "..0");
+        }
+
+        @Test
+        @DisplayName("결제 대기(PENDING)·취소(CANCELED) 주문은 적지 않는다 — 유예 기간의 최신 주문")
+        void unpaidOrderIsSkipped() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenReturn(Optional.of(renewal(0, "PENDING")))
+                    .thenReturn(Optional.of(renewal(0, "CANCELED")));
+
+            int pending =
+                    sync.syncRenewals(
+                            sub,
+                            BASE + "..0",
+                            false,
+                            T0.plusDays(14),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_DAILY,
+                            true);
+            int canceled =
+                    sync.syncRenewals(
+                            sub,
+                            BASE + "..0",
+                            false,
+                            T0.plusDays(14),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_DAILY,
+                            false);
+
+            assertThat(pending).isZero();
+            assertThat(canceled).isZero();
+            verify(repository, never()).save(any());
+            verify(recorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+            verify(metrics, times(2)).ledgerRowsWritten("daily", 0);
+        }
+
+        @Test
+        @DisplayName("환불된 주문(REFUNDED)은 결제됐던 주문이라 적는다 — 환불은 REFUND 행이 따로 남긴다")
+        void refundedOrderIsRecorded() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenReturn(Optional.of(renewal(0, "REFUNDED")));
+
+            int written =
+                    sync.syncRenewals(sub, BASE + "..0", false, T0.plusMinutes(10), null, false);
+
+            assertThat(written).isEqualTo(1);
+            verify(repository).save(any());
+        }
+
+        @Test
+        @DisplayName("주문 상태가 없으면(null) 예전처럼 적는다")
+        void orderWithoutStateIsRecorded() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenReturn(Optional.of(renewal(0, null)));
+
+            assertThat(sync.syncRenewals(sub, BASE + "..0", false, T0.plusMinutes(10), null, false))
+                    .isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("결제가 끝나지 않은 상태에서 최신 주문 조회가 실패하면 폴백 기록을 하지 않는다 — 낸 적 없는 결제가 정가로 잡히지 않게")
+        void unpaidLatestSkipsFallbackWhenLookupFails() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenThrow(new StoreTransientException("503", null));
+
+            int written =
+                    sync.syncRenewals(
+                            sub,
+                            BASE + "..0",
+                            false,
+                            T0.plusDays(14),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_RTDN,
+                            true);
+
+            assertThat(written).isZero();
+            verify(recorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("결제가 끝나지 않은 상태여도 결제가 끝난 앞 주문은 채운다 — 최신(결제 대기)만 건너뛴다")
+        void unpaidLatestStillBackfillsPaidEarlierOrders() {
+            when(repository.findByUserIdAndTransactionIdStartingWith("user-1", BASE))
+                    .thenReturn(List.of(initialRow()));
+            when(verificationService.fetchGoogleOrder(BASE + "..0"))
+                    .thenReturn(Optional.of(renewal(0, "PROCESSED")));
+            when(verificationService.fetchGoogleOrder(BASE + "..1"))
+                    .thenReturn(Optional.of(renewal(1, "PENDING")));
+
+            int written =
+                    sync.syncRenewals(
+                            sub,
+                            BASE + "..1",
+                            false,
+                            T0.plusDays(14),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_RTDN,
+                            true);
+
+            assertThat(written).isEqualTo(1);
+            ArgumentCaptor<SubscriptionPaymentHistory> saved =
+                    ArgumentCaptor.forClass(SubscriptionPaymentHistory.class);
+            verify(repository).save(saved.capture());
+            assertThat(saved.getValue().getTransactionId()).isEqualTo(BASE + "..0");
+        }
+
+        @Test
+        @DisplayName("초회 주문이 이미 원장에 있으면(기록기가 건너뜀) 쓴 행은 0 — 매일 도는 정합이 구매 뒤에 갱신을 한 번 더 적지 않는다")
+        void initialOrderAlreadyRecordedWritesNothing() {
+            when(recorder.record(any(), any(), anyBoolean(), any(), any(), any(), any(), any()))
+                    .thenReturn(false);
+
+            int written =
+                    sync.syncRenewals(
+                            sub,
+                            BASE,
+                            true,
+                            T0.plusDays(1),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_DAILY);
+
+            assertThat(written).isZero();
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("결제가 끝나지 않은 상태의 초회 주문·주문 ID 없음은 기록기를 부르지 않는다")
+        void unpaidInitialOrderSkipsRecorder() {
+            int withOrder =
+                    sync.syncRenewals(
+                            sub,
+                            BASE,
+                            true,
+                            T0.plusDays(14),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_RTDN,
+                            true);
+            int withoutOrder =
+                    sync.syncRenewals(
+                            sub,
+                            null,
+                            false,
+                            T0.plusDays(14),
+                            null,
+                            false,
+                            GoogleOrderLedgerSync.SOURCE_RTDN,
+                            true);
+
+            assertThat(withOrder).isZero();
+            assertThat(withoutOrder).isZero();
+            verify(recorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+    }
+
     @Test
-    @DisplayName("suffixOf: GPA.xxx..7 → 7, GPA.xxx → 0, 형식 외 → null")
+    @DisplayName("suffixOf: GPA.xxx..7 → 7, GPA.xxx..0(첫 갱신) → 0, GPA.xxx(초회 주문) → -1, 형식 외 → null")
     void suffixOf() {
         assertThat(GoogleOrderLedgerSync.suffixOf(BASE + "..7")).isEqualTo(7);
-        assertThat(GoogleOrderLedgerSync.suffixOf(BASE)).isZero();
+        assertThat(GoogleOrderLedgerSync.suffixOf(BASE + "..0")).isZero();
+        assertThat(GoogleOrderLedgerSync.suffixOf(BASE))
+                .isEqualTo(GoogleOrderLedgerSync.INITIAL_ORDER)
+                .isEqualTo(-1);
         assertThat(GoogleOrderLedgerSync.suffixOf("")).isNull();
     }
 

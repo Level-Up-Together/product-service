@@ -83,7 +83,8 @@
 **`subscription_payment_history`** — CS·매출용 append-only 원장이다(LUT-486).
 
 - verify 나 웹훅이 **만료를 엄격히 늘릴 때만** 1행을 쓴다. 그래서 verify·웹훅 이중 도착이나 재전송이 와도 결과가 같다. 마지막 방어선은 uk `uk_subscription_payment_dedup (user_id, event_type, expires_at)` 다.
-- `transaction_id` 는 iOS transactionId 또는 Android 주문 ID(`GPA.xxxx` / `GPA.xxxx..N`)다. 컬럼 comment 의 "Android는 null" 은 LUT-499 이전 설명이다.
+- **거래(주문) 하나는 결제 행 하나다.** 같은 거래 ID 의 `PURCHASE`·`RENEWAL` 행이 이미 있으면 기록기(`SubscriptionPaymentHistoryRecorder.record` — 적었으면 `true`)가 건너뛴다. "만료가 늘었다" 는 결제의 증거가 아니다. Google 은 무료 체험이 끝난 뒤 결제를 기다리는 동안과 유예 기간에 결제 없이 만료만 뒤로 민다. 예전에는 그때마다 만료가 달라 위 uk 를 통과했고, 같은 주문이 0원 "갱신" 으로 여러 번 적혔다(LUT-965 — 운영 2026-12, 체험 구독자 1명에게 3행). `REFUND` 는 원 결제와 같은 거래 ID 를 쓰므로 이 검사를 받지 않는다.
+- `transaction_id` 는 iOS transactionId 또는 Android 주문 ID 다. Android 는 초회 주문이 `GPA.xxxx`, 갱신이 `GPA.xxxx..N` 이고 **첫 갱신이 `..0`** 이다. 컬럼 comment 의 "Android는 null" 은 LUT-499 이전 설명이다.
 - 행을 고치는 예외는 `correctFromStoreOrder` 하나뿐이다(LUT-617, 값 출처는 항상 스토어 주문).
 
 **구독 소비자**
@@ -122,6 +123,7 @@
 - 만료가 늦으면 플랜·상품·토큰·`auto_renew` 를 갱신하고 `RENEWAL` 을 기록한다.
 - 같은 유저의 동시 insert 로 `DataIntegrityViolationException` 이 나면 1회 재시도한다(그때는 갱신 경로를 탄다).
 - verify 는 **최신 주문 1건만** 원장에 쓴다. 주문 연번 백필(§8)은 RTDN, 자가 치유, reconcile 만 한다.
+- 같은 주문을 더 늦은 만료로 다시 검증해도(Android 체험 종료 뒤의 재검증) 행은 늘지 않는다. 기록기가 거래 ID 로 거른다.
 
 ## 5. 소유권 정책 (LUT-507)
 
@@ -227,12 +229,20 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
 예전에는 RTDN, 자가 치유, verify 가 모두 "처리 시점의 `latestOrderId` 1건"만 기록했다. RTDN 이 끊긴 구간의 중간 갱신은 영구히 빠졌다.
 갱신 주문 ID 는 `GPA.xxxx..N` 연번이다. 그래서 원장의 마지막 N 부터 최신 N 까지를 Orders API 로 되짚어 채운다.
 
-**`syncRenewals(subscription, latestOrderId, trial, latestExpiresAt, fallbackOccurredAt, full, source)`** — 6인자 오버로드는 `source` 를 `full ? "reconcile" : "rtdn"` 으로 채운다(일일 정합은 `"daily"`).
+**갱신 연번은 `..0` 부터다.** 초회 주문이 `GPA.xxxx`, 첫 갱신이 `GPA.xxxx..0`, 그다음이 `..1` 이다. 예전에는 `..1` 부터 대조해서 첫 갱신이 원장에서 빠졌다. 무료 체험 뒤의 첫 유료 결제도 `..0` 이라 함께 빠졌다(LUT-965 — 운영 2026-10-29 테스트 구독에 `..1`~`..5` 만 있고 `..0` 이 없었다). 그래서 초회 주문의 연번을 -1(`INITIAL_ORDER`)로 두어 `..0` 과 구분한다.
 
-1. `latestOrderId` 가 없거나 접미사가 없으면(최초 주문) 예전처럼 1건만 기록한다. 주문 ID 가 있으면 그 전에 `correctInitialOrder` 로 초회 주문 행을 정정한다.
-2. 그 외에는 같은 base 로 시작하는 기존 행에서 최대 N 을 구한다.
-3. 대조 범위는 `full ? 1 : maxN+1` 부터 `latestN` 까지다. 단, 하한은 `latestN-59` 다(`MAX_BACKFILL=60`). `full=false` 면 이미 기록된 주문 ID 는 건너뛴다.
+**결제가 끝난 주문만 적는다.** 결제 실패 뒤 유예 기간에는 `latestOrderId` 가 결제 대기·실패 주문을 가리킬 수 있고, 만료는 결제 없이도 뒤로 밀린다. 그래서 두 가지로 막는다.
+
+- 주문 상태(`orders.get` 의 `state`)가 `PENDING`·`CANCELED` 면 적지 않는다.
+- 호출자가 "결제가 끝나지 않은 상태"(`latestUnpaid`)라고 알려 주면, 주문 조회 없이 적는 폴백 기록을 하지 않는다. 안 그러면 낸 적 없는 결제가 정가로 매출에 잡힌다.
+
+**`syncRenewals(subscription, latestOrderId, trial, latestExpiresAt, fallbackOccurredAt, full, source, latestUnpaid)`** — 6인자 오버로드는 `source` 를 `full ? "reconcile" : "rtdn"` 으로 채운다(일일 정합은 `"daily"`). 6·7인자 오버로드는 `latestUnpaid=false` 다. 호출하는 세 곳(RTDN·자가 치유의 `applyGoogleState`, 일일 정합, 수동 대조)은 `GoogleSubscriptionState.isPaymentUnsettled()`(결제 대기·유예 기간·계정 보류)를 넘긴다.
+
+1. `latestOrderId` 가 없거나 접미사가 없으면(초회 주문) 되짚을 갱신이 없다. 주문 ID 가 있으면 먼저 `correctInitialOrder` 로 초회 주문 행을 정정한다. 그다음 그 주문이 **아직 원장에 없을 때만** 1건을 적는다(재구독처럼 새 주문이 스토어 알림으로 먼저 온 경우). 이미 적힌 주문이면 기록기가 거래 ID 로 걸러 0건이다. `latestUnpaid` 면 기록기를 부르지 않는다.
+2. 그 외에는 같은 base 로 시작하는 기존 행에서 최대 N 을 구한다. 초회 주문 행만 있으면 -1 이다.
+3. 대조 범위는 `full ? 0 : maxN+1` 부터 `latestN` 까지다. 단, 하한은 `latestN-59` 다(`MAX_BACKFILL=60`). `full=false` 면 이미 기록된 주문 ID 는 건너뛴다. 그래서 `..1` 이상이 이미 있는 구독의 빠진 `..0` 은 수동 대조(`full=true`)만 채운다.
 4. 각 n 에 대해 `fetchGoogleOrder` 를 호출한다. 결과가 404면 empty, 그 외 4xx는 `120702`, 5xx는 transient 다. 실패는 `lut_google_order_lookup_failed_total{reason}` 에 남기고 삼킨다.
+   - 주문 상태가 `PENDING`·`CANCELED` 면 건너뛴다(로그 `Google 주문 결제 전 — 건너뜀`). 결제되면 다음 동기화가 적는다. 상태가 없거나 그 밖의 값(`PROCESSED`, 환불 계열)이면 아래로 간다.
    - 주문이 있으면 `upsertFromOrder` 를 부른다.
      - `expires_at` 은 주문의 이용 기간 종료(`servicePeriodEnd`)다. 없으면 최신 주문만 `latestExpiresAt` 을 쓰고, 그 외는 건너뛴다(warn).
      - `occurred_at` 은 `createTime` 이고, 없으면 이용 기간 시작, 그것도 없으면 now 다.
@@ -240,7 +250,7 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
      - 같은 주문 ID 행이 있으면 `correctFromStoreOrder` 로 고친다. 만료를 옮기면 uk 가 겹칠 때는 만료는 두고 시각·금액만 고친다.
      - 같은 만료에 다른 ID 를 단 행이 있으면 그 행의 ID·시각·금액을 바꾼다.
      - 둘 다 없으면 insert 한다.
-   - 주문 조회가 실패했거나 주문이 없고, 그게 아직 기록되지 않은 최신 주문이면 그래도 1건을 쓴다. `occurred_at` 은 RTDN `eventTimeMillis`(없으면 now), 금액은 §9 정가(`LIST`) 폴백이다. 중간 주문의 실패는 다음 호출 때 다시 시도된다.
+   - 주문 조회가 실패했거나 주문이 없고, 그게 아직 기록되지 않은 최신 주문이면 그래도 1건을 쓴다. `occurred_at` 은 RTDN `eventTimeMillis`(없으면 now), 금액은 §9 정가(`LIST`) 폴백이다. **`latestUnpaid` 면 쓰지 않는다.** 중간 주문의 실패는 다음 호출 때 다시 시도된다.
 5. 끝에 `correctInitialOrder` 로 초회 주문 행을 정정하고, 쓴 행 수를 `lut_subscription_ledger_rows_written_total{source}` 에 더한다.
 6. 주문 조회는 best-effort 다. 실패해도 권한 동기화는 막지 않는다.
 
@@ -249,7 +259,7 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
 
 ### 8.1 수동 대조 `POST /api/internal/subscription-payments/reconcile?user_id=` (`X-Internal-Api-Key`)
 
-- 한 유저의 Android 원장을 주문 1..latest 와 전부 대조한다(`full=true`). `user_subscription`(권한)은 바꾸지 않는다.
+- 한 유저의 Android 원장을 갱신 주문 `..0`~최신과 전부 대조한다(`full=true`). `user_subscription`(권한)은 바꾸지 않는다.
 - 오류: 구독 행이 없으면 `120803`, Android 가 아니거나 토큰이 없으면 `120804`, Play 재조회가 일시 실패하면 `120702`.
 - 응답: `user_id`, `latest_order_id`, `subscription_state`, `expires_at`, `rows_before`, `rows_after`, `rows_written`. 다시 호출하면 `rows_written=0` 이어야 한다(멱등).
 - 목록 API `GET /api/internal/subscription-payments` 의 필터는 `start_at`/`end_at`(ISO date-time), `nickname`, `user_id`, `platform`, `plan`, `event_type`, `page`, `size` 다.
@@ -355,7 +365,7 @@ CustomException 은 플랫폼 `RestExceptionHandler` 에서 HTTP 500 + `code` �
    ```bash
    curl -s -X POST -H "X-Internal-Api-Key: $KEY" "$BASE/api/internal/subscription-payments/reconcile?user_id=<user-uuid>"
    ```
-   그 다음 `subscription_payment_history` 에서 해당 유저의 `transaction_id` 가 `..1`~`..N` 으로 끊김 없이 이어지는지, `price_source=STORE` 인지 확인한다. 다시 호출했을 때 `rows_written=0` 이어야 한다.
+   그 다음 `subscription_payment_history` 에서 해당 유저의 `transaction_id` 가 `..0`~`..N` 으로 끊김 없이 이어지는지, `price_source=STORE` 인지 확인한다. 다시 호출했을 때 `rows_written=0` 이어야 한다.
 4. **금액 미상 점검**: `SELECT platform, plan, price_currency, count(*) FROM subscription_payment_history WHERE price_source IS NULL GROUP BY 1,2,3;` 로 본다. 정가 미등록 조합이면 `plan_list_price` 행을 추가하고, 기존 행은 수동 SQL 로 백필한다.
 5. **다이아 미지급 CS**: `diamond_bundle_purchase.store_transaction_id` 로 기록이 있는지 본다. 없으면 클라이언트 pending 상태이므로 앱을 재시작하도록 안내한다(`restorePendingPurchases` 가 멱등하게 재처리한다).
 6. **자가 치유**: 로그 `구독 자가 치유 수행` / `구독 자가 치유 실패 — DB 값으로 응답` 을 본다. 실패가 반복되면 스토어 자격증명이나 `iap.*` config 를 점검한다.
