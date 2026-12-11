@@ -4,6 +4,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentEventType;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPlan;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -20,6 +21,15 @@ public interface SubscriptionPaymentHistoryRepository
     /** LUT-486: 멱등 기록 가드 — uk_subscription_payment_dedup 과 같은 키 */
     boolean existsByUserIdAndEventTypeAndExpiresAt(
             String userId, SubscriptionPaymentEventType eventType, LocalDateTime expiresAt);
+
+    /**
+     * 같은 거래(주문) ID 의 결제 행이 이미 있는가 — 거래 하나는 결제 행 하나다. 스토어가 결제 없이 만료만 뒤로 미룬 경우(체험 종료 뒤 결제 대기·유예 기간)
+     * 만료가 달라 위 키를 통과하므로 거래 ID 로 한 번 더 막는다. 환불({@code REFUND}) 행은 원 결제와 같은 거래 ID 를 쓰므로 종류를 좁혀서 본다.
+     */
+    boolean existsByUserIdAndTransactionIdAndEventTypeIn(
+            String userId,
+            String transactionId,
+            Collection<SubscriptionPaymentEventType> eventTypes);
 
     /** LUT-617: 같은 만료의 행 — 자가 치유가 다른 주문 ID 로 먼저 기록한 행을 찾아 주문 기준으로 정정 (uk 라 최대 1건) */
     Optional<SubscriptionPaymentHistory> findByUserIdAndEventTypeAndExpiresAt(

@@ -29,13 +29,23 @@ import org.springframework.transaction.annotation.Transactional;
  * GPA.xxxx..N} 연번이므로 원장의 마지막 N 과 Play 의 최신 N 사이를 Orders API({@code orders.get})로 채우면 RTDN 유실과 무관하게
  * 원장이 완결된다.
  *
+ * <p><b>갱신 연번은 {@code ..0} 부터다</b> (LUT-965): 초회 주문이 {@code GPA.xxxx}, 첫 갱신이 {@code GPA.xxxx..0},
+ * 그다음이 {@code ..1}. 예전엔 {@code ..1} 부터 대조해 첫 갱신(무료 체험 뒤 첫 유료 결제 포함)이 원장에서 빠졌다(운영 2026-10-29 테스트 구독
+ * — {@code ..1~..5} 만 있고 {@code ..0} 없음). 초회 주문과 {@code ..0} 을 구분하려고 초회 주문의 연번을 {@link
+ * #INITIAL_ORDER}(-1)로 둔다.
+ *
+ * <p><b>결제가 끝난 주문만 적는다</b> (LUT-965): 결제 실패 뒤 유예 기간에는 {@code latestOrderId} 가 결제 대기·실패 주문을 가리킬 수
+ * 있다. orders.get 의 {@code state} 가 {@code PENDING}·{@code CANCELED} 인 주문은 건너뛰고, 호출자가 "결제가 끝나지 않은
+ * 상태" 라고 알려 주면 ({@code latestUnpaid}) 주문 조회가 실패했을 때의 폴백 기록도 하지 않는다 — 안 그러면 내지 않은 결제가 정가로 매출에 잡힌다.
+ *
  * <ul>
  *   <li>주문 조회는 <b>best-effort</b>: 실패해도 권한 동기화는 막지 않는다. 최신 주문만은 조회 실패 시 예전 방식(이벤트 시각·가격 null)으로라도
  *       기록하고, 중간 주문은 다음 호출 때 다시 시도된다(원장의 마지막 N 이 그대로라 같은 구간을 다시 본다).
  *   <li>주문이 주는 {@code createTime}·{@code total}·{@code servicePeriodEnd} 가 원장의
  *       occurred_at·금액(STORE)·expires_at 이 된다. 같은 만료의 행이 다른 주문 ID 로 이미 있으면(자가 치유가 늦게 기록한 경우) 주문
  *       기준으로 <b>정정</b>한다.
- *   <li>{@code full=true}(수동 정합)는 1번부터 전부 대조하고, {@code full=false}(RTDN·자가 치유)는 마지막 N 다음부터만 본다.
+ *   <li>{@code full=true}(수동 정합)는 첫 갱신({@code ..0})부터 전부 대조하고, {@code full=false}(RTDN·자가 치유)는 마지막
+ *       N 다음부터만 본다.
  * </ul>
  */
 @Component
@@ -48,6 +58,12 @@ public class GoogleOrderLedgerSync {
 
     /** 한 번에 되짚는 최대 주문 수 — 폭주 방지(월 구독 5년치) */
     static final int MAX_BACKFILL = 60;
+
+    /** 초회 주문(접미사 없는 {@code GPA.xxxx})의 연번 — 갱신 주문은 Play 가 {@code ..0} 부터 매긴다 */
+    static final int INITIAL_ORDER = -1;
+
+    /** 결제가 끝나지 않은 주문 상태(orders.get {@code state}) — 원장에 적지 않는다. 환불된 주문은 결제됐던 주문이라 적는다 */
+    static final Set<String> UNPAID_ORDER_STATES = Set.of("PENDING", "CANCELED");
 
     public static final String SOURCE_RTDN = "rtdn";
     public static final String SOURCE_RECONCILE = "reconcile";
@@ -69,7 +85,7 @@ public class GoogleOrderLedgerSync {
      * @param trial 최신 결제가 무료 체험인지 (주문 ID 가 없거나 최초 주문일 때만 의미 있음 — 갱신은 항상 유료)
      * @param latestExpiresAt 최신 만료(구독 행에 반영된 값) — 최신 주문의 expires_at 폴백
      * @param fallbackOccurredAt 주문 조회가 안 될 때 쓸 결제 시각(RTDN eventTime) — null 이면 now
-     * @param full true 면 1번 주문부터 전부 대조(수동 정합), false 면 마지막 기록 다음부터
+     * @param full true 면 첫 갱신(..0)부터 전부 대조(수동 정합), false 면 마지막 기록 다음부터
      * @return 새로 쓰거나 정정한 행 수
      */
     @Transactional(transactionManager = "gamificationTransactionManager")
@@ -103,25 +119,59 @@ public class GoogleOrderLedgerSync {
             LocalDateTime fallbackOccurredAt,
             boolean full,
             String source) {
+        return syncRenewals(
+                subscription,
+                latestOrderId,
+                trial,
+                latestExpiresAt,
+                fallbackOccurredAt,
+                full,
+                source,
+                false);
+    }
+
+    /**
+     * @param latestUnpaid 최신 주문의 결제가 아직 끝나지 않았는가({@code
+     *     GoogleSubscriptionState.isPaymentUnsettled()} — 결제 대기·유예 기간·계정 보류). true 면 주문 조회 없이 적는 폴백
+     *     기록을 하지 않는다. 결제가 끝난 앞 주문의 백필과 초회 주문 정정은 그대로 한다
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public int syncRenewals(
+            UserSubscription subscription,
+            String latestOrderId,
+            boolean trial,
+            LocalDateTime latestExpiresAt,
+            LocalDateTime fallbackOccurredAt,
+            boolean full,
+            String source,
+            boolean latestUnpaid) {
         LocalDateTime fallback =
                 fallbackOccurredAt != null ? fallbackOccurredAt : LocalDateTime.now();
         Matcher matcher = latestOrderId == null ? null : ORDER_ID.matcher(latestOrderId);
         if (matcher == null || !matcher.matches() || matcher.group(2) == null) {
-            // 주문 ID 가 없거나 최초 주문(연번 없음) — 되짚을 갱신이 없다. 예전 방식 그대로 1건
+            // 주문 ID 가 없거나 초회 주문(연번 없음) — 되짚을 갱신이 없다
             // LUT-677: 초회 주문의 PURCHASE 행(verify 가 금액 없이 기록)은 주문 기준으로 한 번 정정
             int corrected =
                     latestOrderId == null ? 0 : correctInitialOrder(subscription, latestOrderId);
             metrics.ledgerRowsWritten(source, corrected);
-            recorder.record(
-                    subscription,
-                    SubscriptionPaymentEventType.RENEWAL,
-                    trial,
-                    null,
-                    null,
-                    latestOrderId,
-                    latestExpiresAt,
-                    fallback);
-            return 1 + corrected;
+            if (latestUnpaid) {
+                // 결제가 끝나지 않은 상태 — 만료가 늘었어도 결제가 아니다
+                return corrected;
+            }
+            // 이 주문이 아직 원장에 없을 때만 1건 적는다(재구독처럼 새 주문이 스토어 알림으로 먼저 온 경우).
+            // 이미 적힌 주문이면 기록기가 거래 ID 로 걸러낸다 — 매일 도는 정합이 구매 행 뒤에 "갱신" 을 한 번 더 적거나,
+            // 결제 없이 만료만 밀린 것을 갱신으로 적지 않게 (LUT-965)
+            boolean recorded =
+                    recorder.record(
+                            subscription,
+                            SubscriptionPaymentEventType.RENEWAL,
+                            trial,
+                            null,
+                            null,
+                            latestOrderId,
+                            latestExpiresAt,
+                            fallback);
+            return (recorded ? 1 : 0) + corrected;
         }
 
         String base = matcher.group(1);
@@ -139,11 +189,12 @@ public class GoogleOrderLedgerSync {
                         .filter(Objects::nonNull)
                         .mapToInt(Integer::intValue)
                         .max()
-                        .orElse(0);
+                        .orElse(INITIAL_ORDER);
 
-        int from = full ? 1 : maxRecorded + 1;
+        // 갱신 연번은 ..0 부터 — 원장에 초회 주문만 있으면(마지막 연번 -1) ..0 부터 본다
+        int from = full ? 0 : maxRecorded + 1;
         from = Math.max(from, latestN - MAX_BACKFILL + 1);
-        from = Math.max(from, 1);
+        from = Math.max(from, 0);
 
         int written = 0;
         for (int n = from; n <= latestN; n++) {
@@ -154,15 +205,25 @@ public class GoogleOrderLedgerSync {
             }
             Optional<GoogleOrder> order = lookup(orderId);
             if (order != null && order.isPresent()) {
+                if (isUnpaid(order.get())) {
+                    // 결제 대기·취소 주문 — 유예 기간의 최신 주문이 여기 해당한다. 결제되면 다음 동기화가 적는다
+                    log.info(
+                            "Google 주문 결제 전 — 건너뜀: userId={}, orderId={}, state={}",
+                            subscription.getUserId(),
+                            orderId,
+                            order.get().state());
+                    continue;
+                }
                 written +=
                         upsertFromOrder(
                                 subscription,
                                 order.get(),
                                 orderId,
                                 isLatest ? latestExpiresAt : null);
-            } else if (isLatest && !recordedIds.contains(orderId)) {
-                // 최신 주문은 조회가 안 돼도 비워 두지 않는다 — 예전 방식(이벤트 시각, 가격은 정가 폴백)
-                recorder.record(
+            } else if (isLatest && !latestUnpaid && !recordedIds.contains(orderId)) {
+                // 최신 주문은 조회가 안 돼도 비워 두지 않는다 — 예전 방식(이벤트 시각, 가격은 정가 폴백).
+                // 결제가 끝나지 않은 상태(latestUnpaid)면 적지 않는다 — 낸 적 없는 결제가 정가로 잡힌다
+                if (recorder.record(
                         subscription,
                         SubscriptionPaymentEventType.RENEWAL,
                         false,
@@ -170,8 +231,9 @@ public class GoogleOrderLedgerSync {
                         null,
                         orderId,
                         latestExpiresAt,
-                        fallback);
-                written++;
+                        fallback)) {
+                    written++;
+                }
             } else if (order != null) {
                 log.info(
                         "Google 주문 없음 — 건너뜀: userId={}, orderId={}",
@@ -244,6 +306,12 @@ public class GoogleOrderLedgerSync {
                 price.currency(),
                 price.source());
         return 1;
+    }
+
+    /** 결제가 끝나지 않은 주문인가 — 상태가 없으면(null) 결제된 것으로 본다(예전 동작) */
+    private static boolean isUnpaid(GoogleOrder order) {
+        // Set.of 는 contains(null) 에 NPE 를 던진다
+        return order.state() != null && UNPAID_ORDER_STATES.contains(order.state());
     }
 
     /** orders.get — 일시 실패·거부는 삼키고 null (호출자가 폴백), 404 는 Optional.empty */
@@ -390,12 +458,12 @@ public class GoogleOrderLedgerSync {
         return 1;
     }
 
-    /** GPA.xxxx..7 → 7, GPA.xxxx → 0, 형식 외 → null */
+    /** GPA.xxxx..7 → 7, GPA.xxxx..0(첫 갱신) → 0, GPA.xxxx(초회 주문) → -1, 형식 외 → null */
     static Integer suffixOf(String orderId) {
         Matcher m = ORDER_ID.matcher(orderId);
         if (!m.matches()) {
             return null;
         }
-        return m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+        return m.group(2) == null ? INITIAL_ORDER : Integer.parseInt(m.group(2));
     }
 }
