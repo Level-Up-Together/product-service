@@ -2134,6 +2134,8 @@ class MyPageServiceTest {
 
             // then
             assertThat(result.getUserInfo().getDaysSinceJoined()).isEqualTo(5L);
+            // 총 출석 = 출석 기록 수 (함께한 일수와 같은 값)
+            assertThat(result.getUserInfo().getTotalAttendanceDays()).isEqualTo(5L);
         }
 
         @Test

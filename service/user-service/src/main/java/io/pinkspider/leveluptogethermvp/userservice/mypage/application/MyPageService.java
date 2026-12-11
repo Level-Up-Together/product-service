@@ -968,6 +968,8 @@ public class MyPageService {
         return UserInfo.builder()
                 .startDate(startDate)
                 .daysSinceJoined(daysSinceJoined)
+                // 총 출석(마이페이지 통계 행) — 함께한 일수와 같은 출석 기록 수를 뜻이 드러나는 이름으로 한 번 더 싣는다
+                .totalAttendanceDays(daysSinceJoined)
                 .clearedMissionsCount(stats.totalMissionCompletions())
                 .hasCompletedMission(
                         stats.totalMissionCompletions() != null
