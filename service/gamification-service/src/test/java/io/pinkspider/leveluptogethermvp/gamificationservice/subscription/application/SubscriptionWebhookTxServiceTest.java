@@ -423,6 +423,8 @@ class SubscriptionWebhookTxServiceTest {
                             eq(false),
                             eq(NOW.plusYears(1)),
                             isNull(),
+                            eq(false),
+                            eq(GoogleOrderLedgerSync.SOURCE_RTDN),
                             eq(false));
         }
 
@@ -445,6 +447,50 @@ class SubscriptionWebhookTxServiceTest {
                             "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"));
 
             assertThat(sub.getGracePeriodExpiresAt()).isEqualTo(NOW.plusDays(14));
+            // LUT-965: 유예 기간의 만료 연장은 결제가 아니다 — 원장 동기화에 "결제가 끝나지 않음" 으로 넘긴다
+            verify(ledgerSync)
+                    .syncRenewals(
+                            eq(sub),
+                            isNull(),
+                            eq(false),
+                            eq(NOW.plusDays(14)),
+                            isNull(),
+                            eq(false),
+                            eq(GoogleOrderLedgerSync.SOURCE_RTDN),
+                            eq(true));
+        }
+
+        @Test
+        @DisplayName("LUT-965: 계정 보류(ON_HOLD)도 결제가 끝나지 않은 상태로 원장 동기화에 넘긴다")
+        void onHoldStatePassesUnpaid() {
+            UserSubscription sub = androidRow(NOW.minusDays(1));
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyGoogleState(
+                    "token-001",
+                    new GoogleSubscriptionState(
+                            "membership",
+                            "1m",
+                            null,
+                            NOW.plusHours(1),
+                            true,
+                            false,
+                            "SUBSCRIPTION_STATE_ON_HOLD",
+                            null,
+                            "GPA.9999-0002..0"));
+
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            verify(ledgerSync)
+                    .syncRenewals(
+                            eq(sub),
+                            eq("GPA.9999-0002..0"),
+                            eq(false),
+                            eq(NOW.plusHours(1)),
+                            isNull(),
+                            eq(false),
+                            eq(GoogleOrderLedgerSync.SOURCE_RTDN),
+                            eq(true));
         }
 
         @Test
@@ -469,7 +515,15 @@ class SubscriptionWebhookTxServiceTest {
             assertThat(sub.isEntitled(NOW)).isTrue();
             // LUT-486: 만료 연장 없는 상태 변경(해지 등)은 결제 이력을 남기지 않는다
             verify(ledgerSync, never())
-                    .syncRenewals(any(), any(), anyBoolean(), any(), any(), anyBoolean());
+                    .syncRenewals(
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            anyBoolean());
         }
 
         @Test
@@ -602,6 +656,8 @@ class SubscriptionWebhookTxServiceTest {
                             eq(false),
                             eq(NOW.plusYears(1)),
                             isNull(),
+                            eq(false),
+                            eq(GoogleOrderLedgerSync.SOURCE_RTDN),
                             eq(false));
         }
 
@@ -632,6 +688,8 @@ class SubscriptionWebhookTxServiceTest {
                             eq(false),
                             eq(NOW.plusMonths(1)),
                             isNull(),
+                            eq(false),
+                            eq(GoogleOrderLedgerSync.SOURCE_RTDN),
                             eq(false));
         }
 
@@ -1280,7 +1338,15 @@ class SubscriptionWebhookTxServiceTest {
                     .doesNotThrowAnyException();
 
             verify(ledgerSync, never())
-                    .syncRenewals(any(), any(), anyBoolean(), any(), any(), anyBoolean());
+                    .syncRenewals(
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            any(),
+                            anyBoolean(),
+                            any(),
+                            anyBoolean());
         }
 
         @Test
@@ -1419,6 +1485,8 @@ class SubscriptionWebhookTxServiceTest {
                             eq(true),
                             eq(NOW.plusDays(7)),
                             isNull(),
+                            eq(false),
+                            eq(GoogleOrderLedgerSync.SOURCE_RTDN),
                             eq(false));
         }
 

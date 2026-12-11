@@ -108,6 +108,7 @@ public record GoogleSubscriptionState(
 
     public static final String STATE_PENDING = "SUBSCRIPTION_STATE_PENDING";
     public static final String STATE_IN_GRACE_PERIOD = "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
+    public static final String STATE_ON_HOLD = "SUBSCRIPTION_STATE_ON_HOLD";
 
     public boolean isPending() {
         return STATE_PENDING.equals(subscriptionState);
@@ -115,5 +116,21 @@ public record GoogleSubscriptionState(
 
     public boolean isInGracePeriod() {
         return STATE_IN_GRACE_PERIOD.equals(subscriptionState);
+    }
+
+    /** 계정 보류 — 유예 기간까지 결제가 안 돼 권한이 멈춘 상태 */
+    public boolean isOnHold() {
+        return STATE_ON_HOLD.equals(subscriptionState);
+    }
+
+    /**
+     * 최신 주문의 결제가 아직 끝나지 않았는가 — 가입 결제 대기, 갱신 결제 실패 뒤의 유예 기간·계정 보류.
+     *
+     * <p>이 상태의 {@code latestOrderId} 는 결제된 주문이 아니라 결제 대기·실패 주문일 수 있다(운영 2026-12 — 유예 기간에 들어가며 주문
+     * 번호에 {@code ..0} 이 붙은 것으로 보였다. Play 문서로는 확인하지 못해 원장 동기화가 주문 상태도 따로 본다). 만료({@code expiresAt})는
+     * 결제 없이도 뒤로 밀리므로(유예 기간 반영) "만료가 늘었다" 만으로 결제 이력을 적으면 안 된다.
+     */
+    public boolean isPaymentUnsettled() {
+        return isPending() || isInGracePeriod() || isOnHold();
     }
 }

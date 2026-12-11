@@ -456,8 +456,10 @@ public class SubscriptionWebhookTxService {
         if (state.trial()) {
             subscription.setTrialUsed(true);
         }
-        // LUT-486: 만료 엄격 연장 = 갱신 결제 이력. LUT-617: latestOrderId 1건이 아니라 원장의 마지막 주문 연번부터
+        // LUT-486: 만료가 엄격히 늘면 원장을 맞춘다. LUT-617: latestOrderId 1건이 아니라 원장의 마지막 주문 연번부터
         // 최신(GPA.xxxx..N)까지 Orders API 로 되짚어 빠진 갱신을 실제 결제 시각·금액으로 채운다 — RTDN 유실 구간 보정.
+        // LUT-965: 만료 연장은 원장을 살펴볼 계기일 뿐 결제의 증거가 아니다 — Google 은 결제 대기·유예 기간에 결제 없이
+        // 만료를 뒤로 민다. 결제가 끝나지 않은 상태인지 함께 넘겨, 낸 적 없는 결제가 적히지 않게 한다.
         if (subscription.getExpiresAt().isAfter(previousExpiresAt)) {
             ledgerSync.syncRenewals(
                     subscription,
@@ -465,7 +467,9 @@ public class SubscriptionWebhookTxService {
                     state.trial(),
                     subscription.getExpiresAt(),
                     eventTime,
-                    false);
+                    false,
+                    GoogleOrderLedgerSync.SOURCE_RTDN,
+                    state.isPaymentUnsettled());
         }
         log.info(
                 "RTDN 구독 동기화: userId={}, state={}, plan={}, expiresAt={}, autoRenew={}",
