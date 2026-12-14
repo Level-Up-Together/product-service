@@ -430,6 +430,9 @@ public void handleEvent(YourEvent event) { ...}
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
+- **알림 문장 속 마스터 데이터 이름(아이템·칭호·업적·탑 층)은 어드민에 등록된 받는 사람 언어의 이름**으로 넣는다(새로 번역하지 않는다): 이벤트가 언어별 이름을 모두 싣고(`titleName`·`titleNameEn`·…),
+  `NotificationEventListener` 가 `sendLocalizedNotification` 의 인자 함수에서 `LocaleUtils.getLocalizedText` 로 고른다 — 그 언어 이름이 비어 있으면 대표 이름(한국어). 알림 목록에 저장되는 문장과 푸시가 같은 값이다.
+  칭호 획득·업적 달성 알림은 예전에 한국어 이름 하나만 실어, 영어 문장 안에 한국어 이름이 들어갔다(`You acquired the '응원단' title!`). **이름이 들어가는 새 알림은 이름 하나만 넘기는 `sendNotification` 을 쓰지 말 것.**
 - 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM/ITEM_PUSH만(ITEM_PUSH 는 아래 "장착 아이템 푸시" 절) — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 42종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED`·LUT-924 `PRACTICE_SHIELD_USED`·길드 마스터 자동 승계 `GUILD_MASTER_CHANGE_NOTICE`·`GUILD_MASTER_ASSIGNED`·`GUILD_MASTER_CHANGED` 포함). 타입 이름은 `notification.notification_type` 칸(VARCHAR 30) 안에 들어가야 한다 — platform `NotificationTypeTest` 가 막는다
 - GUILD_DM은 수신자가 DM방 열람 중이면 이벤트 자체 미발행 (`DmPresenceService`, Redis TTL 60초)
 - Consumer 재현지화는 외부 발행 타입(INQUIRY_REPLIED, admin-service 발행)만 — 내부 발행분을 재현지화하면 `{1}` 리터럴 노출

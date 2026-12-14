@@ -114,32 +114,55 @@ public class NotificationEventListener {
 
     // ==================== 칭호/업적 ====================
 
+    /**
+     * 칭호 이름은 어드민에 등록된 언어별 이름 중 받는 사람 언어의 것을 넣는다(새로 번역하지 않는다). 그 언어 이름이 비어 있으면 대표 이름(한국어). 알림 목록에
+     * 저장되는 문장과 푸시가 같은 값을 쓴다.
+     */
     @Async(EVENT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleTitleAcquired(TitleAcquiredEvent event) {
         safeHandle(
                 "칭호 획득",
                 () ->
-                        notificationService.sendNotification(
+                        notificationService.sendLocalizedNotification(
                                 event.userId(),
                                 NotificationType.TITLE_ACQUIRED,
                                 event.titleId(),
                                 "rarity:" + event.rarity(),
-                                event.titleName()));
+                                locale ->
+                                        new Object[] {
+                                            localizedItemName(
+                                                    event.titleName(),
+                                                    event.titleNameEn(),
+                                                    event.titleNameAr(),
+                                                    event.titleNameJa(),
+                                                    event.titleNameZh(),
+                                                    locale)
+                                        }));
     }
 
+    /** 업적 이름도 칭호와 같은 규칙 — 어드민에 등록된 받는 사람 언어의 이름, 비어 있으면 대표 이름(한국어). */
     @Async(EVENT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleAchievementCompleted(AchievementCompletedEvent event) {
         safeHandle(
                 "업적 달성",
                 () ->
-                        notificationService.sendNotification(
+                        notificationService.sendLocalizedNotification(
                                 event.userId(),
                                 NotificationType.ACHIEVEMENT_COMPLETED,
                                 event.achievementId(),
                                 null,
-                                event.achievementName()));
+                                locale ->
+                                        new Object[] {
+                                            localizedItemName(
+                                                    event.achievementName(),
+                                                    event.achievementNameEn(),
+                                                    event.achievementNameAr(),
+                                                    event.achievementNameJa(),
+                                                    event.achievementNameZh(),
+                                                    locale)
+                                        }));
     }
 
     // ==================== 아이템 획득 (LUT-410) ====================
@@ -332,7 +355,7 @@ public class NotificationEventListener {
         safeHandle("장착 아이템 푸시", () -> notificationService.sendEquippedItemPush(event));
     }
 
-    /** 수신자 locale 에 맞는 아이템명 선택 — 미등록 언어는 기본값(ko) 폴백 */
+    /** 수신자 locale 에 맞는 이름(아이템·칭호·업적·층) 선택 — 미등록 언어는 기본값(ko) 폴백 */
     private String localizedItemName(
             String name,
             String nameEn,

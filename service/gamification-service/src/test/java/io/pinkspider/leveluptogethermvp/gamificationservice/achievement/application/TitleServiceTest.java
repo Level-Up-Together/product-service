@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -225,6 +226,10 @@ class TitleServiceTest {
             // given
             Long titleId = 1L;
             Title title = createTestTitle(titleId, "전설적인", TitlePosition.LEFT, TitleRarity.EPIC);
+            title.setNameEn("Legendary");
+            title.setNameAr("أسطوري");
+            title.setNameJa("伝説の");
+            title.setNameZh("传说的");
             UserTitle savedUserTitle = createTestUserTitle(1L, TEST_USER_ID, title, false, null);
 
             when(userTitleRepository.existsByUserIdAndTitleId(TEST_USER_ID, titleId))
@@ -238,7 +243,19 @@ class TitleServiceTest {
             // then
             assertThat(result).isNotNull();
             verify(userTitleRepository).save(any(UserTitle.class));
-            verify(eventPublisher).publishEvent(any(TitleAcquiredEvent.class));
+            // 알림이 받는 사람 언어의 이름을 고를 수 있게 어드민에 등록된 언어별 이름을 모두 싣는다
+            ArgumentCaptor<TitleAcquiredEvent> captor =
+                    ArgumentCaptor.forClass(TitleAcquiredEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            TitleAcquiredEvent event = captor.getValue();
+            assertThat(event.userId()).isEqualTo(TEST_USER_ID);
+            assertThat(event.titleId()).isEqualTo(titleId);
+            assertThat(event.titleName()).isEqualTo("전설적인");
+            assertThat(event.titleNameEn()).isEqualTo("Legendary");
+            assertThat(event.titleNameAr()).isEqualTo("أسطوري");
+            assertThat(event.titleNameJa()).isEqualTo("伝説の");
+            assertThat(event.titleNameZh()).isEqualTo("传说的");
+            assertThat(event.rarity()).isEqualTo("EPIC");
         }
 
         @Test

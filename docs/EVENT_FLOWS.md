@@ -27,9 +27,9 @@
 | FriendService                | `FriendRequestEvent`               | `NotificationEventListener`          | 친구 요청 알림 (요청 대상에게). 상대가 나를 차단한 경우(shadow block) 미발행 (LUT-383) |
 | — (발행처 없음)                  | `FriendRequestRejectedEvent`       | `NotificationEventListener`          | 핸들러만 잔존 — 거절은 요청자에게 알리지 않음 (LUT-396)       |
 | FriendService                | `FriendRequestProcessedEvent`      | `NotificationEventListener`          | 수락·거절 시 처리 완료된 FRIEND_REQUEST 알림 삭제        |
-| TitleService                 | `TitleAcquiredEvent`               | `NotificationEventListener`          | 칭호 획득 알림 (신규 획득 + notify 시에만)              |
+| TitleService                 | `TitleAcquiredEvent`               | `NotificationEventListener`          | 칭호 획득 알림 (신규 획득 + notify 시에만) — 칭호 이름은 받는 사람 언어의 어드민 등록 이름 |
 | TitleService                 | `TitleAcquiredEvent`               | `FeedProjectionEventListener`        | 스킵 — 칭호 획득 피드 비활성화 (QA-35)               |
-| AchievementService           | `AchievementCompletedEvent`        | `NotificationEventListener`          | 업적 달성 알림 — 숨김 업적은 미발행                     |
+| AchievementService           | `AchievementCompletedEvent`        | `NotificationEventListener`          | 업적 달성 알림 — 숨김 업적은 미발행. 업적 이름은 받는 사람 언어의 어드민 등록 이름 |
 | AchievementService           | `AchievementCompletedEvent`        | `FeedProjectionEventListener`        | 스킵 — 업적 달성 피드 비활성화 (QA-35)               |
 | TitleService                 | `TitleEquippedEvent`               | `FeedProjectionEventListener`        | 칭호 장착/해제 시 내 피드 칭호 일괄 업데이트                |
 | TitleService                 | `TitleEquippedEvent`               | `HomeCacheEvictListener`             | `todayPlayers`·`todayPlayersByCategory`·`seasonMvpData` 무효화 (LUT-427) |
