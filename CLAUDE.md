@@ -157,8 +157,8 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 288    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,272  | all service unit + controller tests, 12개 skipped (2026-12-11) |
-| `app`             | 132    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-11) |
+| `service`         | 7,314  | all service unit + controller tests, 12개 skipped (2026-12-14) |
+| `app`             | 140    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-14) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
 두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-10 기준 INSTRUCTION 94.61% /
@@ -430,7 +430,7 @@ public void handleEvent(YourEvent event) { ...}
 
 - `NotificationType`은 platform kernel에 정의 (category, messageTemplate, actionUrlPattern, dedup 여부)
 - 방해금지(quiet hours)는 유저 `preferred_timezone` 기준 판정, **푸시만 억제** (DB 저장은 유지)
-- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM/ITEM_PUSH만(ITEM_PUSH 는 아래 "장착 아이템 푸시" 절) — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 39종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED`·LUT-924 `PRACTICE_SHIELD_USED` 포함)
+- 카테고리 토글은 FRIEND/GUILD/SOCIAL/SYSTEM/ITEM_PUSH만(ITEM_PUSH 는 아래 "장착 아이템 푸시" 절) — MISSION/ACHIEVEMENT/INQUIRY/LEVEL/ITEM은 항상 발송 (`NotificationType` 42종, LUT-410 아이템·LUT-489 스티펜드·LUT-508 `ADMIN_PUSH`·LUT-634 `TOWER_FLOOR_UNLOCKED`·LUT-887 `GIFT_RECEIVED`·`GIFT_REVOKED`·LUT-924 `PRACTICE_SHIELD_USED`·길드 마스터 자동 승계 `GUILD_MASTER_CHANGE_NOTICE`·`GUILD_MASTER_ASSIGNED`·`GUILD_MASTER_CHANGED` 포함). 타입 이름은 `notification.notification_type` 칸(VARCHAR 30) 안에 들어가야 한다 — platform `NotificationTypeTest` 가 막는다
 - GUILD_DM은 수신자가 DM방 열람 중이면 이벤트 자체 미발행 (`DmPresenceService`, Redis TTL 60초)
 - Consumer 재현지화는 외부 발행 타입(INQUIRY_REPLIED, admin-service 발행)만 — 내부 발행분을 재현지화하면 `{1}` 리터럴 노출
 - **앱 아이콘 숫자 = 알림 summary `unread_count` 한 출처**: 푸시의 iOS `aps.badge` 는 보내는 순간의 `NotificationRepository.countUnreadByUserId`
@@ -608,6 +608,7 @@ public void run() { ...}
 | `TowerQueueScheduler.process`                                 | 2초 fixedDelay (`tower.queue.process-delay-ms`) | 탑 입장 대기열 — 마감 지난 입장 신호·조회 끊긴 표 정리, 남는 자리만큼 다음 순번 입장 신호 (상한 없으면 아무것도 안 함) |
 | `TowerPixelArtRecoveryScheduler.recover`                     | 10분 fixedDelay (`tower.pixel.recovery-delay-ms`) | 탑 픽셀아트 변환이 대기로 10분 넘게 남은 층을 다시 보낸다(서버가 변환 도중 꺼짐) |
 | `PracticeShieldScheduler.run`                                 | `0 5/10 * * * *` (10분마다, lock 9분) | 연속 실천 방어권 배치 — 놓친 날이 끝난 구독자의 그 날을 방어권으로 덮고 기록, 방어된 다음 날 아침(유저 로컬 9시 이후) 사용 알림 (규칙은 "기록 통계" 절) |
+| `GuildMasterSuccessionScheduler.run`                          | `0 0 10 * * *` KST (`guild.master-succession.cron`) | 길드 마스터 자동 승계 — 예고해 둔 길드 처리(마스터가 출석했으면 거둠, 기한이 지났으면 승계) + 3개월 미출석 마스터의 길드에 새 예고 (규칙은 "길드 마스터 자동 승계" 절) |
 
 ## DB 마이그레이션 — Flyway (`global/config/datasource/flyway`)
 
@@ -1006,6 +1007,21 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   공개 길드가 수만 개로 늘면 DB 정렬로 바꿀 것. `/api/v1/guilds/my`·`/guilds/public`(지도·프로필 초대 등 다른 화면)은 그대로다.
 - JPQL 4개(정렬 값 `findPublicGuildOrderKeys`·방금 대화 `findGuildIdsWithMessagesSince`·방금 길드 미션 `findGuildIdsWithActivitySince` 일반·고정)는 Mockito 로 검증되지 않아 app `GuildHomeListQueryIntegrationTest`(H2)가 실제 실행한다.
 
+## 길드 마스터 자동 승계 (`guildservice/application/GuildMasterSuccession*`)
+
+마스터가 오래 접속하지 않으면 가입 승인·길드 미션 관리가 멈춘다. 그래서 활동하는 길드원에게 마스터를 자동으로 넘긴다. 마스터가 회원 탈퇴할 때의 승계도 같은 기준이다.
+
+- **"접속" = 출석**: 웹이 로그인한 사용자가 앱을 열 때 자동으로 출석을 찍으므로(`AutoAttendanceChecker`) 출석 행(`attendance_record`)이 곧 접속 기록이다. 날짜가 아니라 **출석 행이 만들어진 시각**(`created_at`, UTC)으로 본다 — 출석 날짜는 유저 시간대 날짜라 UTC 와 하루까지 어긋난다(`GamificationQueryFacade.findUserIdsAttendedSince`).
+- **규칙 A — 3개월 미출석** (`GuildMasterSuccessionScheduler` 매일 10:00 KST → `GuildMasterSuccessionBatchService.run`): ① 활성 길드(신고로 정지된 길드 제외)의 마스터가 최근 `guild.master-succession.inactive-months`(3)개월 동안 한 번도 출석하지 않았으면 그 마스터에게 **예고**(`GUILD_MASTER_CHANGE_NOTICE`)하고 `guild_master_succession` 에 `NOTICED` 행을 남긴다. **넘겨받을 길드원이 없으면 예고하지 않는다**(다음 날 다시 본다). ② 예고한 뒤 `notice-days`(7)일이 지나도 마스터가 출석하지 않으면 넘긴다 — 앞선 마스터는 일반 길드원으로 남는다. 그사이 마스터가 출석했거나(`MASTER_ATTENDED`) 마스터가 바뀌었거나(`MASTER_CHANGED` — 직접 위임·회원 탈퇴) 길드가 해체·정지됐으면(`GUILD_CLOSED`) 예고를 거둔다. 기한에 넘겨받을 길드원이 없으면 `NOTICED` 로 둔 채 매일 다시 본다. 취소 판정은 출석 순간이 아니라 **다음 배치 때** 한다.
+- **규칙 B — 마스터 회원 탈퇴** (`GuildMemberService.cleanupMembershipsForWithdrawnUser` → `GuildMasterSuccessionService.succeedOnWithdrawal`): 예고 없이 바로 넘긴다. 같은 기준으로 고를 길드원이 없으면(최근 출석한 길드원 없음) **예전 순서**(부길드마스터 → 먼저 가입한 순)로 넘기고(`selection = SENIORITY`), 길드원이 마스터뿐이면 예전처럼 길드를 해체한다.
+- **대상자 고르기는 한 곳** `GuildMasterSuccessorSelector.select` (A·B 공용): 후보에서 빼는 사람 = 지금의 마스터 · 정지·탈퇴 계정(`UserQueryFacade.getActiveUserIds`) · 최근 3개월에 한 번도 출석하지 않은 길드원. 순서 = **그 길드의 길드 미션 참여 횟수**(많은 순) → **그 참여로 얻은 경험치**(많은 순) → 먼저 가입한 순 → 멤버 행 ID. 참여 = 수행을 시작했거나 직접 완료한 것(길드 홈 "방금 길드 미션"과 같은 기준 — `MissionQueryFacade.getGuildMissionParticipation`, 일반 + 고정 미션). **다른 길드의 마스터여도 넘겨받는다** — "한 사람은 길드 하나만 마스터" 제한은 길드를 새로 만들 때(`GuildService.createGuild`)만 본다. 그래서 한 사람이 여러 길드의 마스터일 수 있다: `GuildMemberRepository.findGuildMastership`(Optional 반환, 지금 호출처 없음)을 새로 쓰면 결과가 둘 이상일 때 예외가 난다.
+- **마스터 변경 경로도 한 곳** `GuildMasterSuccessionService.changeMaster`: 멤버 역할·`guild.master_id`·승계 기록이 한 트랜잭션에서 바뀌고, 커밋 뒤 `GuildMasterAssignedEvent`(길드 마스터 업적 다시 보기)와 `GuildMasterSucceededEvent` 가 나간다 → 새 마스터 `GUILD_MASTER_ASSIGNED` 1건 + 나머지 길드원 `GUILD_MASTER_CHANGED` 1건씩(오래 출석하지 않아 넘어간 경우에는 앞선 마스터에게도, 탈퇴한 마스터에게는 안 보낸다). 세 알림 모두 GUILD 카테고리(유저가 끌 수 있음)·이동 `/guild/{id}`. 길드 이름은 받는 사람 언어로 번역하고(예고는 자기 길드라 원문), 새 마스터 닉네임을 못 읽으면 길드원 알림만 빠진다. 사용자가 직접 하는 마스터 위임(`transferMaster`)은 이 경로를 타지 않는다(알림·기록 없음 — 예고해 둔 행은 다음 배치가 `MASTER_CHANGED` 로 닫는다).
+- **기록 `guild_master_succession`**(guild_db, Flyway `V1_2_1_001`): 예고 상태(`NOTICED`)와 이력(`TRANSFERRED`·`CANCELED`)을 한 표에 둔다. `reason` = `INACTIVE`/`WITHDRAWAL`, 새 마스터를 고른 근거(`selection`·`participation_count`·`participation_exp`)를 함께 남긴다. `NOTICED` 는 길드마다 하나(부분 유니크 인덱스 `uk_guild_master_succession_noticed`) — 배치가 겹쳐도 예고가 두 번 나가지 않는다. 완전 삭제 스크립트에 포함.
+- **출석 조회 이상 방어**: 마스터가 5명 이상인데 출석한 마스터가 한 명도 없다고 나오면 조회가 잘못된 것으로 보고 새 예고를 하지 않는다(error 로그) — 조회 이상 하나로 모든 마스터에게 예고가 나가는 것을 막는다. 그래서 `GamificationQueryFacade.findUserIdsAttendedSince` 는 기본 구현이 없는 추상 메서드다(빈 집합을 돌려주는 기본 구현은 "아무도 출석하지 않았다"가 된다).
+- 설정 `guild.master-succession.enabled`(배치만 끈다 — 탈퇴 승계는 늘 한다, test 프로필은 꺼 둠)·`inactive-months`·`notice-days`·`cron`. dev 에서 확인할 때는 config 로 `cron` 을 자주 돌게, `notice-days` 를 0 으로 둔다.
+- **첫 배포 때**: 그날 10:00 KST 배치가 마스터가 3개월 넘게 출석하지 않은 모든 길드에 한꺼번에 예고하고, 7일 뒤 한꺼번에 넘긴다.
+- 통합 테스트 app `GuildMasterSuccessionFlowIntegrationTest`(H2 — 출석 시각·참여 합계 JPQL, 예고 → 대기 → 승계 → 알림, 출석으로 취소, 탈퇴 승계).
+
 ## 닉네임 옆 국기
 
 상세(엔드포인트 표·반영 경로): [`docs/FEATURES.md`](docs/FEATURES.md) "닉네임 옆 국기" 절(2단계 표 포함).
@@ -1187,7 +1203,7 @@ JWT 발급/만료/슬라이딩 로직의 백엔드·웹·앱별 동작과 환경
 
 소셜 로그인 연동 해제 정합(탈퇴 시 unlink/revoke, 카카오·Apple 수신 웹훅, 콘솔·config 등록 현황): [`docs/SOCIAL_ACCOUNT_LIFECYCLE.md`](docs/SOCIAL_ACCOUNT_LIFECYCLE.md)
 
-**회원 탈퇴에는 유예 기간이 없다** — `MyPageService.withdrawUser` 가 즉시 `WITHDRAWN` + 익명화(soft delete, 행 보존)하고 토큰 무효화·소셜 해제·`UserWithdrawnEvent` 를 낸다. 유일한 "유예"는 **재가입 cool-down**(QA-115, `app.user.withdrawal.cool-down-days` 기본 7일 — 같은 이메일+provider 가 `030001`). 어드민 **즉시 탈퇴**(LUT-584, `POST /api/internal/users/{id}/withdraw` → `withdrawUserByAdmin`)는 같은 정리를 하되 `users.withdrawal_cooldown_exempt=true` 로 cool-down 을 면제해 바로 재가입할 수 있다(`Oauth2Service.findExistingUser` 가 판정). **완전 삭제**(DB 행 제거)는 `docs/scripts/delete_user/`(10개 DB — LUT-691 2026-11-02 현행화, 2026-12-08 tower_db·stats_db 빠진 표 보충) — 결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)와 선물 원장 2표(`shop_gift`·`shop_gift_funding`)는 지우지 않는다(유저 결정, 회계·환불 근거). 신고 이력(`content_report`·탑 신고 2표)도 기본은 남긴다. 새 유저 표를 만들면 그 스크립트의 `sql/count/`·`sql/delete/` 에도 넣을 것.
+**회원 탈퇴에는 유예 기간이 없다** — `MyPageService.withdrawUser` 가 즉시 `WITHDRAWN` + 익명화(soft delete, 행 보존)하고 토큰 무효화·소셜 해제·`UserWithdrawnEvent` 를 낸다. 유일한 "유예"는 **재가입 cool-down**(QA-115, `app.user.withdrawal.cool-down-days` 기본 7일 — 같은 이메일+provider 가 `030001`). 어드민 **즉시 탈퇴**(LUT-584, `POST /api/internal/users/{id}/withdraw` → `withdrawUserByAdmin`)는 같은 정리를 하되 `users.withdrawal_cooldown_exempt=true` 로 cool-down 을 면제해 바로 재가입할 수 있다(`Oauth2Service.findExistingUser` 가 판정). **완전 삭제**(DB 행 제거)는 `docs/scripts/delete_user/`(10개 DB — LUT-691 2026-11-02 현행화, 2026-12-08 tower_db·stats_db 빠진 표 보충) — 결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)와 선물 원장 2표(`shop_gift`·`shop_gift_funding`)는 지우지 않는다(유저 결정, 회계·환불 근거). 신고 이력(`content_report`·탑 신고 2표)도 기본은 남긴다. 길드 마스터 자동 승계 기록 `guild_master_succession` 은 그 유저가 앞선 마스터·새 마스터인 행을 지운다. 새 유저 표를 만들면 그 스크립트의 `sql/count/`·`sql/delete/` 에도 넣을 것.
 
 **닉네임 중복은 대소문자를 구분하지 않는다** (LUT-873) — `kiki` 가 있으면 `Kiki`·`KIKI` 로 가입·변경할 수 없다. 닉네임을 정하는 모든 경로(가입 `completeSignup`·중복 확인 API·변경 `updateNickname`·공급자 닉네임 제안·테스트 로그인)가 `UserRepository.existsByNicknameIgnoreCase[AndIdNot]`(JPQL `LOWER()` 비교)를 쓴다 — **대소문자를 구분하는 `existsByNickname` 을 다시 만들지 말 것**. 내 닉네임의 대소문자만 바꾸는 것은 허용(자신 제외 검사). 동시에 들어온 두 요청은 DB 부분 유니크 인덱스 `uk_users_nickname_lower`(`lower(nickname)`, 탈퇴 유저·닉네임 없는 행 제외 — Flyway user `V1_2_0_001`)가 막고, 가입·변경은 바로 flush 해 그 위반을 `NICKNAME_001` 로 돌려준다(`NicknameUniqueIndex`). 인덱스를 만들 때 이미 있던 중복(운영 `kiki`/`Kiki`)은 정리하지 않는다 — 같은 닉네임 중 나중에 가입한 유저를 인덱스 조건에서 뺀다(그 두 유저도 서로의 닉네임과 대소문자만 다른 이름으로는 못 바꾼다). JPQL 은 app `UserNicknameIgnoreCaseQueryIntegrationTest`(H2)가 실제로 돌린다.
 

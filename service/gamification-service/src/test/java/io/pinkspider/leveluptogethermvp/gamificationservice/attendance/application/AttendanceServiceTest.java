@@ -29,8 +29,10 @@ import io.pinkspider.leveluptogethermvp.metaservice.attendancerewardconfig.domai
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -758,6 +760,71 @@ class AttendanceServiceTest {
 
             assertThat(result.isAlreadyCheckedIn()).isFalse();
             assertThat(result.getStoreReviewDue()).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("findUserIdsAttendedSince 테스트 (LUT-969)")
+    class FindUserIdsAttendedSinceTest {
+
+        private final java.time.LocalDateTime since = java.time.LocalDateTime.of(2026, 9, 14, 1, 0);
+
+        @Test
+        @DisplayName("출석 날짜는 하루 앞에서부터 보고(유저 시간대 날짜), 정확한 시각은 그대로 넘긴다")
+        void passesDateWithOneDaySlack() {
+            // given
+            List<String> userIds = List.of("u1", "u2");
+            when(attendanceRecordRepository.findUserIdsAttendedSince(
+                            userIds, LocalDate.of(2026, 9, 13), since))
+                    .thenReturn(List.of("u2"));
+
+            // when
+            Set<String> attended = attendanceService.findUserIdsAttendedSince(userIds, since);
+
+            // then
+            assertThat(attended).containsExactly("u2");
+        }
+
+        @Test
+        @DisplayName("유저가 많으면 500명씩 나눠 조회하고 결과를 합친다 — 같은 ID 는 한 번만 넘긴다")
+        void chunksLargeInput() {
+            // given
+            List<String> userIds = new ArrayList<>();
+            for (int i = 0; i < 501; i++) {
+                userIds.add("user-" + i);
+            }
+            userIds.add("user-0");
+            when(attendanceRecordRepository.findUserIdsAttendedSince(any(), any(), eq(since)))
+                    .thenAnswer(
+                            inv -> {
+                                java.util.Collection<String> chunk = inv.getArgument(0);
+                                return chunk.contains("user-0")
+                                        ? List.of("user-0")
+                                        : List.of("user-500");
+                            });
+
+            // when
+            Set<String> attended = attendanceService.findUserIdsAttendedSince(userIds, since);
+
+            // then
+            assertThat(attended).containsExactlyInAnyOrder("user-0", "user-500");
+            org.mockito.ArgumentCaptor<java.util.Collection<String>> chunks =
+                    org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+            verify(attendanceRecordRepository, org.mockito.Mockito.times(2))
+                    .findUserIdsAttendedSince(chunks.capture(), any(), eq(since));
+            assertThat(chunks.getAllValues().get(0)).hasSize(500);
+            assertThat(chunks.getAllValues().get(1)).containsExactly("user-500");
+        }
+
+        @Test
+        @DisplayName("유저가 없거나 기준 시각이 없으면 조회하지 않고 빈 집합")
+        void emptyInput() {
+            assertThat(attendanceService.findUserIdsAttendedSince(List.of(), since)).isEmpty();
+            assertThat(attendanceService.findUserIdsAttendedSince(null, since)).isEmpty();
+            assertThat(attendanceService.findUserIdsAttendedSince(List.of("u1"), null)).isEmpty();
+
+            verify(attendanceRecordRepository, never())
+                    .findUserIdsAttendedSince(any(), any(), any());
         }
     }
 }

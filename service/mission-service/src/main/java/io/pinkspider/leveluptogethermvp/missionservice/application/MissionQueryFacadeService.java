@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.missionservice.application;
 
 import io.pinkspider.global.facade.MissionQueryFacade;
+import io.pinkspider.global.facade.dto.GuildMissionParticipationDto;
 import io.pinkspider.global.facade.dto.InProgressMissionDto;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.DailyMissionInstance;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
@@ -208,6 +209,44 @@ public class MissionQueryFacadeService implements MissionQueryFacade {
                             .withZoneSameInstant(zone)
                             .toLocalDate();
             acc.computeIfAbsent(userId, k -> new HashSet<>()).add(localDate);
+        }
+    }
+
+    /**
+     * LUT-969: 길드원들이 그 길드의 길드 미션에 참여한 횟수와 얻은 경험치 — 일반 미션과 고정 미션을 합친다. {@code mission.guild_id} 는
+     * 문자열 칸이라 길드 ID 를 문자열로 바꿔 비교한다.
+     */
+    @Override
+    public Map<String, GuildMissionParticipationDto> getGuildMissionParticipation(
+            Long guildId, java.util.Collection<String> userIds, LocalDateTime since) {
+        if (guildId == null || userIds == null || userIds.isEmpty() || since == null) {
+            return Map.of();
+        }
+        String rawGuildId = String.valueOf(guildId);
+        Map<String, GuildMissionParticipationDto> result = new java.util.HashMap<>();
+        accumulateParticipation(
+                result,
+                missionExecutionRepository.sumGuildMissionParticipation(
+                        rawGuildId, userIds, since));
+        // 고정 미션 인스턴스 날짜는 유저 시간대 날짜라 하루 여유를 둔다(정확한 시각은 started_at·completed_at 으로 거른다)
+        accumulateParticipation(
+                result,
+                dailyMissionInstanceRepository.sumGuildMissionParticipation(
+                        rawGuildId, userIds, since, since.toLocalDate().minusDays(1)));
+        return result;
+    }
+
+    /** [userId, 참여 횟수, 경험치 합] 행들을 유저별로 더한다 */
+    private void accumulateParticipation(
+            Map<String, GuildMissionParticipationDto> acc, java.util.List<Object[]> rows) {
+        for (Object[] row : rows) {
+            String userId = (String) row[0];
+            long count = row[1] == null ? 0 : ((Number) row[1]).longValue();
+            long exp = row[2] == null ? 0 : ((Number) row[2]).longValue();
+            acc.merge(
+                    userId,
+                    new GuildMissionParticipationDto(count, exp),
+                    GuildMissionParticipationDto::plus);
         }
     }
 }

@@ -36,7 +36,7 @@ docs/scripts/delete_user/
 |---|---|---|
 | **user_db** | `users`, `friendship`, `user_term_agreements`, `user_blacklist`, `daily_mvp_exclusion`, `user_ui_preference` | `id`, `user_id` + **`friend_id`(양방향)** |
 | **mission_db** | `mission`(→ participant·execution·instance·image 는 FK CASCADE), `mission_template`, `mission_participant`, `mission_comment`, `mission_idempotency_key`, `mission_state_history`(FK 없음 — 직접 삭제) | `creator_id`, `user_id`, `triggered_by` |
-| **guild_db** | `guild_member`, `guild_member_daily_point`, `guild_invitation`, `guild_post`, `guild_post_comment`, `guild_join_request`(requester 행 삭제 · `processed_by` 는 NULL), `guild_experience_history`(`contributor_id` 를 NULL — 길드 이력은 보존) | `user_id`, `inviter_id/invitee_id`, `author_id`, `requester_id`, (NULL) `processed_by`·`contributor_id` |
+| **guild_db** | `guild_member`, `guild_member_daily_point`, `guild_invitation`, `guild_post`, `guild_post_comment`, `guild_join_request`(requester 행 삭제 · `processed_by` 는 NULL), `guild_experience_history`(`contributor_id` 를 NULL — 길드 이력은 보존), `guild_master_succession`(마스터 자동 승계 기록 — 앞선 마스터·새 마스터인 행) | `user_id`, `inviter_id/invitee_id`, `author_id`, `requester_id`, `previous_master_id/new_master_id`, (NULL) `processed_by`·`contributor_id` |
 | **chat_db** | `guild_chat_participant`, `guild_chat_read_status`, `guild_chat_message`, `guild_direct_conversation`, `guild_direct_message` | `user_id`, `sender_id`, `user_id_1/2` |
 | **feed_db** | `activity_feed`, `feed_comment`, `feed_like`, `feed_comment_like` | `user_id` |
 | **notification_db** | `notification`, `notification_preference`, `device_token` · **보존**: 어드민 푸시 발송 이력 `admin_push_campaign`(LUT-508 — 일부 대상 발송이면 `target_user_ids` JSON 에 user_id 가 남는다) | `user_id` |
@@ -52,7 +52,7 @@ docs/scripts/delete_user/
 
 | 항목 | 위치 | 기본 동작 |
 |---|---|---|
-| **길드 마스터인 길드** | `guild_db.guild.master_id` | 미삭제 — `delete/guild_db.sql`이 사전에 해당 길드 목록 출력 → 마스터 위임/통째 삭제/보존 중 수동 결정 |
+| **길드 마스터인 길드** | `guild_db.guild.master_id` | 미삭제 — `delete/guild_db.sql`이 사전에 해당 길드 목록 출력 → 마스터 위임/통째 삭제/보존 중 수동 결정. 그대로 두면 출석 기록이 지워진 마스터라 길드 마스터 자동 승계 배치가 예고한 뒤 7일 뒤 활동한 길드원에게 넘긴다(넘겨받을 길드원이 없으면 그대로 남는다) |
 | **신고 이력** | `admin_db.content_report` (reporter_id, target_user_id) · `tower_db.tower_visitor_report`(reporter_user_id) · `tower_db.tower_npc_entry_report`(reporter_key `u:{uid}`) | 미삭제 — 감사용 보존 권장. 필요 시 `delete/admin_db.sql`·`delete/tower_db.sql` 의 주석 해제. NPC 글 신고를 지워도 글의 `report_count` 는 그대로다 |
 | **결제 기록** | `gamification_db.user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase` | **미삭제(결정 완료, LUT-691 2026-11-02)** — 회계·환불·스토어 분쟁 대응 근거. `user_id` 는 그대로 남지만 users 행이 없어 사람을 특정할 수 없다. 스토어 키 유니크 제약도 유지돼 같은 스토어 구독을 다른 계정이 이어받는 규칙(LUT-507)이 그대로 동작한다. `user_diamond`·`diamond_history` 는 지운다(구매 사실은 `diamond_bundle_purchase` 에 남는다) |
 

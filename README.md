@@ -486,8 +486,8 @@ erDiagram
 ./gradlew :level-up-together-platform:kernel:test   # 288 tests
 ./gradlew :level-up-together-platform:infra:test    # 98 tests (resolver/profanity 테스트는 service 모듈)
 ./gradlew :level-up-together-platform:saga:test     # 72 tests
-./gradlew :service:test                             # 7,272 tests (12개 skipped)
-./gradlew :app:test                                 # 128 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
+./gradlew :service:test                             # 7,314 tests (12개 skipped)
+./gradlew :app:test                                 # 140 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
 
 # 단일 테스트 클래스 실행 (모듈 지정)
 ./gradlew :service:test --tests "*.Oauth2ControllerTest"
@@ -673,7 +673,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - 앱 아이콘 숫자 = 알림 미읽음 수. 읽음·삭제 때 badge-only silent push 로 다시 맞춘다 + 웹→앱 badgeSync 브릿지
 - 디바이스 토큰 관리 (1유저 1활성 디바이스) — `/api/v1/device-tokens` (POST 등록 / DELETE 현재 기기 / DELETE `/all` / GET / POST `/badge/reset` / POST `/test-push` 테스트 발송), 알림 조회/읽음/삭제
 - 알림 전체 삭제 `DELETE /api/v1/notifications` — 읽음 여부와 상관없이 내 알림을 모두 지우고 지운 개수를 돌려준다
-- 알림 타입은 platform kernel `NotificationType`(39종 — 아이템 `ITEM_PURCHASED`·`SEASON_REWARD_ITEM`·`ITEM_GRANTED`, `SUBSCRIPTION_STIPEND`,
+- 알림 타입은 platform kernel `NotificationType`(42종 — 길드 마스터 자동 승계 `GUILD_MASTER_CHANGE_NOTICE`·`GUILD_MASTER_ASSIGNED`·`GUILD_MASTER_CHANGED`, 아이템 `ITEM_PURCHASED`·`SEASON_REWARD_ITEM`·`ITEM_GRANTED`, `SUBSCRIPTION_STIPEND`,
   `MISSION_AUTO_END_WARNING_FIRST/FINAL`·`MISSION_AUTO_ENDED`, `GUILD_CREATION_ELIGIBLE`, 장착 아이템 푸시 `EQUIPPED_ITEM_PUSH`, 어드민 자유 문구 `ADMIN_PUSH`,
   탑 층 해제 `TOWER_FLOOR_UNLOCKED`, 선물 `GIFT_RECEIVED`·`GIFT_REVOKED`, 방어권 사용 `PRACTICE_SHIELD_USED` 포함)에 정의
 - **어드민 푸시 발송** — 어드민이 제목·본문·이동 링크를 직접 써서 전체 활성 유저 또는 일부 유저에게 발송.
@@ -774,6 +774,7 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 | `FirstDayRetentionScheduler`        | `0 50 0 * * *` (KST)               | 첫날 행동별 리텐션 — 새 가입자 그룹 분류 + 미확정 D1·D7·D30 채우기 (멱등) |
 | `PracticeShieldScheduler`           | `0 5/10 * * * *` (10분마다, lock 9분) | 연속 실천 방어권 — 놓친 날을 방어권으로 덮고, 다음 날 아침 사용 알림 |
 | `TranslationOrphanCleanupScheduler` | `0 30 4 * * *` (KST)               | 원문이 없어진 번역문 정리 + 7일 지난 탑 채팅 번역문 삭제 |
+| `GuildMasterSuccessionScheduler`    | `0 0 10 * * *` (KST)               | 길드 마스터 자동 승계 — 3개월 미출석 마스터에게 예고, 7일 뒤 활동한 길드원에게 승계 (그사이 출석하면 취소) |
 | `TowerSeatReconcileScheduler`       | 5분 fixedDelay                       | 탑 미션 중 점유자를 실제 미션 상태와 대조해 끝난 유저 정리 |
 | `TowerPresenceCleanupScheduler`     | 1분 fixedDelay                       | 탑 방문객 무조작 퇴장·고아 presence·연결 집합 정리 |
 | `TowerQueueScheduler`               | 2초 fixedDelay                       | 탑 입장 대기열 — 마감 지난 표 정리, 남는 자리만큼 다음 순번 입장 |

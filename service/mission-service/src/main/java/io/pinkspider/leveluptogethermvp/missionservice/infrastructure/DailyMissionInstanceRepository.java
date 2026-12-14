@@ -5,6 +5,7 @@ import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.Mission;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ExecutionStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -505,4 +506,32 @@ public interface DailyMissionInstanceRepository extends JpaRepository<DailyMissi
                     + "         AND dmi.isAutoCompleted = false))")
     List<String> findGuildIdsWithActivitySince(
             @Param("since") LocalDateTime since, @Param("fromDate") LocalDate fromDate);
+
+    /**
+     * LUT-969: 길드원별로 그 길드의 길드 미션(고정)에 참여한 횟수와 얻은 경험치 — 길드 마스터 자동 승계 대상자 선정용. 기준은 일반 미션 쪽({@code
+     * MissionExecutionRepository.sumGuildMissionParticipation})과 같다. 인스턴스 한 행이 한 번의 수행이다. {@code
+     * fromDate} 로 날짜 범위를 좁혀 (participant_id, instance_date) 인덱스를 타게 한다.
+     *
+     * @return [userId, 참여 횟수(Long), 경험치 합(Long)]
+     */
+    @Query(
+            "SELECT p.userId, COUNT(dmi), "
+                    + "COALESCE(SUM(CASE WHEN dmi.status = 'COMPLETED' "
+                    + "                  THEN COALESCE(dmi.expEarned, 0) ELSE 0 END), 0) "
+                    + "FROM DailyMissionInstance dmi "
+                    + "JOIN dmi.participant p "
+                    + "JOIN p.mission m "
+                    + "WHERE m.type = 'GUILD' "
+                    + "AND m.guildId = :guildId "
+                    + "AND p.userId IN :userIds "
+                    + "AND dmi.instanceDate >= :fromDate "
+                    + "AND (dmi.startedAt >= :since "
+                    + "     OR (dmi.completedAt >= :since AND dmi.status = 'COMPLETED' "
+                    + "         AND dmi.isAutoCompleted = false)) "
+                    + "GROUP BY p.userId")
+    List<Object[]> sumGuildMissionParticipation(
+            @Param("guildId") String guildId,
+            @Param("userIds") Collection<String> userIds,
+            @Param("since") LocalDateTime since,
+            @Param("fromDate") LocalDate fromDate);
 }

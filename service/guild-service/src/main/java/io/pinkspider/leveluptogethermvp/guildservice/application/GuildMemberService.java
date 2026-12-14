@@ -28,7 +28,6 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.JoinRequestSta
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildJoinRequestRepository;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildMemberRepository;
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +50,7 @@ public class GuildMemberService {
     private final GamificationQueryFacade gamificationQueryFacadeService;
     private final ApplicationEventPublisher eventPublisher;
     private final GuildHelper guildHelper;
+    private final GuildMasterSuccessionService guildMasterSuccessionService;
 
     @Transactional(transactionManager = "guildTransactionManager")
     public void transferMaster(Long guildId, String currentMasterId, String newMasterId) {
@@ -369,7 +369,9 @@ public class GuildMemberService {
     /**
      * 회원 탈퇴에 따른 길드 멤버십 일괄 정리 (LUT-287)
      *
-     * <p>일반 멤버는 탈퇴 처리한다. 길드 마스터는 남은 멤버가 있으면 부마스터 → 최고참 순으로 마스터를 승계한 뒤 탈퇴하고, 남은 멤버가 없으면 길드를 해체한다.
+     * <p>일반 멤버는 탈퇴 처리한다. 길드 마스터는 남은 멤버가 있으면 마스터를 승계한 뒤 탈퇴하고, 남은 멤버가 없으면 길드를 해체한다. 승계 대상자는 오래 출석하지
+     * 않은 마스터의 자동 승계와 같은 기준으로 고른다(LUT-969, {@link
+     * GuildMasterSuccessionService#succeedOnWithdrawal}).
      */
     @Transactional(transactionManager = "guildTransactionManager")
     public void cleanupMembershipsForWithdrawnUser(String userId) {
@@ -397,21 +399,14 @@ public class GuildMemberService {
 
     private void handleMasterWithdrawal(
             Guild guild, GuildMember masterMember, String userId, String memberNickname) {
-        List<GuildMember> successors =
+        List<GuildMember> others =
                 guildMemberRepository
                         .findByGuildIdAndStatus(guild.getId(), GuildMemberStatus.ACTIVE)
                         .stream()
                         .filter(m -> !m.getUserId().equals(userId))
-                        .sorted(
-                                Comparator.comparing(
-                                                (GuildMember m) ->
-                                                        m.getRole() == GuildMemberRole.SUB_MASTER
-                                                                ? 0
-                                                                : 1)
-                                        .thenComparing(GuildMember::getJoinedAt))
                         .toList();
 
-        if (successors.isEmpty()) {
+        if (others.isEmpty()) {
             // 마지막 1인(마스터)의 회원 탈퇴 → 길드 해체 (dissolveGuild와 동일한 정리)
             masterMember.leave();
             guild.deactivate();
@@ -422,10 +417,11 @@ public class GuildMemberService {
             return;
         }
 
-        GuildMember successor = successors.get(0);
-        masterMember.demoteToMember();
-        successor.promoteToMaster();
-        guild.transferMaster(successor.getUserId());
+        // LUT-969: 최근 길드 미션 참여가 가장 많은 길드원에게 넘긴다(활동한 길드원이 없으면 부길드마스터 → 먼저 가입한 순).
+        // 새 마스터·나머지 길드원 알림과 승계 기록도 여기서 남는다
+        GuildMember successor =
+                guildMasterSuccessionService.succeedOnWithdrawal(
+                        guild, masterMember, others, LocalDateTime.now());
         masterMember.leave();
         eventPublisher.publishEvent(
                 new GuildMemberLeftChatNotifyEvent(guild.getId(), memberNickname));
