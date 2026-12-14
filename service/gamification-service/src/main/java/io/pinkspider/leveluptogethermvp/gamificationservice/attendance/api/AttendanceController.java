@@ -7,10 +7,12 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.attendance.applicati
 import io.pinkspider.leveluptogethermvp.gamificationservice.attendance.domain.dto.AttendanceCheckInResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.attendance.domain.dto.MonthlyAttendanceResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,10 +28,13 @@ public class AttendanceController {
     @PostMapping("/check-in")
     @PerUserRateLimit(name = "attendance", limit = 5, windowSeconds = 60)
     public ResponseEntity<ApiResult<AttendanceCheckInResponse>> checkIn(
-            @CurrentUser String userId) {
+            @CurrentUser String userId,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false)
+                    String acceptLanguage) {
         // LUT-597: 가입 당일 출석을 막던 "첫날 제외" 규칙(2025-12-25, UTC 날짜 비교)을 폐지했다.
         // 가입 당일이 출석 1일차 — IR 리텐션 D1 정의와 맞추고, 첫날 출석 보상도 지급한다.
-        AttendanceCheckInResponse response = attendanceService.checkIn(userId);
+        // bonus_reasons 문구는 요청 언어(Accept-Language)로 내려간다.
+        AttendanceCheckInResponse response = attendanceService.checkIn(userId, acceptLanguage);
         return ResponseEntity.ok(
                 ApiResult.<AttendanceCheckInResponse>builder().value(response).build());
     }

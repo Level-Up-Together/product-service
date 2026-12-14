@@ -4,6 +4,7 @@ import static io.pinkspider.leveluptogethermvp.metaservice.domain.entity.Mission
 
 import io.pinkspider.global.enums.ExpSourceType;
 import io.pinkspider.global.event.AttendanceStreakEvent;
+import io.pinkspider.global.translation.enums.SupportedLocale;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.event.AchievementCheckRequestedEvent;
 import io.pinkspider.leveluptogethermvp.gamificationservice.attendance.domain.dto.AttendanceCheckInResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.attendance.domain.dto.AttendanceResponse;
@@ -26,12 +27,14 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,11 +54,20 @@ public class AttendanceService {
     private final AttendanceRecordCreator attendanceRecordCreator;
     private final AppSettingCacheService appSettingCacheService;
 
+    private final MessageSource messageSource;
+
     private static final int DEFAULT_DAILY_EXP = 10;
     private static final Set<Integer> STREAK_MILESTONES = Set.of(7, 14, 30, 60, 90);
 
+    /** 연속 출석 보너스 한 건의 문구 키 — {0} = 그 보너스의 경험치 */
+    static final String BONUS_REASON_KEY = "attendance.bonus.streak";
+
+    /**
+     * @param acceptLanguage 요청의 Accept-Language — 응답 {@code bonus_reasons} 문구의 언어(ko·en·ja·ar·zh,
+     *     없거나 그 밖이면 영어)
+     */
     @Transactional(transactionManager = "gamificationTransactionManager")
-    public AttendanceCheckInResponse checkIn(String userId) {
+    public AttendanceCheckInResponse checkIn(String userId, String acceptLanguage) {
         LocalDate today = LocalDate.now(resolveUserZone(userId));
 
         // 이미 출석했는지 확인
@@ -75,7 +87,8 @@ public class AttendanceService {
 
         // 보너스 경험치 계산
         List<String> bonusReasons = new ArrayList<>();
-        int bonusExp = calculateBonusExp(consecutiveDays, bonusReasons);
+        int bonusExp =
+                calculateBonusExp(consecutiveDays, bonusReasons, responseLocale(acceptLanguage));
 
         // 출석 기록 생성 — LUT-539: insert 는 REQUIRES_NEW 전용 빈에서. 같은 트랜잭션에서 saveAndFlush + catch 하면
         // 제약 위반이 세션을 오염시켜(rollback-only) "이미 출석" 응답을 만들어도 커밋 시 500 이 났다.
@@ -278,7 +291,7 @@ public class AttendanceService {
         return config != null ? config.getRewardExp() : DEFAULT_DAILY_EXP;
     }
 
-    private int calculateBonusExp(int consecutiveDays, List<String> bonusReasons) {
+    private int calculateBonusExp(int consecutiveDays, List<String> bonusReasons, Locale locale) {
         int totalBonus = 0;
 
         // 연속 출석 보너스 체크
@@ -288,7 +301,7 @@ public class AttendanceService {
                             AttendanceRewardType.CONSECUTIVE_3);
             if (bonus3 != null && consecutiveDays == 3) {
                 totalBonus += bonus3.getRewardExp();
-                bonusReasons.add("3일 연속 출석 보너스!");
+                addBonusReason(bonusReasons, bonus3.getRewardExp(), locale);
             }
         }
 
@@ -298,7 +311,7 @@ public class AttendanceService {
                             AttendanceRewardType.CONSECUTIVE_7);
             if (bonus7 != null && consecutiveDays == 7) {
                 totalBonus += bonus7.getRewardExp();
-                bonusReasons.add("7일 연속 출석 보너스!");
+                addBonusReason(bonusReasons, bonus7.getRewardExp(), locale);
             }
         }
 
@@ -308,7 +321,7 @@ public class AttendanceService {
                             AttendanceRewardType.CONSECUTIVE_14);
             if (bonus14 != null && consecutiveDays == 14) {
                 totalBonus += bonus14.getRewardExp();
-                bonusReasons.add("14일 연속 출석 보너스!");
+                addBonusReason(bonusReasons, bonus14.getRewardExp(), locale);
             }
         }
 
@@ -318,11 +331,30 @@ public class AttendanceService {
                             AttendanceRewardType.CONSECUTIVE_30);
             if (bonus30 != null && consecutiveDays == 30) {
                 totalBonus += bonus30.getRewardExp();
-                bonusReasons.add("30일 연속 출석 보너스! 대단해요!");
+                addBonusReason(bonusReasons, bonus30.getRewardExp(), locale);
             }
         }
 
         return totalBonus;
+    }
+
+    /**
+     * 보너스 한 건의 문구 — "연속 출석 보너스 +N EXP". 연속 일수는 화면이 따로 보여 주므로 넣지 않는다. 경험치는 문자열로 넘긴다: 숫자로 넘기면
+     * MessageFormat 이 언어에 따라 자릿수 구분 기호·아랍 숫자로 바꾼다(앱의 다른 숫자 표기는 서양 숫자). 보너스가 0 이하면 줄을 만들지 않는다("+0
+     * EXP").
+     */
+    private void addBonusReason(List<String> bonusReasons, int bonusExp, Locale locale) {
+        if (bonusExp <= 0) {
+            return;
+        }
+        bonusReasons.add(
+                messageSource.getMessage(
+                        BONUS_REASON_KEY, new Object[] {String.valueOf(bonusExp)}, locale));
+    }
+
+    /** 응답 문구의 언어 — 다른 API 와 같은 규칙(기본 5개 언어, 헤더가 없거나 그 밖이면 영어) */
+    private static Locale responseLocale(String acceptLanguage) {
+        return Locale.forLanguageTag(SupportedLocale.extractLanguageCode(acceptLanguage));
     }
 
     public void initializeDefaultRewardConfigs() {

@@ -31,6 +31,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,10 +39,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.MessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,6 +67,8 @@ class AttendanceServiceTest {
 
     @Mock private AppSettingCacheService appSettingCacheService;
 
+    @Mock private MessageSource messageSource;
+
     @InjectMocks private AttendanceService attendanceService;
 
     private static final String TEST_USER_ID = "test-user-123";
@@ -73,6 +79,19 @@ class AttendanceServiceTest {
         org.mockito.Mockito.lenient()
                 .when(userRepository.findById(anyString()))
                 .thenReturn(Optional.empty());
+        // 보너스 문구 — 실제 번들 문장은 app 모듈 AttendanceBonusMessageTest 가 확인한다. 여기서는 언어와 인자만 드러낸다
+        org.mockito.Mockito.lenient()
+                .when(
+                        messageSource.getMessage(
+                                eq(AttendanceService.BONUS_REASON_KEY),
+                                any(Object[].class),
+                                any(Locale.class)))
+                .thenAnswer(
+                        inv -> {
+                            Object[] args = inv.getArgument(1);
+                            Locale locale = inv.getArgument(2);
+                            return "bonus[" + locale.toLanguageTag() + "] +" + args[0] + " EXP";
+                        });
         // LUT-708: 기본 마일스톤 7·14·30
         org.mockito.Mockito.lenient()
                 .when(appSettingCacheService.getStoreReviewMilestoneDays())
@@ -139,7 +158,7 @@ class AttendanceServiceTest {
             stubCreate(savedRecord);
 
             // when
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             // then
             assertThat(result).isNotNull();
@@ -180,7 +199,7 @@ class AttendanceServiceTest {
                     .create(eq(TEST_USER_ID), eq(today), anyInt(), anyInt(), anyInt());
 
             // when
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             // then
             assertThat(result.isAlreadyCheckedIn()).isTrue();
@@ -201,7 +220,7 @@ class AttendanceServiceTest {
                     .thenReturn(Optional.empty());
 
             org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> attendanceService.checkIn(TEST_USER_ID))
+                            () -> attendanceService.checkIn(TEST_USER_ID, "ko"))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("after creation");
         }
@@ -218,7 +237,7 @@ class AttendanceServiceTest {
                     .thenReturn(Optional.of(existingRecord));
 
             // when
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             // then
             assertThat(result).isNotNull();
@@ -250,7 +269,7 @@ class AttendanceServiceTest {
             stubCreate(savedRecord);
 
             // when
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             // then
             assertThat(result).isNotNull();
@@ -288,11 +307,11 @@ class AttendanceServiceTest {
             stubCreate(savedRecord);
 
             // when
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             // then
             assertThat(result).isNotNull();
-            assertThat(result.getBonusReasons()).contains("3일 연속 출석 보너스!");
+            assertThat(result.getBonusReasons()).containsExactly("bonus[ko] +20 EXP");
         }
     }
 
@@ -335,7 +354,7 @@ class AttendanceServiceTest {
                     .thenReturn(null);
             stubCreate(savedRecord);
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getBaseExp()).isEqualTo(10);
             verify(userExperienceService)
@@ -362,7 +381,7 @@ class AttendanceServiceTest {
                     .thenReturn(config(AttendanceRewardType.DAILY, 0));
             stubCreate(savedRecord);
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getTotalExp()).isZero();
             verify(userExperienceService, never())
@@ -382,10 +401,10 @@ class AttendanceServiceTest {
             when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.CONSECUTIVE_7))
                     .thenReturn(config(AttendanceRewardType.CONSECUTIVE_7, 50));
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getBonusExp()).isEqualTo(50);
-            assertThat(result.getBonusReasons()).containsExactly("7일 연속 출석 보너스!");
+            assertThat(result.getBonusReasons()).containsExactly("bonus[ko] +50 EXP");
             verify(eventPublisher)
                     .publishEvent(
                             org.mockito.ArgumentMatchers.argThat(
@@ -413,10 +432,10 @@ class AttendanceServiceTest {
                             AttendanceRewardType.CONSECUTIVE_14))
                     .thenReturn(config(AttendanceRewardType.CONSECUTIVE_14, 100));
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getBonusExp()).isEqualTo(100);
-            assertThat(result.getBonusReasons()).containsExactly("14일 연속 출석 보너스!");
+            assertThat(result.getBonusReasons()).containsExactly("bonus[ko] +100 EXP");
             verify(eventPublisher)
                     .publishEvent(
                             org.mockito.ArgumentMatchers.argThat(
@@ -447,10 +466,85 @@ class AttendanceServiceTest {
                             AttendanceRewardType.CONSECUTIVE_30))
                     .thenReturn(config(AttendanceRewardType.CONSECUTIVE_30, 300));
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getBonusExp()).isEqualTo(300);
-            assertThat(result.getBonusReasons()).containsExactly("30일 연속 출석 보너스! 대단해요!");
+            assertThat(result.getBonusReasons()).containsExactly("bonus[ko] +300 EXP");
+        }
+
+        @ParameterizedTest(name = "Accept-Language \"{0}\" → 문구 언어 {1}")
+        @CsvSource(
+                value = {
+                    "en|en",
+                    "ja|ja",
+                    "ar|ar",
+                    "zh|zh",
+                    "zh-CN|zh",
+                    "ko-KR,ko;q=0.9,en;q=0.8|ko",
+                    // 기본 5개 언어 밖(번체 중국어 포함)·헤더 없음은 영어
+                    "zh-TW|en",
+                    "es-MX|en",
+                    "NULL|en"
+                },
+                delimiter = '|',
+                nullValues = "NULL")
+        @DisplayName("보너스 문구는 요청 언어(Accept-Language)로 만든다")
+        void checkIn_bonusReasonFollowsAcceptLanguage(String acceptLanguage, String expected) {
+            stubStreak(3);
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.DAILY))
+                    .thenReturn(config(AttendanceRewardType.DAILY, 10));
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.CONSECUTIVE_3))
+                    .thenReturn(config(AttendanceRewardType.CONSECUTIVE_3, 20));
+
+            AttendanceCheckInResponse result =
+                    attendanceService.checkIn(TEST_USER_ID, acceptLanguage);
+
+            assertThat(result.getBonusReasons()).containsExactly("bonus[" + expected + "] +20 EXP");
+        }
+
+        @Test
+        @DisplayName("보너스 경험치는 문자열 인자로 넘긴다 — 숫자로 넘기면 언어에 따라 1,000·아랍 숫자로 바뀐다")
+        void checkIn_bonusReasonPassesExpAsString() {
+            stubStreak(30);
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.DAILY))
+                    .thenReturn(config(AttendanceRewardType.DAILY, 10));
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.CONSECUTIVE_3))
+                    .thenReturn(null);
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.CONSECUTIVE_7))
+                    .thenReturn(null);
+            when(rewardConfigCacheService.getConfigByRewardType(
+                            AttendanceRewardType.CONSECUTIVE_14))
+                    .thenReturn(null);
+            when(rewardConfigCacheService.getConfigByRewardType(
+                            AttendanceRewardType.CONSECUTIVE_30))
+                    .thenReturn(config(AttendanceRewardType.CONSECUTIVE_30, 1000));
+
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ar");
+
+            assertThat(result.getBonusExp()).isEqualTo(1000);
+            verify(messageSource)
+                    .getMessage(
+                            AttendanceService.BONUS_REASON_KEY,
+                            new Object[] {"1000"},
+                            Locale.forLanguageTag("ar"));
+            assertThat(result.getBonusReasons()).containsExactly("bonus[ar] +1000 EXP");
+        }
+
+        @Test
+        @DisplayName("보너스 설정의 경험치가 0 이면 보너스 문구를 만들지 않는다")
+        void checkIn_zeroBonusExp_noBonusReason() {
+            stubStreak(3);
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.DAILY))
+                    .thenReturn(config(AttendanceRewardType.DAILY, 10));
+            when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.CONSECUTIVE_3))
+                    .thenReturn(config(AttendanceRewardType.CONSECUTIVE_3, 0));
+
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
+
+            assertThat(result.getBonusExp()).isZero();
+            assertThat(result.getBonusReasons()).isEmpty();
+            verify(messageSource, never())
+                    .getMessage(anyString(), any(Object[].class), any(Locale.class));
         }
 
         @Test
@@ -470,7 +564,7 @@ class AttendanceServiceTest {
                             AttendanceRewardType.CONSECUTIVE_30))
                     .thenReturn(config(AttendanceRewardType.CONSECUTIVE_30, 300));
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getBonusExp()).isZero();
             assertThat(result.getBonusReasons()).isEmpty();
@@ -485,7 +579,7 @@ class AttendanceServiceTest {
             when(rewardConfigCacheService.getConfigByRewardType(AttendanceRewardType.DAILY))
                     .thenReturn(config(AttendanceRewardType.DAILY, 10));
 
-            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID);
+            AttendanceCheckInResponse result = attendanceService.checkIn(TEST_USER_ID, "ko");
 
             assertThat(result.getBonusExp()).isZero();
             assertThat(result.getBonusReasons()).isEmpty();
@@ -729,7 +823,7 @@ class AttendanceServiceTest {
                                     .rewardExp(10)
                                     .build());
             stubCreate(savedRecord);
-            return attendanceService.checkIn(TEST_USER_ID);
+            return attendanceService.checkIn(TEST_USER_ID, "ko");
         }
 
         @Test
@@ -747,7 +841,7 @@ class AttendanceServiceTest {
             when(attendanceRecordRepository.findByUserIdAndAttendanceDate(TEST_USER_ID, today))
                     .thenReturn(
                             Optional.of(createTestAttendanceRecord(3L, TEST_USER_ID, today, 7)));
-            assertThat(attendanceService.checkIn(TEST_USER_ID).getStoreReviewDue()).isFalse();
+            assertThat(attendanceService.checkIn(TEST_USER_ID, "ko").getStoreReviewDue()).isFalse();
         }
 
         @Test
