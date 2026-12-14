@@ -102,7 +102,8 @@ public class SubscriptionGrantTxService {
         }
         // LUT-666: 새 결제의 환경으로 갱신 — 같은 유저가 테스트 구독 뒤 실제 구독을 하면 실결제로 돌아온다
         subscription.setTestPurchase(result.testPurchase());
-        // LUT-486: 만료 엄격 연장 = 갱신 결제 이력 (웹훅과 이중 도착해도 늦은 쪽은 위 멱등 가드에서 걸러짐)
+        // LUT-486: 만료 엄격 연장 = 갱신 결제 이력 (웹훅과 이중 도착해도 늦은 쪽은 위 멱등 가드에서 걸러짐).
+        // 같은 거래 ID 의 결제 행이 이미 있으면 기록기가 건너뛴다 — 결제 없이 만료만 밀린 재검증(Android 체험 종료 뒤)을 막는다
         paymentHistoryRecorder.record(
                 subscription,
                 SubscriptionPaymentEventType.RENEWAL,
