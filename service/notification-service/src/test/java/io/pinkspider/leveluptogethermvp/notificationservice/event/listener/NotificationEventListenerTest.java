@@ -217,19 +217,71 @@ class NotificationEventListenerTest {
     @DisplayName("칭호 획득 이벤트 처리")
     class HandleTitleAcquiredTest {
 
-        @Test
-        @DisplayName("칭호 획득 이벤트 발생 시 알림 서비스 호출")
-        void shouldCallNotificationServiceOnTitleAcquired() {
-            TitleAcquiredEvent event =
-                    new TitleAcquiredEvent("user-123", 1L, "전설적인 모험가", "LEGENDARY");
-            eventListener.handleTitleAcquired(event);
+        @SuppressWarnings("unchecked")
+        private Function<Locale, Object[]> captureLocalizedArgs() {
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
             verify(notificationService)
-                    .sendNotification(
+                    .sendLocalizedNotification(
                             eq("user-123"),
                             eq(NotificationType.TITLE_ACQUIRED),
                             eq(1L),
                             eq("rarity:LEGENDARY"),
-                            eq("전설적인 모험가"));
+                            captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("칭호 이름은 어드민에 등록된 받는 사람 언어의 이름으로 나간다")
+        void shouldUseRecipientLocaleTitleName() {
+            TitleAcquiredEvent event =
+                    new TitleAcquiredEvent(
+                            "user-123",
+                            1L,
+                            "응원단",
+                            "Cheer Squad",
+                            "فريق التشجيع",
+                            "応援団",
+                            "啦啦队",
+                            "LEGENDARY");
+
+            eventListener.handleTitleAcquired(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("응원단");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Cheer Squad");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("応援団");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))).containsExactly("فريق التشجيع");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("啦啦队");
+        }
+
+        @Test
+        @DisplayName("그 언어 이름이 어드민에 비어 있으면 대표 이름(한국어)으로 나간다")
+        void shouldFallBackToDefaultTitleName() {
+            TitleAcquiredEvent event =
+                    new TitleAcquiredEvent(
+                            "user-123", 1L, "응원단", "Cheer Squad", null, " ", null, "LEGENDARY");
+
+            eventListener.handleTitleAcquired(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Cheer Squad");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("응원단");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))).containsExactly("응원단");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("응원단");
+        }
+
+        @Test
+        @DisplayName("언어별 이름이 없는 예전 이벤트는 대표 이름으로 나간다")
+        void shouldUseDefaultNameForLegacyEvent() {
+            TitleAcquiredEvent event =
+                    new TitleAcquiredEvent("user-123", 1L, "전설적인 모험가", "LEGENDARY");
+
+            eventListener.handleTitleAcquired(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("전설적인 모험가");
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("전설적인 모험가");
         }
 
         @Test
@@ -239,12 +291,12 @@ class NotificationEventListenerTest {
                     new TitleAcquiredEvent("user-123", 1L, "전설적인 모험가", "LEGENDARY");
             doThrow(new RuntimeException("알림 전송 실패"))
                     .when(notificationService)
-                    .sendNotification(
+                    .sendLocalizedNotification(
                             anyString(),
                             eq(NotificationType.TITLE_ACQUIRED),
                             anyLong(),
                             anyString(),
-                            anyString());
+                            any(Function.class));
             eventListener.handleTitleAcquired(event);
         }
     }
@@ -318,19 +370,70 @@ class NotificationEventListenerTest {
     @DisplayName("업적 달성 이벤트 처리")
     class HandleAchievementCompletedTest {
 
-        @Test
-        @DisplayName("업적 달성 이벤트 발생 시 알림 서비스 호출")
-        void shouldCallNotificationServiceOnAchievementCompleted() {
-            AchievementCompletedEvent event =
-                    new AchievementCompletedEvent("user-123", 1L, "첫 미션 완료");
-            eventListener.handleAchievementCompleted(event);
+        @SuppressWarnings("unchecked")
+        private Function<Locale, Object[]> captureLocalizedArgs() {
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
             verify(notificationService)
-                    .sendNotification(
+                    .sendLocalizedNotification(
                             eq("user-123"),
                             eq(NotificationType.ACHIEVEMENT_COMPLETED),
                             eq(1L),
                             isNull(),
-                            eq("첫 미션 완료"));
+                            captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("업적 이름은 어드민에 등록된 받는 사람 언어의 이름으로 나간다")
+        void shouldUseRecipientLocaleAchievementName() {
+            AchievementCompletedEvent event =
+                    new AchievementCompletedEvent(
+                            "user-123",
+                            1L,
+                            "좋아요 50개 주기",
+                            "Give 50 Likes",
+                            "أعطِ 50 إعجابًا",
+                            "いいねを50回送る",
+                            "点赞50次");
+
+            eventListener.handleAchievementCompleted(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("좋아요 50개 주기");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Give 50 Likes");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("いいねを50回送る");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))).containsExactly("أعطِ 50 إعجابًا");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("点赞50次");
+        }
+
+        @Test
+        @DisplayName("언어별 이름이 없으면 대표 이름(한국어)으로 나간다")
+        void shouldFallBackToDefaultAchievementName() {
+            AchievementCompletedEvent event =
+                    new AchievementCompletedEvent("user-123", 1L, "첫 미션 완료");
+
+            eventListener.handleAchievementCompleted(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("첫 미션 완료");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("첫 미션 완료");
+        }
+
+        @Test
+        @DisplayName("알림 서비스 실패해도 예외를 던지지 않음")
+        void shouldNotThrowExceptionOnNotificationFailure() {
+            AchievementCompletedEvent event =
+                    new AchievementCompletedEvent("user-123", 1L, "첫 미션 완료");
+            doThrow(new RuntimeException("알림 전송 실패"))
+                    .when(notificationService)
+                    .sendLocalizedNotification(
+                            anyString(),
+                            eq(NotificationType.ACHIEVEMENT_COMPLETED),
+                            anyLong(),
+                            isNull(),
+                            any(Function.class));
+            eventListener.handleAchievementCompleted(event);
         }
     }
 

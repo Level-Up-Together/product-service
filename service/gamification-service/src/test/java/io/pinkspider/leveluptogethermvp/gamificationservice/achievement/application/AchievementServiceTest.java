@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ExpSourceType;
+import io.pinkspider.global.event.AchievementCompletedEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.domain.dto.AchievementResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.domain.dto.UserAchievementResponse;
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -103,6 +105,33 @@ class AchievementServiceTest {
                         .build();
         setId(achievement, id);
         return achievement;
+    }
+
+    private void setLocalizedNames(Achievement achievement) {
+        achievement.setNameEn("Complete 10 Missions");
+        achievement.setNameAr("أكمل 10 مهام");
+        achievement.setNameJa("ミッション10回達成");
+        achievement.setNameZh("完成10次任务");
+    }
+
+    /** 업적 달성 이벤트가 어드민에 등록된 언어별 이름을 모두 싣는다 — 알림이 받는 사람 언어의 이름을 고른다. */
+    private void assertCompletedEventCarriesLocalizedNames() {
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, org.mockito.Mockito.atLeastOnce()).publishEvent(captor.capture());
+        List<AchievementCompletedEvent> events =
+                captor.getAllValues().stream()
+                        .filter(AchievementCompletedEvent.class::isInstance)
+                        .map(AchievementCompletedEvent.class::cast)
+                        .toList();
+        assertThat(events).hasSize(1);
+        AchievementCompletedEvent event = events.get(0);
+        assertThat(event.userId()).isEqualTo(TEST_USER_ID);
+        assertThat(event.achievementId()).isEqualTo(1L);
+        assertThat(event.achievementName()).isEqualTo("MISSION_10");
+        assertThat(event.achievementNameEn()).isEqualTo("Complete 10 Missions");
+        assertThat(event.achievementNameAr()).isEqualTo("أكمل 10 مهام");
+        assertThat(event.achievementNameJa()).isEqualTo("ミッション10回達成");
+        assertThat(event.achievementNameZh()).isEqualTo("完成10次任务");
     }
 
     /**
@@ -1047,6 +1076,7 @@ class AchievementServiceTest {
         void dynamic_conditionMet_numberValue_completesAchievement() {
             // given
             Achievement achievement = createTestAchievement(1L, "MISSION_10", 10, 50);
+            setLocalizedNames(achievement);
 
             when(achievementCacheService.getAchievementsByDataSource("USER_STATS"))
                     .thenReturn(List.of(achievement));
@@ -1060,8 +1090,7 @@ class AchievementServiceTest {
 
             // then
             verify(userStatsService).recordAchievementCompleted(TEST_USER_ID);
-            verify(eventPublisher)
-                    .publishEvent(any(io.pinkspider.global.event.AchievementCompletedEvent.class));
+            assertCompletedEventCarriesLocalizedNames();
         }
 
         @Test
@@ -1405,14 +1434,14 @@ class AchievementServiceTest {
             stubCreateThenFound(achievement);
             when(userAchievementRepository.findClaimableByUserId(TEST_USER_ID))
                     .thenReturn(List.of());
+            setLocalizedNames(achievement);
 
             // when
             achievementService.syncUserAchievements(TEST_USER_ID);
 
             // then
             verify(userStatsService).recordAchievementCompleted(TEST_USER_ID);
-            verify(eventPublisher)
-                    .publishEvent(any(io.pinkspider.global.event.AchievementCompletedEvent.class));
+            assertCompletedEventCarriesLocalizedNames();
         }
 
         @Test
