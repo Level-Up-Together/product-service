@@ -315,8 +315,15 @@ class GuildInvitationControllerTest {
                 0,
                 responseList
                         .get(0)
-                        .withTranslation(
-                                TranslationInfo.translated("Join our guild!", "ko", "en")));
+                        .withTranslation(TranslationInfo.translated("Join our guild!", "ko", "en"))
+                        // 길드 이름 번역 — 이름만(title)
+                        .withGuildTranslation(
+                                TranslationInfo.builder()
+                                        .title("Dawn Running Crew")
+                                        .sourceLocale("ko")
+                                        .targetLocale("en")
+                                        .isTranslated(true)
+                                        .build()));
         when(guildInvitationService.getMyPendingInvitations(anyString(), any()))
                 .thenReturn(responseList);
 
@@ -417,6 +424,44 @@ class GuildInvitationControllerTest {
                                                                                 "번역했는가 — 같은 언어·글자"
                                                                                         + " 2개 미만이면"
                                                                                         + " false")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].guild_translation")
+                                                                        .type(JsonFieldType.OBJECT)
+                                                                        .description(
+                                                                                "길드 이름 번역 (이름만 —"
+                                                                                    + " title). 길드"
+                                                                                    + " 상세의 길드 이름"
+                                                                                    + " 번역과 같은 값이다."
+                                                                                    + " 번역에 실패했으면"
+                                                                                    + " 없음")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].guild_translation.title")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 길드 이름 (번역했을"
+                                                                                        + " 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].guild_translation.source_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "길드 이름의 원문 언어 (모르면"
+                                                                                        + " 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].guild_translation.target_locale")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .description(
+                                                                                "번역한 언어 (번역했을 때만)")
+                                                                        .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].guild_translation.is_translated")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "번역했는가 — 같은 언어면"
+                                                                                        + " false")
                                                                         .optional())
                                                         .build())));
 
@@ -425,7 +470,17 @@ class GuildInvitationControllerTest {
                 .andExpect(MockMvcResultMatchers.status().isOk())
                 .andExpect(
                         MockMvcResultMatchers.jsonPath("$.value[0].translation.content")
-                                .value("Join our guild!"));
+                                .value("Join our guild!"))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value[0].guild_translation.title")
+                                .value("Dawn Running Crew"))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value[0].guild_translation.is_translated")
+                                .value(true))
+                // 이름 번역에는 본문이 없다
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value[0].guild_translation.content")
+                                .doesNotExist());
     }
 
     // =========================================================================
