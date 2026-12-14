@@ -8,4 +8,5 @@ UNION ALL SELECT 'guild_join_request(requester)', COUNT(*) FROM guild_join_reque
 UNION ALL SELECT 'guild_join_request(processed_by→NULL)', COUNT(*) FROM guild_join_request WHERE processed_by = :'uid'
 UNION ALL SELECT 'guild_invitation',   COUNT(*)  FROM guild_invitation         WHERE inviter_id     = :'uid' OR invitee_id   = :'uid'
 UNION ALL SELECT 'guild_exp_history(contributor→NULL)', COUNT(*) FROM guild_experience_history WHERE contributor_id = :'uid'
+UNION ALL SELECT 'guild_master_succession', COUNT(*) FROM guild_master_succession WHERE previous_master_id = :'uid' OR new_master_id = :'uid'
 UNION ALL SELECT 'guild(master)',      COUNT(*)  FROM guild                    WHERE master_id      = :'uid';

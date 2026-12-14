@@ -19,9 +19,12 @@ import io.pinkspider.leveluptogethermvp.metaservice.attendancerewardconfig.domai
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -170,6 +173,30 @@ public class AttendanceService {
     /** QA-221: 가입 후 실제 출석한 총 일수 — 프로필 "함께한 일수" 표기용 */
     public long countAttendanceDays(String userId) {
         return attendanceRecordRepository.countByUserId(userId);
+    }
+
+    /** 한 번에 IN 절로 넘기는 유저 수 */
+    private static final int ATTENDED_SINCE_CHUNK = 500;
+
+    /**
+     * LUT-969: 그 시각(UTC) 이후 출석한 적이 있는 유저 ID — 길드 마스터 자동 승계 판정용.
+     *
+     * <p>출석 날짜는 유저 시간대의 날짜라 UTC 날짜보다 하루 이를 수 있다. 그래서 날짜 조건은 하루 앞에서 시작하고, 정확한 시각은 출석 행이 만들어진 시각으로
+     * 거른다.
+     */
+    public Set<String> findUserIdsAttendedSince(Collection<String> userIds, LocalDateTime since) {
+        if (userIds == null || userIds.isEmpty() || since == null) {
+            return Set.of();
+        }
+        List<String> ids = userIds.stream().distinct().toList();
+        LocalDate fromDate = since.toLocalDate().minusDays(1);
+        Set<String> attended = new HashSet<>();
+        for (int i = 0; i < ids.size(); i += ATTENDED_SINCE_CHUNK) {
+            List<String> chunk = ids.subList(i, Math.min(i + ATTENDED_SINCE_CHUNK, ids.size()));
+            attended.addAll(
+                    attendanceRecordRepository.findUserIdsAttendedSince(chunk, fromDate, since));
+        }
+        return attended;
     }
 
     public MonthlyAttendanceResponse getMonthlyAttendance(String userId, String yearMonth) {

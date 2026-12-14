@@ -1848,4 +1848,144 @@ class NotificationEventListenerTest {
                     .isEqualTo("a".repeat(30) + "...");
         }
     }
+
+    @Nested
+    @DisplayName("길드 마스터 자동 승계 알림 (LUT-969)")
+    class GuildMasterSuccessionTest {
+
+        private static final Long GUILD_ID = 77L;
+        private static final String NEW_MASTER_ID = "new-master-400";
+
+        private io.pinkspider.global.event.GuildMasterSucceededEvent succeeded(
+                String nickname, List<String> memberIds) {
+            return new io.pinkspider.global.event.GuildMasterSucceededEvent(
+                    NEW_MASTER_ID,
+                    nickname,
+                    GUILD_MASTER_ID,
+                    GUILD_ID,
+                    "새벽 러닝",
+                    memberIds,
+                    "INACTIVE");
+        }
+
+        @Test
+        @DisplayName("예고: 오래 출석하지 않은 마스터에게 길드 이름(원문)과 남은 일수를 넘겨 알린다")
+        void changeNotice_notifiesMaster() {
+            eventListener.handleGuildMasterChangeNotice(
+                    new io.pinkspider.global.event.GuildMasterChangeNoticeEvent(
+                            GUILD_MASTER_ID, GUILD_ID, "새벽 러닝", 7));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(GUILD_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_CHANGE_NOTICE),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("새벽 러닝"),
+                            eq("7"));
+            // 자기 길드 이름은 번역하지 않는다
+            verify(textTranslator, never()).translateTitle(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("승계: 새 마스터에게 한 건, 나머지 길드원에게 한 건씩 — 길드 이름은 받는 사람 언어로 바꾼다")
+        void succeeded_notifiesNewMasterAndMembers() {
+            // 받는 사람마다 언어를 묻는다 — 한 사람만 영어, 나머지는 정해 두지 않는다(그래서 lenient)
+            lenient()
+                    .when(notificationService.recipientLocale(MEMBER_ID_1))
+                    .thenReturn(java.util.Locale.ENGLISH);
+            lenient()
+                    .when(
+                            textTranslator.translateTitle(
+                                    eq(io.pinkspider.global.translation.enums.ContentType.GUILD),
+                                    eq(GUILD_ID),
+                                    eq("새벽 러닝"),
+                                    eq(java.util.Locale.ENGLISH)))
+                    .thenReturn("Dawn Running");
+
+            // 목록에 새 마스터가 섞여 와도 길드원 알림은 보내지 않는다
+            eventListener.handleGuildMasterSucceeded(
+                    succeeded("밥", List.of(MEMBER_ID_1, NEW_MASTER_ID, MEMBER_ID_2)));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_ASSIGNED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("새벽 러닝"));
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_1),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("밥"),
+                            eq("Dawn Running"));
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_2),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("밥"),
+                            eq("새벽 러닝"));
+            verify(notificationService, never())
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            any(),
+                            any(),
+                            any(),
+                            any());
+        }
+
+        @Test
+        @DisplayName("승계: 새 마스터 닉네임을 못 읽었거나 알릴 길드원 목록이 없으면 새 마스터에게만 알린다")
+        void succeeded_withoutNicknameOrMembers_notifiesNewMasterOnly() {
+            eventListener.handleGuildMasterSucceeded(succeeded(null, List.of(MEMBER_ID_1)));
+            eventListener.handleGuildMasterSucceeded(succeeded(" ", List.of(MEMBER_ID_1)));
+            eventListener.handleGuildMasterSucceeded(succeeded("밥", null));
+
+            verify(notificationService, times(3))
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_ASSIGNED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("새벽 러닝"));
+            verify(notificationService, never())
+                    .sendNotification(
+                            any(),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            any(),
+                            any(),
+                            any(),
+                            any());
+        }
+
+        @Test
+        @DisplayName("승계: 새 마스터 알림이 실패해도 길드원 알림은 보낸다")
+        void succeeded_newMasterFailure_stillNotifiesMembers() {
+            doThrow(new RuntimeException("push down"))
+                    .when(notificationService)
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_ASSIGNED),
+                            any(),
+                            any(),
+                            any());
+
+            eventListener.handleGuildMasterSucceeded(succeeded("밥", List.of(MEMBER_ID_1)));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_1),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("밥"),
+                            eq("새벽 러닝"));
+        }
+    }
 }

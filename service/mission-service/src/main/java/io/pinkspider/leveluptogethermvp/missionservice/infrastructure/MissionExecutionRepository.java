@@ -4,6 +4,7 @@ import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.MissionExec
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ExecutionStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -376,4 +377,29 @@ public interface MissionExecutionRepository extends JpaRepository<MissionExecuti
                     + "     OR (me.completedAt >= :since AND me.status = 'COMPLETED' "
                     + "         AND me.isAutoCompleted = false))")
     List<String> findGuildIdsWithActivitySince(@Param("since") LocalDateTime since);
+
+    /**
+     * LUT-969: 길드원별로 그 길드의 길드 미션(일반)에 참여한 횟수와 얻은 경험치 — 길드 마스터 자동 승계 대상자 선정용. 참여 = 그 시각 이후 수행을 시작했거나
+     * 직접 완료한 것("방금 길드 미션"과 같은 기준). 경험치는 완료한 수행의 것만 더한다.
+     *
+     * @return [userId, 참여 횟수(Long), 경험치 합(Long)]
+     */
+    @Query(
+            "SELECT p.userId, COUNT(me), "
+                    + "COALESCE(SUM(CASE WHEN me.status = 'COMPLETED' "
+                    + "                  THEN COALESCE(me.expEarned, 0) ELSE 0 END), 0) "
+                    + "FROM MissionExecution me "
+                    + "JOIN me.participant p "
+                    + "JOIN p.mission m "
+                    + "WHERE m.type = 'GUILD' "
+                    + "AND m.guildId = :guildId "
+                    + "AND p.userId IN :userIds "
+                    + "AND (me.startedAt >= :since "
+                    + "     OR (me.completedAt >= :since AND me.status = 'COMPLETED' "
+                    + "         AND me.isAutoCompleted = false)) "
+                    + "GROUP BY p.userId")
+    List<Object[]> sumGuildMissionParticipation(
+            @Param("guildId") String guildId,
+            @Param("userIds") Collection<String> userIds,
+            @Param("since") LocalDateTime since);
 }

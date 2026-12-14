@@ -499,4 +499,64 @@ class MissionQueryFacadeServiceTest {
                     .isEmpty();
         }
     }
+
+    @Nested
+    @DisplayName("getGuildMissionParticipation 테스트 (LUT-969)")
+    class GetGuildMissionParticipationTest {
+
+        private final java.time.LocalDateTime since = java.time.LocalDateTime.of(2026, 9, 14, 1, 0);
+
+        @Test
+        @DisplayName("일반 미션과 고정 미션의 참여 횟수·경험치를 유저별로 더한다 — 길드 ID 는 문자열로 비교한다")
+        void mergesRegularAndPinned() {
+            // given
+            java.util.List<String> userIds = java.util.List.of("u1", "u2", "u3");
+            java.util.List<Object[]> regular = new java.util.ArrayList<>();
+            regular.add(new Object[] {"u1", 3L, 30L});
+            regular.add(new Object[] {"u2", 1L, null});
+            java.util.List<Object[]> pinned = new java.util.ArrayList<>();
+            pinned.add(new Object[] {"u1", 2L, 45L});
+            pinned.add(new Object[] {"u3", null, 7});
+            when(missionExecutionRepository.sumGuildMissionParticipation("7", userIds, since))
+                    .thenReturn(regular);
+            // 고정 미션 인스턴스 날짜는 하루 여유를 둔다
+            when(dailyMissionInstanceRepository.sumGuildMissionParticipation(
+                            "7", userIds, since, java.time.LocalDate.of(2026, 9, 13)))
+                    .thenReturn(pinned);
+
+            // when
+            java.util.Map<String, io.pinkspider.global.facade.dto.GuildMissionParticipationDto>
+                    result = facadeService.getGuildMissionParticipation(7L, userIds, since);
+
+            // then
+            assertThat(result)
+                    .containsOnlyKeys("u1", "u2", "u3")
+                    .containsEntry(
+                            "u1",
+                            new io.pinkspider.global.facade.dto.GuildMissionParticipationDto(5, 75))
+                    .containsEntry(
+                            "u2",
+                            new io.pinkspider.global.facade.dto.GuildMissionParticipationDto(1, 0))
+                    .containsEntry(
+                            "u3",
+                            new io.pinkspider.global.facade.dto.GuildMissionParticipationDto(0, 7));
+        }
+
+        @Test
+        @DisplayName("길드 ID·유저·기준 시각이 없으면 조회하지 않고 빈 맵")
+        void emptyInput() {
+            assertThat(
+                            facadeService.getGuildMissionParticipation(
+                                    null, java.util.List.of("u"), since))
+                    .isEmpty();
+            assertThat(facadeService.getGuildMissionParticipation(7L, null, since)).isEmpty();
+            assertThat(facadeService.getGuildMissionParticipation(7L, java.util.List.of(), since))
+                    .isEmpty();
+            assertThat(facadeService.getGuildMissionParticipation(7L, java.util.List.of("u"), null))
+                    .isEmpty();
+
+            org.mockito.Mockito.verifyNoInteractions(
+                    missionExecutionRepository, dailyMissionInstanceRepository);
+        }
+    }
 }

@@ -21,6 +21,8 @@ import io.pinkspider.global.event.GuildInvitationEvent;
 import io.pinkspider.global.event.GuildJoinApprovedEvent;
 import io.pinkspider.global.event.GuildJoinRejectedEvent;
 import io.pinkspider.global.event.GuildJoinRequestedEvent;
+import io.pinkspider.global.event.GuildMasterChangeNoticeEvent;
+import io.pinkspider.global.event.GuildMasterSucceededEvent;
 import io.pinkspider.global.event.GuildMissionArrivedEvent;
 import io.pinkspider.global.event.ItemGrantedByAdminEvent;
 import io.pinkspider.global.event.LevelRewardItemGrantedEvent;
@@ -697,6 +699,68 @@ public class NotificationEventListener {
                                 event.guildId(),
                                 null,
                                 event.guildName()));
+    }
+
+    /**
+     * LUT-969: 길드 마스터 자동 승계 예고 — 오래 출석하지 않은 마스터에게. 받는 사람이 그 길드의 마스터라 길드 이름은 번역하지 않는다(화면도 내가 마스터인
+     * 길드는 원문).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleGuildMasterChangeNotice(GuildMasterChangeNoticeEvent event) {
+        safeHandle(
+                "길드 마스터 승계 예고",
+                () ->
+                        notificationService.sendNotification(
+                                event.masterId(),
+                                NotificationType.GUILD_MASTER_CHANGE_NOTICE,
+                                event.guildId(),
+                                null,
+                                event.guildName(),
+                                String.valueOf(event.daysUntilChange())));
+    }
+
+    /**
+     * LUT-969: 길드 마스터가 자동 승계로 바뀜 — 새 마스터에게 한 건, 나머지 길드원에게 한 건씩. 길드 이름은 받는 사람 언어로 바꾼다(화면의 길드 이름 번역과
+     * 같은 캐시). 새 마스터 닉네임을 못 읽었으면 길드원 알림은 보내지 않는다(이름 없는 문장을 내보내지 않는다).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleGuildMasterSucceeded(GuildMasterSucceededEvent event) {
+        safeHandle(
+                "길드 새 마스터",
+                () ->
+                        notificationService.sendNotification(
+                                event.newMasterId(),
+                                NotificationType.GUILD_MASTER_ASSIGNED,
+                                event.guildId(),
+                                null,
+                                translatedGuildName(event, event.newMasterId())));
+
+        String nickname = event.newMasterNickname();
+        if (nickname == null || nickname.isBlank() || event.memberIds() == null) {
+            return;
+        }
+        safeHandleMultiple(
+                "길드 마스터 변경",
+                event.memberIds(),
+                event.newMasterId(),
+                memberId ->
+                        notificationService.sendNotification(
+                                memberId,
+                                NotificationType.GUILD_MASTER_CHANGED,
+                                event.guildId(),
+                                null,
+                                nickname,
+                                translatedGuildName(event, memberId)));
+    }
+
+    private String translatedGuildName(GuildMasterSucceededEvent event, String recipientId) {
+        return textTranslator.translateTitle(
+                ContentType.GUILD,
+                event.guildId(),
+                event.guildName(),
+                notificationService.recipientLocale(recipientId));
     }
 
     // ==================== 소셜 (댓글) ====================

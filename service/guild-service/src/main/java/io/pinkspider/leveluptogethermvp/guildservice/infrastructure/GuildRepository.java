@@ -158,4 +158,13 @@ public interface GuildRepository extends JpaRepository<Guild, Long> {
     /** LUT-947: ids 중 해체되지 않은(활성) 길드 ID — 원문 없는 번역문 정리 */
     @Query("SELECT g.id FROM Guild g WHERE g.id IN :ids AND g.isActive = true")
     List<Long> findActiveIds(@Param("ids") Collection<Long> ids);
+
+    /**
+     * LUT-969: 활성 길드의 [길드 ID, 마스터 ID] — 길드 마스터 자동 승계 배치가 오래 출석하지 않은 마스터를 찾을 때 쓴다. 신고로 정지된 길드는
+     * 뺀다(운영자가 따로 처리한다).
+     */
+    @Query(
+            "SELECT g.id, g.masterId FROM Guild g "
+                    + "WHERE g.isActive = true AND g.isBanned = false ORDER BY g.id ASC")
+    List<Object[]> findActiveGuildMasters();
 }

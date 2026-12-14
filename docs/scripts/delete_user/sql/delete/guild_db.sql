@@ -1,4 +1,4 @@
--- guild_db: 길드 멤버 + 일별 포인트(LUT-483) + 게시글 + 댓글 + 가입요청 + 초대 + 경험치 이력
+-- guild_db: 길드 멤버 + 일별 포인트(LUT-483) + 게시글 + 댓글 + 가입요청 + 초대 + 경험치 이력 + 마스터 자동 승계 기록(LUT-969)
 -- 주의: 길드 마스터(guild.master_id)는 정책 결정 필요 — 기본 미삭제
 -- LUT-691: 다른 사람 행을 가리키는 "약한 참조"는 지우지 않고 NULL 로 바꾼다 —
 --   guild_join_request.processed_by(이 사용자가 처리한 남의 요청), guild_experience_history.contributor_id(길드의 이력).
@@ -22,6 +22,10 @@ DELETE FROM guild_invitation          WHERE inviter_id     = :'uid' OR invitee_i
 DELETE FROM guild_member_daily_point  WHERE user_id        = :'uid';   -- LUT-691 추가
 DELETE FROM guild_member              WHERE user_id        = :'uid';
 UPDATE guild_experience_history SET contributor_id = NULL WHERE contributor_id = :'uid';
+-- LUT-969: 마스터 자동 승계 기록 — 이 사용자가 앞선 마스터였거나 새 마스터가 된 행(예고 중인 행 포함).
+--   이 사용자가 아직 어느 길드의 마스터로 남아 있으면(위 [WARN] 목록) 출석 기록이 지워져 다음 배치가 다시 예고하고,
+--   7일 뒤 활동한 길드원에게 마스터가 넘어간다.
+DELETE FROM guild_master_succession   WHERE previous_master_id = :'uid' OR new_master_id = :'uid';
 
 -- ⚠️ 마스터인 길드 자체 삭제는 기본 비활성. 필요 시 주석 해제:
 -- DELETE FROM guild WHERE master_id = :'uid';

@@ -304,6 +304,12 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
     }
 
     @Override
+    public java.util.Set<String> findUserIdsAttendedSince(
+            Collection<String> userIds, LocalDateTime since) {
+        return attendanceService.findUserIdsAttendedSince(userIds, since);
+    }
+
+    @Override
     public int getCurrentAttendanceStreak(String userId) {
         return attendanceService.getCurrentStreak(userId);
     }

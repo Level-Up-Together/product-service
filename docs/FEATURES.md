@@ -398,6 +398,21 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 - **최대 정원 = 10 + (길드 레벨 − 1)** (`Guild.maxMembersForLevel`, LUT-526). 창설 시 10, 이후 `GuildExperienceService.processLevelUp` 이 레벨 재판정 때마다
   공식값으로 갱신한다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching")
 
+## Guild 마스터 자동 승계 — `GuildMasterSuccessionService`
+
+마스터가 오래 접속하지 않거나 회원 탈퇴하면 활동하는 길드원에게 마스터를 넘긴다. 상세(판정 시각·방어 장치·설정)는 CLAUDE.md "길드 마스터 자동 승계" 절.
+
+| 경우 | 언제 | 동작 |
+|---|---|---|
+| 3개월 미출석 | 매일 10:00 KST 배치 | 마스터에게 예고 알림 → 7일 뒤에도 출석이 없으면 승계(앞선 마스터는 일반 길드원). 그사이 출석하면 취소. 넘겨받을 길드원이 없으면 예고하지 않는다 |
+| 마스터 회원 탈퇴 | 탈퇴 처리 직후 | 예고 없이 바로 승계. 활동으로 고를 길드원이 없으면 부길드마스터 → 먼저 가입한 순. 길드원이 마스터뿐이면 길드 해체 |
+
+- **승계 대상자**(두 경우 공용, `GuildMasterSuccessorSelector`): 최근 3개월의 **그 길드 길드 미션 참여 횟수** → 같으면 **그 참여로 얻은 경험치** → 먼저 가입한 순.
+  지금의 마스터, 정지·탈퇴 계정, 최근 3개월에 한 번도 출석하지 않은 길드원은 후보가 아니다. 다른 길드의 마스터여도 넘겨받는다(1인 1길드 마스터는 창설 때만 본다).
+- **알림**: 예고 `GUILD_MASTER_CHANGE_NOTICE`(마스터) · 새 마스터 `GUILD_MASTER_ASSIGNED` · 나머지 길드원 `GUILD_MASTER_CHANGED`. 모두 길드 상세(`/guild/{id}`)로 이동, 길드 알림 토글을 따른다.
+- **기록**: `guild_master_succession` — 예고(`NOTICED`)·승계(`TRANSFERRED`)·예고 거둠(`CANCELED`)과 까닭(`INACTIVE`/`WITHDRAWAL`), 새 마스터를 고른 근거.
+- 사용자가 직접 하는 마스터 위임(`POST /api/v1/guilds/{id}/transfer-master`)은 알림·기록을 남기지 않는다.
+
 ## Browse-First (비로그인 열람) — QA-110/QA-111
 
 비로그인 상태에서도 홈/피드/길드의 GET 요청을 허용 (작성/수정/삭제는 인증 필요). `SecurityConfig`에서 `HttpMethod.GET`만 `permitAll`로 화이트리스트.

@@ -16,6 +16,7 @@
 | 〃                            | `GuildJoinedEvent`                 | `UserStatsCounterEventListener`      | guildJoinCount 를 distinct 가입 길드 수로 sync + 업적 체크(`USER_STATS`) (LUT-418) |
 | 〃                            | `GuildJoinedEvent`                 | `GuildMissionEventListener` (mission) | 진행 중(OPEN·IN_PROGRESS) **고정** 길드 미션에만 자동 참여 — 일반 길드 미션 제외 (LUT-518) |
 | GuildService                 | `GuildMasterAssignedEvent`         | `AchievementEventListener`           | 길드 창설 시 마스터 업적 체크(`GUILD_SERVICE`)          |
+| GuildMasterSuccessionService | `GuildMasterAssignedEvent`         | `AchievementEventListener`           | 자동 승계로 마스터가 된 유저의 마스터 업적 체크 (직접 위임 `transferMaster` 는 발행하지 않는다) |
 | GuildService                 | `GuildCreatedEvent`                | `FeedProjectionEventListener`        | 길드 창설 피드 생성 — 비공개 길드는 스킵 (LUT-517)       |
 | GuildInvitationService       | `GuildInvitationEvent`             | `NotificationEventListener`          | 초대 알림 (초대 대상) — 양방향 차단 시 스킵              |
 | GuildExperienceService       | `GuildLevelUpEvent`                | `FeedProjectionEventListener`        | 길드 레벨업 피드 생성 — 10단위 마일스톤만                 |
@@ -63,7 +64,7 @@
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `*ProfileSnapshotEventListener` (x4) | 비정규화 프로필 동기화 — chat·guild 닉네임 / feed 닉네임·이미지·**공개 국가**(LUT-904) / mission 댓글 닉네임·이미지·레벨. 국기 설정(`PUT /api/v1/mypage/country`)도 이 이벤트를 낸다 — 발행하는 쪽은 늘 지금 공개 국가(`countryCode`, 표시를 켠 경우에만 코드)를 싣는다 |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `TowerAvatarChangeListener.onProfileChanged` | LUT-904: 탑에 있으면 아바타(닉네임·사진·레벨·공개 국가)를 다시 채워 같은 방에 `ENTER`(업서트). `fallbackExecution = true` |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `HomeCacheEvictListener.handleProfileChanged` | LUT-905: 닉네임·사진·공개 국가가 실리는 홈 MVP(`todayPlayers*`)·시즌 MVP(`seasonMvpData`) 캐시를 비운다. `fallbackExecution = true` |
-| MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
+| MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287, 승계 대상자는 자동 승계와 같은 기준 — `GuildMasterSuccessionService.succeedOnWithdrawal`). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
 | MyPageService                | `UserWithdrawnEvent`               | `ChatEventListener`                  | 전 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471) |
 | GuildMemberService·GuildService | `GuildMemberRemovedEvent`       | `ChatEventListener`                  | 해당 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471). 발행 = 탈퇴·추방·회원 탈퇴 정리·길드 해체(마스터, QA-213) |
 | 〃                            | `GuildMemberRemovedEvent`          | `GuildMissionEventListener` (mission) | 해당 길드 미션 참여 철회                          |
@@ -85,6 +86,8 @@
 | GuildMemberService           | `GuildJoinRequestedEvent`          | `NotificationEventListener`          | 길드 가입 신청 알림 (임원 전원)                     |
 | GuildMemberService           | `GuildJoinApprovedEvent`           | `NotificationEventListener`          | 길드 가입 승인 알림 (신청자) (LUT-300)             |
 | GuildMemberService           | `GuildJoinRejectedEvent`           | `NotificationEventListener`          | 길드 가입 거절 알림 (신청자) (LUT-300)             |
+| GuildMasterSuccessionService | `GuildMasterChangeNoticeEvent`     | `NotificationEventListener`          | 길드 마스터 자동 승계 예고 — 3개월 미출석 마스터에게 (`GUILD_MASTER_CHANGE_NOTICE`, 길드 이름은 원문) |
+| GuildMasterSuccessionService | `GuildMasterSucceededEvent`        | `NotificationEventListener`          | 길드 마스터 자동 승계(미출석·회원 탈퇴) — 새 마스터 `GUILD_MASTER_ASSIGNED` + 나머지 길드원 `GUILD_MASTER_CHANGED`, 길드 이름은 받는 사람 언어로 번역 |
 | FeedCommandService           | `FeedCommentEvent`                 | `NotificationEventListener`          | 피드 댓글 알림 (최상위 댓글, 본인 제외) — 차단 관계 스킵       |
 | FeedCommandService           | `FeedCommentEvent`                 | `UserStatsCounterEventListener`      | commentsReceived 증가 + 업적 체크(`USER_STATS`) (QA-113) |
 | FeedCommandService           | `FeedCommentReplyEvent`            | `NotificationEventListener`          | 대댓글 알림 — 부모 작성자+스레드 참여자, 차단 관계 스킵 (QA-73) |
@@ -120,6 +123,7 @@
   (예전 `MissionCompletedCountEvent`/`GuildMissionCompletedCountEvent` 는 코드에 없음). 연속 실천도 같은 step 이 `recordMissionPractice` 로 적립한다(LUT-717 — saga 를 거치지 않는 자동 종료 스케줄러 2곳도 직접 호출).
 - **완료한 수행 취소** (LUT-860): `MissionExecutionCancelService`·`MissionExecutionCancelTxService` 가 파사드 `cancelExperience`·`undoMissionCompletion`·`undoMissionPractice`·`cancelGuildMissionExperience` 를 직접 호출. 이벤트는 피드 삭제(`MissionFeedUnsharedEvent`)만.
 - **연속 실천 방어권 배치** (LUT-924): `PracticeShieldScheduler` → `PracticeShieldBatchService` 가 직접 방어권을 쓰고, 알림만 이벤트(`PracticeShieldUsedEvent`).
+- **길드 마스터 자동 승계 배치**: `GuildMasterSuccessionScheduler` → `GuildMasterSuccessionBatchService` 가 파사드(출석 `findUserIdsAttendedSince`·길드 미션 참여 `getGuildMissionParticipation`·계정 상태 `getActiveUserIds`)를 직접 불러 판정하고, 알림과 업적 재판정만 이벤트.
 - **가입 보상 성장의 새싹** (LUT-607): `UserSignedUpEventListener` 가 `LevelRewardItemService.grantOnSignup` 을 직접 호출, 알림만 이벤트(예전 LUT-593 의 레벨 5 레벨업 트리거는 없앴다).
 - **원문 없는 번역문 정리** (LUT-947): 지운 ID 를 모르는 경로(피드 일괄 삭제·DB 연쇄 삭제 댓글·친구 요청 거절 등)는 이벤트가 아니라 `TranslationOrphanCleanupScheduler`(매일 04:30 KST)가 서비스별 `TranslationOriginLookup` 에 물어 지운다.
 - **알림 문장 안 사용자 글 번역** (LUT-941): `NotificationEventListener` 가 `GuildDirectMessageEvent`·`GuildBulletinCreatedEvent`·`MissionCommentEvent`·`GuildInvitationEvent`·`ShopGiftReceivedEvent` 를 받을 때 `NotificationTextTranslator` 를 직접 불러 받는 사람 언어로 번역한다(이벤트 추가 없음).

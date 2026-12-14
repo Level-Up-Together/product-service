@@ -1909,4 +1909,25 @@ class GamificationQueryFacadeServiceTest {
                     .findIdsByIdIn(org.mockito.ArgumentMatchers.any());
         }
     }
+
+    @Nested
+    @DisplayName("findUserIdsAttendedSince 테스트 (LUT-969)")
+    class FindUserIdsAttendedSinceTest {
+
+        @Test
+        @DisplayName("AttendanceService 의 결과를 그대로 반환한다")
+        void delegatesToAttendanceService() {
+            // given
+            java.time.LocalDateTime since = java.time.LocalDateTime.of(2026, 9, 14, 1, 0);
+            java.util.List<String> userIds = java.util.List.of("u1", "u2");
+            when(attendanceService.findUserIdsAttendedSince(userIds, since))
+                    .thenReturn(java.util.Set.of("u1"));
+
+            // when
+            java.util.Set<String> attended = facadeService.findUserIdsAttendedSince(userIds, since);
+
+            // then
+            assertThat(attended).containsExactly("u1");
+        }
+    }
 }
