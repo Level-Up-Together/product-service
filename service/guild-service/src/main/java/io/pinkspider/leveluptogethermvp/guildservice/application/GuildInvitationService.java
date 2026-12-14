@@ -43,6 +43,7 @@ public class GuildInvitationService {
     private final UserQueryFacade userQueryFacadeService;
     private final ApplicationEventPublisher eventPublisher;
     private final UserMessageTranslator userMessageTranslator;
+    private final GuildTranslator guildTranslator;
 
     /**
      * 길드 초대 발송
@@ -270,7 +271,8 @@ public class GuildInvitationService {
      * 내 대기 중인 초대 목록 조회
      *
      * @param userId 유저 ID
-     * @param acceptLanguage 화면 언어 헤더 — LUT-944: 초대 메시지를 이 언어(기기·브라우저 언어 헤더가 있으면 그 언어)로 번역해 싣는다
+     * @param acceptLanguage 화면 언어 헤더 — LUT-944: 초대 메시지를 이 언어(기기·브라우저 언어 헤더가 있으면 그 언어)로 번역해 싣는다. 길드
+     *     이름도 같은 언어로 번역해 {@code guild_translation} 에 싣는다(다른 화면의 길드 이름 번역과 같은 캐시)
      * @return 대기 중인 초대 목록
      */
     public List<GuildInvitationResponse> getMyPendingInvitations(
@@ -306,6 +308,8 @@ public class GuildInvitationService {
         Map<Long, TranslationInfo> translations =
                 userMessageTranslator.translate(
                         ContentType.GUILD_INVITATION, messages, acceptLanguage);
+        Map<Long, TranslationInfo> guildNameTranslations =
+                translateGuildNames(validInvitations, userId, acceptLanguage);
 
         return validInvitations.stream()
                 .map(
@@ -332,9 +336,31 @@ public class GuildInvitationService {
                                                     ? inviterProfile.countryCode()
                                                     : null,
                                             inviteeCountryCode)
-                                    .withTranslation(translations.get(inv.getId()));
+                                    .withTranslation(translations.get(inv.getId()))
+                                    .withGuildTranslation(guildNameTranslations.get(guild.getId()));
                         })
                 .toList();
+    }
+
+    /**
+     * 받은 초대의 길드 이름을 받는 사람 언어로 번역한다 — 길드 ID → 번역({@code title} 만). 길드 상세·추천 길드·나의 미션이 쓰는 길드 이름 번역과
+     * 같은 캐시 행을 쓴다. 번역에 실패해도 초대 목록은 원문으로 응답한다(빈 맵).
+     */
+    private Map<Long, TranslationInfo> translateGuildNames(
+            List<GuildInvitation> invitations, String userId, String acceptLanguage) {
+        if (invitations.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Guild> guilds = new LinkedHashMap<>();
+        for (GuildInvitation invitation : invitations) {
+            guilds.putIfAbsent(invitation.getGuild().getId(), invitation.getGuild());
+        }
+        try {
+            return guildTranslator.translateNames(guilds.values(), userId, acceptLanguage);
+        } catch (RuntimeException e) {
+            log.warn("받은 길드 초대 — 길드 이름 번역 실패(원문으로 응답): {}", e.getMessage());
+            return Map.of();
+        }
     }
 
     /**
