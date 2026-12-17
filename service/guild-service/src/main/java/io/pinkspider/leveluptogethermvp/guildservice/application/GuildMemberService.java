@@ -372,6 +372,10 @@ public class GuildMemberService {
      * <p>일반 멤버는 탈퇴 처리한다. 길드 마스터는 남은 멤버가 있으면 마스터를 승계한 뒤 탈퇴하고, 남은 멤버가 없으면 길드를 해체한다. 승계 대상자는 오래 출석하지
      * 않은 마스터의 자동 승계와 같은 기준으로 고른다(LUT-969, {@link
      * GuildMasterSuccessionService#succeedOnWithdrawal}).
+     *
+     * <p>일반 멤버든 승계 뒤 빠지는 마스터든 단체채팅에 '길드를 떠났습니다' 메시지({@link GuildMemberLeftChatNotifyEvent})를 남기지
+     * 않는다 — 회원 탈퇴한 유저의 정보는 길드원에게 알리지 않는다. 예전에는 이 이벤트를 냈고, 이 시점의 닉네임은 이미 익명화돼 있어 "탈퇴한 사용자님이 길드를
+     * 떠났습니다" 가 쌓였다(LUT-972). 직접 나가기({@link #leaveGuild})·추방({@link #kickMember})의 메시지는 그대로다.
      */
     @Transactional(transactionManager = "guildTransactionManager")
     public void cleanupMembershipsForWithdrawnUser(String userId) {
@@ -380,16 +384,12 @@ public class GuildMemberService {
             return;
         }
 
-        String memberNickname = userQueryFacadeService.getUserNickname(userId);
-
         for (GuildMember member : memberships) {
             Guild guild = member.getGuild();
             if (guild.isMaster(userId)) {
-                handleMasterWithdrawal(guild, member, userId, memberNickname);
+                handleMasterWithdrawal(guild, member, userId);
             } else {
                 member.leave();
-                eventPublisher.publishEvent(
-                        new GuildMemberLeftChatNotifyEvent(guild.getId(), memberNickname));
                 log.info("회원 탈퇴로 길드 탈퇴 처리: guildId={}, userId={}", guild.getId(), userId);
             }
             // 길드 미션 참여 정리 + DM 대화방 비활성화(chatservice) 트리거
@@ -397,8 +397,7 @@ public class GuildMemberService {
         }
     }
 
-    private void handleMasterWithdrawal(
-            Guild guild, GuildMember masterMember, String userId, String memberNickname) {
+    private void handleMasterWithdrawal(Guild guild, GuildMember masterMember, String userId) {
         List<GuildMember> others =
                 guildMemberRepository
                         .findByGuildIdAndStatus(guild.getId(), GuildMemberStatus.ACTIVE)
@@ -423,8 +422,6 @@ public class GuildMemberService {
                 guildMasterSuccessionService.succeedOnWithdrawal(
                         guild, masterMember, others, LocalDateTime.now());
         masterMember.leave();
-        eventPublisher.publishEvent(
-                new GuildMemberLeftChatNotifyEvent(guild.getId(), memberNickname));
         log.info(
                 "회원 탈퇴로 길드 마스터 승계: guildId={}, {} -> {}",
                 guild.getId(),

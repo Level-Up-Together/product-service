@@ -19,6 +19,7 @@ import io.pinkspider.global.event.GuildJoinRejectedEvent;
 import io.pinkspider.global.event.GuildJoinRequestedEvent;
 import io.pinkspider.global.event.GuildJoinedEvent;
 import io.pinkspider.global.event.GuildMemberJoinedChatNotifyEvent;
+import io.pinkspider.global.event.GuildMemberKickedChatNotifyEvent;
 import io.pinkspider.global.event.GuildMemberLeftChatNotifyEvent;
 import io.pinkspider.global.event.GuildMemberRemovedEvent;
 import io.pinkspider.global.facade.GamificationQueryFacade;
@@ -464,12 +465,16 @@ class GuildMemberServiceTest {
             when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
             when(guildMemberRepository.findByGuildIdAndUserId(1L, testUserId))
                     .thenReturn(Optional.of(member));
+            when(userQueryFacadeService.getUserNickname(testUserId)).thenReturn("나가는멤버");
 
             // when
             guildMemberService.leaveGuild(1L, testUserId);
 
             // then
             assertThat(member.getStatus()).isEqualTo(GuildMemberStatus.LEFT);
+            // 직접 나간 길드원은 단체채팅에 '길드를 떠났습니다' 메시지가 남는다 (회원 탈퇴 정리와 다르다)
+            verify(eventPublisher).publishEvent(new GuildMemberLeftChatNotifyEvent(1L, "나가는멤버"));
+            verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
         }
 
         @Test
@@ -979,12 +984,16 @@ class GuildMemberServiceTest {
                     .thenReturn(Optional.of(testMasterMember));
             when(guildMemberRepository.findByGuildIdAndUserId(1L, testUserId))
                     .thenReturn(Optional.of(targetMember));
+            when(userQueryFacadeService.getUserNickname(testUserId)).thenReturn("추방멤버");
 
             // when
             guildMemberService.kickMember(1L, testMasterId, testUserId);
 
             // then
             assertThat(targetMember.getStatus()).isEqualTo(GuildMemberStatus.KICKED);
+            // 추방은 단체채팅에 추방 메시지가 남는다
+            verify(eventPublisher).publishEvent(new GuildMemberKickedChatNotifyEvent(1L, "추방멤버"));
+            verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
         }
 
         @Test
@@ -1652,8 +1661,8 @@ class GuildMemberServiceTest {
     class CleanupMembershipsForWithdrawnUserTest {
 
         @Test
-        @DisplayName("일반 멤버는 탈퇴 처리하고 채팅 알림·미션 정리 이벤트를 발행한다")
-        void cleanup_regularMember_leaves() {
+        @DisplayName("일반 멤버는 탈퇴 처리하고 미션 정리 이벤트만 발행한다 — 단체채팅에 떠났다는 메시지를 남기지 않는다")
+        void cleanup_regularMember_leavesWithoutChatNotice() {
             // given
             GuildMember member =
                     GuildMember.builder()
@@ -1666,15 +1675,16 @@ class GuildMemberServiceTest {
 
             when(guildMemberRepository.findAllActiveGuildMemberships(testUserId))
                     .thenReturn(List.of(member));
-            when(userQueryFacadeService.getUserNickname(testUserId)).thenReturn("탈퇴유저");
 
             // when
             guildMemberService.cleanupMembershipsForWithdrawnUser(testUserId);
 
             // then
             assertThat(member.isActive()).isFalse();
-            verify(eventPublisher).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
-            verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
+            // LUT-972: 회원 탈퇴한 유저의 정보는 길드원에게 알리지 않는다 — 닉네임도 읽지 않는다
+            verify(eventPublisher, never()).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
+            verify(userQueryFacadeService, never()).getUserNickname(anyString());
+            verify(eventPublisher).publishEvent(new GuildMemberRemovedEvent(testUserId, 1L));
         }
 
         @Test
@@ -1702,7 +1712,6 @@ class GuildMemberServiceTest {
                     .thenReturn(List.of(testMasterMember));
             when(guildMemberRepository.findByGuildIdAndStatus(1L, GuildMemberStatus.ACTIVE))
                     .thenReturn(List.of(testMasterMember, olderMember, subMaster));
-            when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("탈퇴마스터");
             // 누구에게 넘길지(길드 미션 참여 → 경험치, 없으면 예전 순서)는 승계 서비스가 정한다
             when(guildMasterSuccessionService.succeedOnWithdrawal(
                             eq(testGuild),
@@ -1716,7 +1725,9 @@ class GuildMemberServiceTest {
 
             // then — 탈퇴하는 마스터는 넘겨받을 후보에 들어가지 않고, 승계 뒤에 탈퇴 처리된다
             assertThat(testMasterMember.isActive()).isFalse();
-            verify(eventPublisher).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
+            // LUT-972: 승계 뒤 빠지는 마스터도 단체채팅에 떠났다는 메시지를 남기지 않는다
+            verify(eventPublisher, never()).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
+            verify(userQueryFacadeService, never()).getUserNickname(anyString());
             verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
         }
 
@@ -1728,7 +1739,6 @@ class GuildMemberServiceTest {
                     .thenReturn(List.of(testMasterMember));
             when(guildMemberRepository.findByGuildIdAndStatus(1L, GuildMemberStatus.ACTIVE))
                     .thenReturn(List.of(testMasterMember));
-            when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("탈퇴마스터");
 
             // when
             guildMemberService.cleanupMembershipsForWithdrawnUser(testMasterId);
