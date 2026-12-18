@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.AccessLevel;
@@ -85,6 +86,27 @@ public class UserUiPreference extends LocalDateTimeBaseEntity {
     @Comment("자동 번역 — 사용자 글의 번역문을 기본으로 보여 줄지 (기본 켬)")
     @lombok.Builder.Default
     private Boolean autoTranslate = true;
+
+    /**
+     * 레벨업 구독 권유 — 구독 화면의 "나중에" 를 누른 횟수 (기본 0). 권유를 띄울지는 웹이 판정하고 서버는 계정 기준으로 저장만 한다 (기기 저장만 하면
+     * 재설치·다른 기기에서 다시 권유한다).
+     */
+    @Column(name = "subscription_offer_dismiss_count", nullable = false)
+    @Comment("레벨업 구독 권유 '나중에' 누른 횟수 (기본 0)")
+    @lombok.Builder.Default
+    private Integer subscriptionOfferDismissCount = 0;
+
+    /** 레벨업 구독 권유 — 마지막으로 구독 화면에 자동 이동한 시각 (UTC, 초 단위). 한 번도 없으면 NULL */
+    @Column(name = "subscription_offer_last_auto_at")
+    @Comment("레벨업 구독 권유 — 구독 화면에 마지막으로 자동 이동한 시각 (UTC, 없으면 NULL)")
+    private LocalDateTime subscriptionOfferLastAutoAt;
+
+    /** 레벨업 구독 권유 — 이미 권유한 레벨 (오름차순). 빈 목록이 "없음". 쉼표 구분 문자열 컬럼(비면 NULL). */
+    @Convert(converter = LongListConverter.class)
+    @Column(name = "subscription_offer_shown_levels", length = 2000)
+    @Comment("레벨업 구독 권유 — 이미 권유한 레벨 목록 (쉼표 구분, 비면 없음)")
+    @lombok.Builder.Default
+    private List<Long> subscriptionOfferShownLevels = new ArrayList<>();
 
     public static UserUiPreference createDefault(String userId) {
         return UserUiPreference.builder().userId(userId).build();

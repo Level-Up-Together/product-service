@@ -116,6 +116,48 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 - 한계: 지급 전 레벨 읽기와 지급이 서로 다른 트랜잭션이라, 같은 유저의 완료 두 건이 거의 동시에 처리되면 둘 다 true 가 될 수 있다.
 - 검증: app `MissionCompletionLevelUpIntegrationTest`(H2 — 실제 완료 Saga 로 일반·고정·마일스톤 보너스·누적 마이너스 경험치를 저장된 레벨과 대조).
 
+## 레벨업 구독 권유 기록 — UI 환경설정의 `subscription_offer_*` 3개
+
+웹은 구독하지 않은 유저가 레벨 2·10 에 닿으면 구독 화면으로 자동 이동하고, 20·30… 에서는 축하 화면에 버튼만 보인다("나중에" 를 2번 누르면 자동 이동을 끄고, 마지막 자동 이동 뒤 30일 안에는 버튼으로 낮춘다).
+**그 판정은 전부 웹이 한다.** 서버는 판정에 쓰는 기록 3개를 계정에 저장하고 돌려주기만 한다 — 기기에만 두면 재설치·다른 기기에서 다시 권유한다.
+레벨이 올랐다는 신호는 위 절의 완료 응답(`leveled_up`)이다.
+
+`GET` · `PUT /api/v1/users/me/preferences`(`UserUiPreferenceService`, 표 `user_ui_preference`, Flyway user `V1_2_2_001`)
+
+| 필드 | 타입 | 기본값 | 칸 |
+|---|---|---|---|
+| `subscription_offer_dismiss_count` | number | 0 | `INTEGER NOT NULL DEFAULT 0` |
+| `subscription_offer_last_auto_at` | string 또는 null | null | `TIMESTAMP` (UTC) |
+| `subscription_offer_shown_levels` | number[] | `[]` | `VARCHAR(2000)` — 쉼표 구분(`LongListConverter`), 비면 NULL |
+
+- **응답에는 세 필드가 늘 있다**(GET·PUT 모두, 행이 없는 유저도). 시각이 null 이어도 키를 뺀 채로 내리지 않는다:
+  `{"subscription_offer_dismiss_count":0,"subscription_offer_last_auto_at":null,"subscription_offer_shown_levels":[]}`.
+  웹(`level-up-offer-state.ts`)은 세 필드 중 하나라도 있으면 이 값을 아는 서버로 보고, 하나도 없으면 구 서버로 보아 `PUT` 을 보내지 않고 기기 저장만 쓴다. 응답 DTO 에 NON_NULL 을 걸면 안 된다.
+- `PUT` 은 다른 필드와 같은 부분 수정이다. 웹이 보내는 본문:
+
+  | 때 | 본문 | 바뀌는 것 |
+  |---|---|---|
+  | 레벨 2 자동 이동 | `{"subscription_offer_shown_levels":[2],"subscription_offer_last_auto_at":"2026-12-18T01:23:45"}` | 목록·시각 (횟수 그대로) |
+  | 레벨 20 버튼이 보임 | `{"subscription_offer_shown_levels":[2,10,20]}` | 목록만 |
+  | "나중에" 첫 번째 | `{"subscription_offer_dismiss_count":1}` | 횟수만 |
+
+  - null 이거나 보내지 않은 필드는 바꾸지 않는다. 그래서 시각은 지울 수 없다(지울 일이 없다).
+  - 횟수·시각은 **보낸 값으로 바꾼다** — 서버가 더하거나 큰 쪽을 고르지 않는다. 목록은 **통째로** 바꾼다(빈 배열 = 비움).
+    기기 값과 서버 값을 합치는 일(횟수는 큰 쪽 + 1, 레벨은 합집합)은 웹이 하고 그 결과를 보낸다.
+- **범위 밖 값은 거절하지 않고 다듬는다.** 이 저장은 화면 흐름 뒤에서 조용히 돌기 때문에, 값 하나 때문에 저장 전체가 400 으로 끊기지 않게 한다.
+
+  | 값 | 다듬는 규칙 |
+  |---|---|
+  | 횟수 | 음수 → 0, 9,999 초과 → 9,999 (웹은 2 이상인지만 본다) |
+  | 레벨 목록 | null·0 이하·99,999 초과·중복을 빼고 오름차순. 300개를 넘으면 **높은 레벨 쪽 300개**를 남긴다 — 레벨은 올라가기만 하므로 낮은 레벨의 기록은 다시 쓰이지 않는다. 다섯 자리 × 300개 + 쉼표 = 1,799자라 칸(2000자) 안에 든다 |
+  | 시각 | 초 아래를 버린다 |
+
+  거절(400)은 형식 오류뿐이다 — 읽을 수 없는 시각(`+09:00` 같은 오프셋이 붙은 값 포함), 숫자가 아닌 횟수.
+- **시각 형식**: `LocalDateTime` 으로 받는다 — UTC, 시간대 표시 없이 초까지(`2026-12-18T01:23:45`). 끝에 `Z` 가 붙어 있어도 받는다(서버가 내려 준 모양 그대로 되돌려 보내도 된다).
+  응답은 이 프로젝트의 다른 시각 필드와 같이 `2026-12-18T01:23:45Z` 다(`LmObjectMapper` 가 모든 `LocalDateTime` 에 `Z` 를 붙인다). 미래 시각인지는 보지 않는다 — 보낸 값 그대로다.
+- 탈퇴는 이 표를 건드리지 않는다(예전 그대로 행이 남는다). 완전 삭제 스크립트(`docs/scripts/delete_user`)는 `user_ui_preference` 를 유저 단위로 지우므로 새 칸도 함께 지워진다.
+- 검증: app `UserUiPreferenceSubscriptionOfferIntegrationTest`(H2 — 요청마다 커밋하고 다시 읽어 칸 매핑·변환기·칸 길이·시각 왕복, 서버 ObjectMapper 로 본 응답 모양).
+
 ## User Level Curve (LUT-570) — `meta_db.user_level_config`
 
 `required_exp(L)` = 레벨 L-1 → L 비용, `cumulative_exp(L)` = 레벨 L 도달 누적(= Σ required 2..L), 레벨 1 = 0/0.
