@@ -58,6 +58,7 @@ class TowerSeatServiceTest {
     private final TowerInstanceAllocator allocator = mock(TowerInstanceAllocator.class);
     private final TowerAutoSeatPicker seatPicker = mock(TowerAutoSeatPicker.class);
     private final TowerPopulationService populationService = mock(TowerPopulationService.class);
+    private final TowerSettingService settingService = mock(TowerSettingService.class);
     private final TowerRealtimePublisher publisher = mock(TowerRealtimePublisher.class);
     private final io.pinkspider.leveluptogethermvp.towerservice.application.chat
                     .TowerCheerWindowStore
@@ -91,6 +92,7 @@ class TowerSeatServiceTest {
                         allocator,
                         seatPicker,
                         populationService,
+                        settingService,
                         publisher,
                         presence,
                         presenceService,
@@ -129,6 +131,8 @@ class TowerSeatServiceTest {
                 .thenReturn(Optional.empty());
         when(seatRepository.findAllByUserIdAndEndedAtIsNull(any())).thenReturn(List.of());
         when(populationService.byFloorFresh()).thenReturn(Map.of());
+        // 자동 착석 지정 층 없음(기본) — 사람이 가장 적은 층
+        when(settingService.getAutoSeatFloorId()).thenReturn(Optional.empty());
         when(userFacade.isTowerAutoSeatEnabled(any())).thenReturn(true);
         when(presence.isConnected(any())).thenReturn(true);
     }
@@ -205,6 +209,71 @@ class TowerSeatServiceTest {
 
         when(floorRepository.findAllByIsPublicTrueOrderByFloorNumberAsc()).thenReturn(List.of());
         assertThat(service.onMissionStarted(USER, null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("지정 층: 들어갈 수 있으면 사람이 가장 많아도 그 층에 앉힌다 — 층 인원을 세지 않고, 방은 같은 배정 규칙")
+    void designatedFloorWins() {
+        when(settingService.getAutoSeatFloorId()).thenReturn(Optional.of(1L));
+        when(gamificationFacade.getUserLevel(USER)).thenReturn(10);
+        when(populationService.byFloorFresh()).thenReturn(Map.of(1, 500L));
+
+        assertThat(service.onMissionStarted(USER, PUBLIC_MISSION))
+                .contains(new TowerSeatResult(1, 50L, true));
+
+        verify(floorRepository).findByFloorNumberForUpdate(1);
+        // 가득 차도 다른 층으로 넘기지 않는다 — 그 층에서 방을 고르는 것은 배정기(사람이 가장 적은 방, 다 차면 새 방)
+        verify(allocator).pickForAutoSeat(eq(f1), isNull(), any());
+        verify(populationService, never()).byFloorFresh();
+        ArgumentCaptor<TowerMissionSeat> seat = ArgumentCaptor.forClass(TowerMissionSeat.class);
+        verify(seatRepository).save(seat.capture());
+        assertThat(seat.getValue().getFloorNumber()).isEqualTo(1);
+        assertThat(seat.getValue().isAutoSeated()).isTrue();
+    }
+
+    @Test
+    @DisplayName("지정 층: 입장 레벨이 있는 층도 레벨이 되면 그 층 · 레벨이 모자라면 건너뛰지 않고 사람이 가장 적은 층")
+    void designatedFloorNeedsEntryLevel() {
+        when(settingService.getAutoSeatFloorId()).thenReturn(Optional.of(3L));
+        when(populationService.byFloorFresh()).thenReturn(Map.of(1, 5L, 2, 1L, 3, 9L));
+
+        when(gamificationFacade.getUserLevel(USER)).thenReturn(10);
+        assertThat(service.onMissionStarted(USER, null).map(TowerSeatResult::floorNumber))
+                .contains(3);
+
+        // 레벨 5 — 3층(입장 레벨 10)에 못 들어간다 → 1·2층 중 사람이 적은 2층
+        when(gamificationFacade.getUserLevel(USER)).thenReturn(5);
+        assertThat(service.onMissionStarted(USER, null).map(TowerSeatResult::floorNumber))
+                .contains(2);
+    }
+
+    @Test
+    @DisplayName("지정 층: 비공개이거나 지워진 층이면(공개 층 목록에 없음) 사람이 가장 적은 층 · 공개 층이 하나도 없으면 empty")
+    void designatedFloorUnavailable() {
+        // 99 = 비공개로 바뀌었거나 지워진 층의 ID — 공개 층 목록(f1·f2·f3)에 없다
+        when(settingService.getAutoSeatFloorId()).thenReturn(Optional.of(99L));
+        when(gamificationFacade.getUserLevel(USER)).thenReturn(10);
+        when(populationService.byFloorFresh()).thenReturn(Map.of(1, 5L, 2, 3L));
+
+        assertThat(service.onMissionStarted(USER, null).map(TowerSeatResult::floorNumber))
+                .contains(3);
+
+        when(floorRepository.findAllByIsPublicTrueOrderByFloorNumberAsc()).thenReturn(List.of());
+        assertThat(service.onMissionStarted(USER, null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("지정 층은 자동 착석 경로에만 — 이미 탑에 있는 유저는 지정 층과 상관없이 그 자리에서 미션 중")
+    void designatedFloorIgnoredWhenAlreadyInTower() {
+        when(settingService.getAutoSeatFloorId()).thenReturn(Optional.of(1L));
+        TowerOccupant inTower = occupant(5L, 9L, 2, USER, TowerOccupantKind.DIRECT, false);
+        when(occupantRepository.findByUserId(USER)).thenReturn(Optional.of(inTower));
+
+        assertThat(service.onMissionStarted(USER, PUBLIC_MISSION))
+                .contains(new TowerSeatResult(2, 9L, false));
+
+        verify(settingService, never()).getAutoSeatFloorId();
+        verify(allocator, never()).pickForAutoSeat(any(), any(), any());
     }
 
     @Test

@@ -37,6 +37,11 @@ import org.springframework.transaction.annotation.Transactional;
  * 가장 적은 방</b>. 자리는 그 층 바닥 마스크 안 랜덤({@link TowerAutoSeatPicker}, LUT-757 — 같은 방 점유자·NPC 와 거리를 두고,
  * 마스크가 없으면 입장 지점). 한 번 앉은 층은 미션이 끝날 때까지 바꾸지 않는다. 입장 레벨이 부족한 층은 비어 있어도 제외. 방문객은 대상이 아니다.
  *
+ * <p><b>자동 착석 지정 층</b>: 어드민이 탑 공통 설정에 층을 지정해 두면({@link TowerSettingService#getAutoSeatFloorId()})
+ * 사람 수와 상관없이 그 층에 앉힌다 — 방은 같은 규칙(그 층에서 사람이 가장 적은 방, 다 차면 새 방)이라 다른 층으로 넘기지 않는다. 그 유저가 지정 층에 들어갈 수
+ * 없으면(입장 레벨 부족, 층이 비공개이거나 지워짐) 자동 착석을 건너뛰지 않고 위의 "사람이 가장 적은 층" 규칙으로 앉힌다. 이 설정은 이 경로(미션 시작 → 자동
+ * 착석)에만 쓰인다 — 직접 입장·방 이동·대기열·복귀는 보지 않는다.
+ *
  * <p><b>미션 종료</b>(완료·취소·자동 종료 전부): 완료면 완료 연출 이벤트(10초 응원 창)를 먼저 보내고, 자동 착석자와 연결이 끊긴 유저는 퇴장, 연결된 유저는
  * 휴식 중으로. 미션 단위 자리 기록({@code tower_mission_seat}: 층·자동 착석·응원 수)은 완료 응답에 실린다.
  */
@@ -50,6 +55,7 @@ public class TowerSeatService {
     private final TowerInstanceAllocator allocator;
     private final TowerAutoSeatPicker seatPicker;
     private final TowerPopulationService towerPopulationService;
+    private final TowerSettingService towerSettingService;
     private final TowerRealtimePublisher realtimePublisher;
     private final TowerPresenceGateway presenceGateway;
     private final TowerPresenceService presenceService;
@@ -65,6 +71,7 @@ public class TowerSeatService {
             TowerInstanceAllocator allocator,
             TowerAutoSeatPicker seatPicker,
             TowerPopulationService towerPopulationService,
+            TowerSettingService towerSettingService,
             TowerRealtimePublisher realtimePublisher,
             TowerPresenceGateway presenceGateway,
             TowerPresenceService presenceService,
@@ -79,6 +86,7 @@ public class TowerSeatService {
         this.allocator = allocator;
         this.seatPicker = seatPicker;
         this.towerPopulationService = towerPopulationService;
+        this.towerSettingService = towerSettingService;
         this.realtimePublisher = realtimePublisher;
         this.presenceGateway = presenceGateway;
         this.presenceService = presenceService;
@@ -123,16 +131,9 @@ public class TowerSeatService {
         if (enterable.isEmpty()) {
             return Optional.empty();
         }
-        Map<Integer, Long> population = towerPopulationService.byFloorFresh();
-        TowerFloor chosen =
-                enterable.stream()
-                        .min(
-                                Comparator.comparingLong(
-                                                (TowerFloor f) ->
-                                                        population.getOrDefault(
-                                                                f.getFloorNumber(), 0L))
-                                        .thenComparingInt(TowerFloor::getFloorNumber))
-                        .orElseThrow();
+        // 어드민이 지정한 층이 있고 이 유저가 들어갈 수 있으면 그 층, 아니면 사람이 가장 적은 층
+        Optional<TowerFloor> designated = designatedFloor(enterable);
+        TowerFloor chosen = designated.orElseGet(() -> emptiestFloor(enterable));
 
         TowerFloor locked =
                 towerFloorRepository
@@ -154,12 +155,13 @@ public class TowerSeatService {
         // LUT-631: 아바타 데이터와 함께 같은 방에 ENTER · LUT-749: 공개 미션이면 미션명도
         presenceService.register(seated, false, mission != null ? mission.toBroadcast() : null);
         log.info(
-                "[tower] 자동 착석: userId={} floor={} instanceId={} seat=({},{})",
+                "[tower] 자동 착석: userId={} floor={} instanceId={} seat=({},{}) designated={}",
                 userId,
                 seated.getFloorNumber(),
                 seated.getInstanceId(),
                 seat.x(),
-                seat.y());
+                seat.y(),
+                designated.isPresent());
         return Optional.of(
                 new TowerSeatResult(seated.getFloorNumber(), seated.getInstanceId(), true));
     }
@@ -329,6 +331,35 @@ public class TowerSeatService {
             return null;
         }
         return new int[] {occupant.getSeatX(), occupant.getSeatY()};
+    }
+
+    /**
+     * 어드민이 지정한 자동 착석 층 — 이 유저가 들어갈 수 있는 공개 층({@code enterable})에 있을 때만. 지정이 없거나 그 층에 들어갈 수 없으면(입장
+     * 레벨 부족, 비공개, 지워짐) empty — 호출자가 사람이 가장 적은 층을 고른다.
+     */
+    private Optional<TowerFloor> designatedFloor(List<TowerFloor> enterable) {
+        Optional<Long> floorId = towerSettingService.getAutoSeatFloorId();
+        if (floorId.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<TowerFloor> floor =
+                enterable.stream().filter(f -> floorId.get().equals(f.getId())).findFirst();
+        if (floor.isEmpty()) {
+            log.debug("[tower] 자동 착석 지정 층에 들어갈 수 없음 — 사람이 가장 적은 층으로: floorId={}", floorId.get());
+        }
+        return floor;
+    }
+
+    /** 사람이 가장 적은 층(층 전체 인원, 같으면 낮은 층). {@code enterable} 은 비어 있지 않다 */
+    private TowerFloor emptiestFloor(List<TowerFloor> enterable) {
+        Map<Integer, Long> population = towerPopulationService.byFloorFresh();
+        return enterable.stream()
+                .min(
+                        Comparator.comparingLong(
+                                        (TowerFloor f) ->
+                                                population.getOrDefault(f.getFloorNumber(), 0L))
+                                .thenComparingInt(TowerFloor::getFloorNumber))
+                .orElseThrow();
     }
 
     private boolean isAutoSeatEnabled(String userId) {

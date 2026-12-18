@@ -871,7 +871,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사), `shop-purchases`, `item-grants`, `shop-gifts`(선물 내역·선물 제한), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`), `subscription-payments`(+ `POST /reconcile`) |
 | notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력)                                                  |
 | stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild), `kpi/languages`(언어별 사용자 수), `kpi/first-day-retention`(첫날 리텐션), `mission-stats`(미션 통계) |
-| tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악)·`POST /{id}/pixel-art`), `tower/settings`(탑 전체 동시 접속 상한), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`), `tower/floors/{floorId}/guide`(첫 방문 안내), `tower/floors/{floorId}/npcs`(NPC), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함) |
+| tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악)·`POST /{id}/pixel-art`), `tower/settings`(탑 전체 동시 접속 상한·NPC 노출 비율·자동 착석 지정 층), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`), `tower/floors/{floorId}/guide`(첫 방문 안내), `tower/floors/{floorId}/npcs`(NPC), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함) |
 
 ## 관련 프로젝트
 

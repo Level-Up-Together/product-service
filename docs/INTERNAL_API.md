@@ -147,7 +147,24 @@
 | `/api/internal/tower/floors/{floorId}/npcs` | 층별 NPC(층 주민) CRUD. `GET /`(비공개 포함, 정렬 순) · `POST /` · `PUT /{npcId}` · `DELETE /{npcId}` — 이름·상태 문구(선택)·대사 목록(1개 이상, 문장마다) 5개 언어(zh 선택, LUT-918), 프로필 이미지(`/images?kind=NPC`), 자리(배경 원본 픽셀), 공개. 층당 인원 제한 없음(LUT-836 — 예전 3명 제한 `150402` 는 없앴고 번호는 다시 쓰지 않는다). 거부 **400 `1504xx`**: 자리 배경 밖 `150403`(못 읽음 `150109`) · 대사 한 문장 160자 초과 `150404`(언어와 상관없이 유니코드 글자 수, LUT-751). 층 없음 404 `150101`, NPC 없음 404 `150401`. 수정은 다음 입장 스냅샷부터. **자동 말풍선**(LUT-732): `auto_bubble`·`bubble_interval_seconds`(5~60, 등록 때 비우면 10, 수정 때 비우면 그대로). **창 이미지·이동 링크**(LUT-733): `card{image_url, link{type SHOP_ITEM\|EVENT\|SUBSCRIPTION\|PATH, target_id, path}, link_label×5(zh 선택), starts_on, ends_on}` — 수정 때 없으면 그대로, 판매 중 아님·없는 이벤트 `150405`, 잘못된 앱 경로 `150406`, 기간 역전 `150407`. **움직이는 그림**(LUT-864): `motion{sheet_url, frames[], foot_x, foot_y, content_top, height, flip, play_mode, interval_seconds}` — 수정 때 없으면 그대로, `sheet_url` 이 비면 지움, 값 관계 오류 `150416`, 업로드 API 가 발급하지 않은 시트 `150417`. **구독자 전용**(LUT-882): `subscriber_only`·`locked_lines`(대체 대사, 대사와 같은 구조·길이 규칙 150404) — 수정 때 없으면 그대로, `locked_lines: []` = 비움(입장 스냅샷이 기본 문장을 쓴다). **산책 설정·걷기 그림**(LUT-879): `walk_motion`(걷는 동안의 그림 — `motion` 과 같은 모양·같은 검사 150416·150417, `sheet_url` 이 비면 지움) · `walk{enabled, range_type RADIUS\|MASK, radius 20~400, mask_url, speed 5~150, rest_min_seconds 0~60, rest_max_seconds 1~120, art_facing LEFT\|RIGHT}` — 수정 때 없으면 그대로, `walk` 는 있으면 통째로(빠진 값은 기본값 RADIUS·90·30·4~10초·LEFT), 응답의 `walk` 는 늘 채워서 준다. 켜진 설정에서 MASK 인데 마스크 없음·쉬는 시간 최소 > 최대 400 `150419`, 마스크 비율 불일치 400 `150420`(못 읽음 `150109`). | LUT-693 · LUT-732 · LUT-733 · LUT-751 · LUT-864 · LUT-879 · LUT-882 |
 | `/api/internal/tower/npcs/{npcId}/entries` | NPC 수집함(LUT-760). `GET ?status=VISIBLE\|HIDDEN&reported&from&to&page&size`(KST 날짜, 최신 먼저, **이메일 포함** — 어드민 권한·감사 로그는 admin-service) · `GET /export`(전체, CSV 는 admin-service 가 만든다) · `PUT /{entryId}/status {status}`(숨기기/다시 공개 — 신고 3건 자동 숨김도 되살릴 수 있다) · `POST /seed {body}`(운영자 시드 글, 작성자 표시는 NPC 이름) · `DELETE /emails`(이메일 일괄 파기, 본문 유지 → `{purged_count}`). 입력 받기 **설정**은 NPC 등록·수정 요청의 `form` 객체(켬·본문 칸·문구×5(zh 선택)·최대 글자·로그인만·이메일·동의 문구·공개 방식·공개 영역 마스크 — 거부 400 `150408`·`150409`). NPC 없음 404 `150401`, 글 없음 404 `150415` | LUT-760 |
 | `/api/internal/tower` (방문객) | 탑 방문객(비로그인) 운영. `GET /visitor-reports?page&size`(최신 먼저 — 신고자·방·방문객 번호·`visitor_tag`·마지막 입장 IP·기기 ID·User-Agent·사유·신고 시점 최근 원문 JSON) · `GET /visitor-sanctions?page&size` · `POST /visitor-sanctions {target_type IP\|DEVICE, target_value, sanction_type CHAT\|ENTRY, reason?, duration_minutes?, created_by?}`(기간 없으면 해제할 때까지, ENTRY 는 채팅도 막는다) · `DELETE /visitor-sanctions/{id}`(해제, 멱등, 이력 유지). 판정은 노드마다 30초 메모(저장한 노드는 즉시). 거부 400 `150505`, 없음 404 `150506`. 어드민 패스스루·화면은 후속 | LUT-705 |
-| `/api/internal/tower/settings` | 탑 공통 설정. `GET /` · `PUT / {max_concurrent_users, npc_exposure_percent}` — 동시 접속 상한(1 이상, null = 제한 없음, 대기열 LUT-701 판정 기준) · NPC 노출 유저 비율 0~100(A/B, 기본 100, **null 이면 바꾸지 않음**, LUT-693). 캐시 없이 읽어 저장 즉시 반영 | LUT-635 · LUT-693 |
+| `/api/internal/tower/settings` | 탑 공통 설정. `GET /` · `PUT / {max_concurrent_users, npc_exposure_percent, auto_seat_floor}` — 동시 접속 상한(1 이상, null = 제한 없음, 대기열 LUT-701 판정 기준) · NPC 노출 유저 비율 0~100(A/B, 기본 100, **null 이면 바꾸지 않음**, LUT-693) · 자동 착석 지정 층(**없으면 바꾸지 않음** — 아래). 캐시 없이 읽어 저장 즉시 반영 | LUT-635 · LUT-693 · 자동 착석 지정 층(2026-12) |
+
+- **`PUT /tower/settings` 에서 "값이 없음"의 뜻은 항목마다 다르다** — 한 화면이 한 항목만 저장할 때도 `max_concurrent_users` 는 지금 값을 함께 보내야 한다.
+
+  | 항목 | 값이 없음(null·필드 없음) | 값이 있음 |
+  |---|---|---|
+  | `max_concurrent_users` | **제한 없음으로 바꾼다**(행 삭제) | 1 이상 — 그 값으로 |
+  | `npc_exposure_percent` | 그대로 | 0~100 — 그 값으로 |
+  | `auto_seat_floor` | 그대로 | 객체 — 그 안의 `floor_id` 로 바꾼다(`floor_id` null = 지정 해제) |
+
+- **자동 착석 지정 층 `auto_seat_floor`** — 미션을 시작해 탑에 자동 착석하는 유저를 한 층에 모은다. 지정이 없으면 들어갈 수 있는 공개 층 중 사람이 가장 적은 층이다(어드민 화면의 "랜덤").
+  - 요청: `"auto_seat_floor": {"floor_id": 12}` = 그 층으로 지정(층 **ID** — 층 번호는 바뀔 수 있다. 비공개 층도 받는다) · `"auto_seat_floor": {"floor_id": null}` = 지정 해제 · 필드가 없거나 `"auto_seat_floor": null` = 그대로(이 필드를 모르는 구 어드민의 저장이 지정을 지우지 않는다).
+    `floor_id` 밖의 값은 무시하므로 조회 응답의 객체를 그대로 되돌려 보내도 된다. **패스스루 DTO 는 이 객체를 기본값으로 채우지 말 것** — 빈 객체 `{}` 는 `floor_id` 가 없어 지정 해제다.
+  - 응답(`GET`·`PUT` 같음): `"auto_seat_floor": {"floor_id": 12, "floor_number": 1, "floor_name": "시작의 정원", "is_public": true}` 또는 `null`(지정 없음). `floor_name` 은 한국어 이름, `floor_number` 는 지금 번호.
+    **`is_public: false`** = 지정은 남아 있지만 지금은 쓰이지 않는다(비공개 층에는 자동 착석하지 않는다 — 다시 공개하면 쓰인다). 화면이 이 값으로 경고한다.
+  - 거절: `floor_id` 가 0 이하 → 400(요청 검증) · 없는 층 → **400 `150701`**(`error.tower.setting.auto_seat_floor_not_found`, 같은 요청의 다른 값도 저장하지 않는다).
+  - 층 삭제(`DELETE /tower/floors/{id}`)는 그 층이 지정 층이어도 막지 않고 **지정을 함께 지운다**. 층을 비공개로 바꾸는 수정은 지정을 지우지 않는다.
+  - 쓰이는 곳은 "미션 시작 → 자동 착석" 하나다. 지정 층에 들어갈 수 없는 유저(입장 레벨 부족)는 자동 착석을 건너뛰지 않고 사람이 가장 적은 층에 앉는다. 지정 층의 방이 다 차면 같은 층에 새 방을 연다(다른 층으로 넘기지 않는다). 직접 입장·방 이동·대기열·복귀는 이 값을 보지 않는다.
 
 ### 역방향 — MVP → Admin (`AdminInternalFeignClient`)
 

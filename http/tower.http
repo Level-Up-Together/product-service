@@ -247,6 +247,27 @@ Accept: application/json
   "max_concurrent_users": null
 }
 
+### 자동 착석 지정 층 — 미션 시작으로 자동 착석하는 유저를 이 층(층 ID)에 모은다. 비공개 층도 받는다, 없는 층은 400 150701
+### 주의: max_concurrent_users 는 null 이면 제한 없음으로 바뀌므로 지금 값을 함께 보낸다
+PUT {{baseUrl}}/api/internal/tower/settings
+Content-Type: application/json
+Accept: application/json
+
+{
+  "max_concurrent_users": 300,
+  "auto_seat_floor": { "floor_id": 1 }
+}
+
+### 자동 착석 지정 해제 — 들어갈 수 있는 공개 층 중 사람이 가장 적은 층으로 (auto_seat_floor 를 빼면 그대로)
+PUT {{baseUrl}}/api/internal/tower/settings
+Content-Type: application/json
+Accept: application/json
+
+{
+  "max_concurrent_users": 300,
+  "auto_seat_floor": { "floor_id": null }
+}
+
 ### ----------------------------------------------------------
 ### [유저] 탑 채팅·리액션 (LUT-633) — 전송은 REST, 수신은 /topic/tower/instances/{id} 의 CHAT/REACTION
 ### 거부: 150301 방 밖 · 150302 너무 빠름(429) · 150303 같은 내용 · 150304 미션 중 · 150305 HIGH 금칙어

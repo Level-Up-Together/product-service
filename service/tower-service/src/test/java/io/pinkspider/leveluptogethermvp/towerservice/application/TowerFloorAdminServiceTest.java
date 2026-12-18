@@ -60,6 +60,8 @@ class TowerFloorAdminServiceTest {
     private io.pinkspider.leveluptogethermvp.towerservice.application.pixel.TowerPixelArtService
             pixelArtService;
 
+    @Mock private TowerSettingService towerSettingService;
+
     private TowerFloorAdminService service;
 
     @org.junit.jupiter.api.BeforeEach
@@ -77,7 +79,8 @@ class TowerFloorAdminServiceTest {
                                 towerNpcFormRepository,
                                 pixelArtRepository),
                         towerNpcRepository,
-                        pixelArtService);
+                        pixelArtService,
+                        towerSettingService);
     }
 
     @Test
@@ -142,6 +145,29 @@ class TowerFloorAdminServiceTest {
         verify(ruleValidator).validate(List.of(f1), null);
         verify(towerFloorRepository).delete(f2);
         verify(maskCache).evict(f2);
+        // 이 층이 자동 착석 지정 층이면 지정을 지운다(판단은 설정 서비스) — 삭제는 막지 않는다
+        verify(towerSettingService).clearAutoSeatFloorOf(2L);
+    }
+
+    @Test
+    @DisplayName("삭제가 규칙 위반으로 거절되면 자동 착석 지정 층도 건드리지 않는다 · 비공개로 바꾸는 수정은 지정을 지우지 않는다")
+    void autoSeatFloorKeptUnlessDeleted() {
+        TowerFloor f1 = floor(1L, 1, null, true, true);
+        TowerFloor f2 = floor(2L, 2, 5, false, true);
+        when(towerFloorRepository.findById(1L)).thenReturn(Optional.of(f1));
+        when(towerFloorRepository.findById(2L)).thenReturn(Optional.of(f2));
+        when(towerFloorRepository.findAllByOrderByFloorNumberAsc()).thenReturn(List.of(f1, f2));
+        doThrow(TowerFloorException.publicNotContiguous())
+                .when(ruleValidator)
+                .validate(List.of(f2), null);
+
+        assertThatThrownBy(() -> service.delete(1L)).isInstanceOf(TowerFloorException.class);
+        verify(towerFloorRepository, never()).delete(any(TowerFloor.class));
+
+        service.update(2L, request(2, 5, false, false));
+        assertThat(f2.isPublicFloor()).isFalse();
+
+        verify(towerSettingService, never()).clearAutoSeatFloorOf(any());
     }
 
     @Test
