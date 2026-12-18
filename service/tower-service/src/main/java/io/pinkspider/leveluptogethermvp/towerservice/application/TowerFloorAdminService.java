@@ -33,6 +33,7 @@ public class TowerFloorAdminService {
     private final TowerStoredFileCleaner fileCleaner;
     private final TowerNpcRepository towerNpcRepository;
     private final TowerPixelArtService pixelArtService;
+    private final TowerSettingService towerSettingService;
 
     public List<TowerFloorAdminResponse> list() {
         List<TowerFloor> floors = towerFloorRepository.findAllByOrderByFloorNumberAsc();
@@ -125,7 +126,10 @@ public class TowerFloorAdminService {
         return TowerFloorAdminResponse.from(floor, pixelOf(id));
     }
 
-    /** 삭제 뒤 남는 층끼리 규칙(공개·비로그인 연속, 레벨 순서)이 깨지면 거부한다 */
+    /**
+     * 삭제 뒤 남는 층끼리 규칙(공개·비로그인 연속, 레벨 순서)이 깨지면 거부한다. 이 층이 자동 착석 지정 층이면 삭제를 막지 않고 지정을 지운다(자동 착석은 사람이
+     * 가장 적은 층으로 돌아간다). 비공개로 바꾸는 수정은 지정을 지우지 않는다.
+     */
     @Transactional(transactionManager = "towerTransactionManager")
     public void delete(Long id) {
         TowerFloor floor = find(id);
@@ -153,9 +157,14 @@ public class TowerFloorAdminService {
                             npc.getWalk() != null ? npc.getWalk().getMaskUrl() : null));
         }
         towerFloorRepository.delete(floor);
+        boolean autoSeatCleared = towerSettingService.clearAutoSeatFloorOf(id);
         maskCache.evict(floor);
         fileCleaner.scheduleCleanup(files, Set.of());
-        log.info("탑 층 삭제: id={}, floor={}", id, floor.getFloorNumber());
+        log.info(
+                "탑 층 삭제: id={}, floor={}, autoSeatCleared={}",
+                id,
+                floor.getFloorNumber(),
+                autoSeatCleared);
     }
 
     /** LUT-725: 층이 쓰는 앞 가림·효과 레이어 마스크 + 계단 영역 마스크(LUT-835) */
