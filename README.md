@@ -486,8 +486,8 @@ erDiagram
 ./gradlew :level-up-together-platform:kernel:test   # 294 tests
 ./gradlew :level-up-together-platform:infra:test    # 98 tests (resolver/profanity 테스트는 service 모듈)
 ./gradlew :level-up-together-platform:saga:test     # 72 tests
-./gradlew :service:test                             # 7,331 tests (12개 skipped)
-./gradlew :app:test                                 # 150 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
+./gradlew :service:test                             # 7,355 tests (12개 skipped)
+./gradlew :app:test                                 # 175 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
 
 # 단일 테스트 클래스 실행 (모듈 지정)
 ./gradlew :service:test --tests "*.Oauth2ControllerTest"
@@ -645,6 +645,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
   - 초대 수락/거절/취소/만료 상태 관리
 - 길드 경험치/레벨 시스템 — 길드 미션 완료 시 수행 시간 기반 EXP를 길드 EXP로 부여. 고정 길드미션도 동일하게 누적.
   단 **레벨·랭킹 기준은 활동 포인트**(유저×일자 `floor(min(하루 길드미션 EXP, 60) / 10)`, 하루 최대 6점, KST 경계), EXP는 표기용
+- 길드 정원 = 레벨 정원(10 + (길드 레벨 − 1)) + 추가 정원 — 추가 정원은 어드민이 길드마다 정한다(`PATCH /api/internal/guilds/{id}/extra-max-members`, 0 ~ 500), 길드 레벨이 올라도 유지
 - 길드 게시판 (공지사항, 일반 게시글)
 - 길드 채팅
 - 길드 거점 시스템 (지도 기반)

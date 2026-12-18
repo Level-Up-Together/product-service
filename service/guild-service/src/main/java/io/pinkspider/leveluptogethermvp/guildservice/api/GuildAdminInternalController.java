@@ -4,6 +4,7 @@ import io.pinkspider.global.api.ApiResult;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildAdminInternalService;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildAdminResponse;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildExtraMaxMembersRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildMemberAdminResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildStatisticsAdminResponse;
 import java.util.List;
@@ -82,6 +83,21 @@ public class GuildAdminInternalController {
     public ApiResult<GuildAdminResponse> toggleActive(@PathVariable Long id) {
         return ApiResult.<GuildAdminResponse>builder()
                 .value(guildAdminInternalService.toggleActive(id))
+                .build();
+    }
+
+    /**
+     * LUT-962: 길드 추가 정원 설정 — 정원 = 레벨 정원 + 추가 정원. 응답은 길드 상세와 같은 모양. 거절은 {@code
+     * GuildExceptionHandler} 가 4xx 로 낸다(404 {@code 040101} 길드 없음 · 400 {@code 040102} 범위 밖 · 400
+     * {@code 040103} 길드원 수보다 작은 정원).
+     */
+    @PatchMapping("/{id}/extra-max-members")
+    public ApiResult<GuildAdminResponse> updateExtraMaxMembers(
+            @PathVariable Long id, @RequestBody GuildExtraMaxMembersRequest request) {
+        return ApiResult.<GuildAdminResponse>builder()
+                .value(
+                        guildAdminInternalService.updateExtraMaxMembers(
+                                id, request.extraMaxMembers()))
                 .build();
     }
 

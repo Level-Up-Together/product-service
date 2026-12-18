@@ -84,4 +84,81 @@ class GuildTest {
             assertThat(guild.getCurrentPoint()).isEqualTo(4);
         }
     }
+
+    @Nested
+    @DisplayName("정원 = 레벨 정원 + 추가 정원 (LUT-962)")
+    class MaxMembersTest {
+
+        @Test
+        @DisplayName("새 길드는 추가 정원 0, 정원 10 이다")
+        void defaults() {
+            Guild guild = guild();
+
+            assertThat(guild.getExtraMaxMembers()).isZero();
+            assertThat(guild.extraMaxMembersOrZero()).isZero();
+            assertThat(guild.levelMaxMembers()).isEqualTo(10);
+            assertThat(guild.getMaxMembers()).isEqualTo(10);
+        }
+
+        @Test
+        @DisplayName("정원 공식: 레벨 정원(10 + (레벨 - 1)) + 추가 정원")
+        void formula() {
+            assertThat(Guild.maxMembersFor(1, 0)).isEqualTo(10);
+            assertThat(Guild.maxMembersFor(1, 40)).isEqualTo(50);
+            assertThat(Guild.maxMembersFor(3, 40)).isEqualTo(52);
+            assertThat(Guild.maxMembersFor(4, 500)).isEqualTo(513);
+        }
+
+        @Test
+        @DisplayName("추가 정원을 바꾸면 그 자리에서 정원도 다시 계산한다 — 늘릴 때와 줄일 때")
+        void changeExtraMaxMembers_recalculates() {
+            Guild guild = guild();
+            guild.setCurrentLevel(3);
+
+            guild.changeExtraMaxMembers(40);
+
+            assertThat(guild.getExtraMaxMembers()).isEqualTo(40);
+            assertThat(guild.levelMaxMembers()).isEqualTo(12);
+            assertThat(guild.getMaxMembers()).isEqualTo(52);
+
+            guild.changeExtraMaxMembers(0);
+
+            assertThat(guild.getExtraMaxMembers()).isZero();
+            assertThat(guild.getMaxMembers()).isEqualTo(12);
+        }
+
+        @Test
+        @DisplayName("레벨이 바뀐 뒤 다시 계산하면 추가 정원은 그대로 얹힌다")
+        void recalculateMaxMembers_keepsExtraAcrossLevels() {
+            Guild guild = guild();
+            guild.changeExtraMaxMembers(40);
+            assertThat(guild.getMaxMembers()).isEqualTo(50);
+
+            guild.setCurrentLevel(2);
+            guild.recalculateMaxMembers();
+
+            assertThat(guild.getExtraMaxMembers()).isEqualTo(40);
+            assertThat(guild.getMaxMembers()).isEqualTo(51);
+        }
+
+        @Test
+        @DisplayName("추가 정원이 비어 있는 객체(빌더에 null)는 0 으로 보고 레벨 정원만 쓴다")
+        void nullExtraIsZero() {
+            Guild guild =
+                    Guild.builder()
+                            .name("테스트 길드")
+                            .visibility(GuildVisibility.PUBLIC)
+                            .masterId("master-1")
+                            .categoryId(1L)
+                            .currentLevel(2)
+                            .extraMaxMembers(null)
+                            .build();
+
+            assertThat(guild.extraMaxMembersOrZero()).isZero();
+
+            guild.recalculateMaxMembers();
+
+            assertThat(guild.getMaxMembers()).isEqualTo(11);
+        }
+    }
 }

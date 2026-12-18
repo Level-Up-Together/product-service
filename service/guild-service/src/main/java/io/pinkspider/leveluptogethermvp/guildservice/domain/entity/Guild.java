@@ -27,13 +27,23 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Comment;
+import org.hibernate.annotations.DynamicUpdate;
 
+/**
+ * 길드.
+ *
+ * <p>LUT-962: {@code @DynamicUpdate} — 바뀐 칸만 UPDATE 한다. 이 행은 버전 칸이 없고 여러 경로(길드 미션 완료의 경험치·포인트 적립,
+ * 어드민의 추가 정원 저장·활성 토글, 마스터 변경 등)가 따로 고친다. 모든 칸을 다시 쓰면 먼저 읽고 나중에 커밋한 쪽이 그사이 커밋된 다른 칸을 옛 값으로 덮는다 —
+ * 경험치 적립이 어드민이 방금 정한 추가 정원을 0 으로 되돌리고, 어드민 저장이 그사이 적립된 경험치를 지운다(오류 없음). app {@code
+ * GuildExtraMaxMembersConcurrentWriteIntegrationTest} 가 두 방향을 막는다. {@code UserStats} 와 같은 까닭이다.
+ */
 @Entity
 @Getter
 @Setter
 @SuperBuilder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
+@DynamicUpdate
 @Table(name = "guild")
 @Comment("길드")
 public class Guild extends LocalDateTimeBaseEntity {
@@ -76,9 +86,17 @@ public class Guild extends LocalDateTimeBaseEntity {
     private String masterId;
 
     @Column(name = "max_members")
-    @Comment("최대 멤버 수")
+    @Comment("최대 멤버 수 (실제 정원 = 레벨 정원 + 추가 정원)")
     @Builder.Default
     private Integer maxMembers = 10;
+
+    // LUT-962: 크루 하나를 길드 하나에 담으려면 레벨 정원으로는 모자라 어드민이 길드마다 더 얹는다.
+    // 값은 changeExtraMaxMembers 로만 바꾼다 — 바꾸는 자리에서 max_members 도 함께 다시 계산해야 한다.
+    @Setter(AccessLevel.NONE)
+    @Column(name = "extra_max_members", nullable = false)
+    @Comment("추가 정원 (어드민 설정, 레벨 정원에 더한다)")
+    @Builder.Default
+    private Integer extraMaxMembers = 0;
 
     @Column(name = "image_url")
     @Comment("길드 이미지 URL")
@@ -216,16 +234,41 @@ public class Guild extends LocalDateTimeBaseEntity {
         this.currentLevel++;
     }
 
-    public void updateMaxMembersByLevel(int newMaxMembers) {
-        this.maxMembers = newMaxMembers;
+    /** 추가 정원 — 값이 비어 있으면(빌더에 null 을 넣은 테스트 객체 등) 0 으로 본다. */
+    public int extraMaxMembersOrZero() {
+        return this.extraMaxMembers == null ? 0 : this.extraMaxMembers;
     }
 
-    /** LUT-526: 길드 최대 정원 기본 인원(레벨 1 정원) 상수. 최대 정원 = BASE_MAX_MEMBERS + (길드 레벨 - 1). */
+    /** 지금 길드 레벨의 레벨 정원 (추가 정원을 뺀 값). */
+    public int levelMaxMembers() {
+        return maxMembersForLevel(this.currentLevel);
+    }
+
+    /**
+     * 정원({@code max_members})을 지금 길드 레벨과 추가 정원으로 다시 계산한다. 길드 레벨을 다시 판정한 뒤와 추가 정원을 바꾼 뒤에 부른다 —
+     * 가입·초대의 정원 검사는 모두 {@code max_members} 를 읽는다.
+     */
+    public void recalculateMaxMembers() {
+        this.maxMembers = maxMembersFor(this.currentLevel, extraMaxMembersOrZero());
+    }
+
+    /** LUT-962: 추가 정원을 바꾸고 정원을 그 자리에서 다시 계산한다. 범위·길드원 수 검사는 부르는 쪽(어드민 서비스)이 한다. */
+    public void changeExtraMaxMembers(int extraMaxMembers) {
+        this.extraMaxMembers = extraMaxMembers;
+        recalculateMaxMembers();
+    }
+
+    /** LUT-526: 길드 최대 정원 기본 인원(레벨 1 정원) 상수. 레벨 정원 = BASE_MAX_MEMBERS + (길드 레벨 - 1). */
     public static final int BASE_MAX_MEMBERS = 10;
 
-    /** LUT-526: 레벨별 최대 정원 = 기본 인원(10) + (길드 레벨 - 1). 레벨이 1 오를 때마다 +1. 예) 레벨 1 → 10, 레벨 3 → 12. */
+    /** LUT-526: 레벨 정원 = 기본 인원(10) + (길드 레벨 - 1). 레벨이 1 오를 때마다 +1. 예) 레벨 1 → 10, 레벨 3 → 12. */
     public static int maxMembersForLevel(int level) {
         return BASE_MAX_MEMBERS + (level - 1);
+    }
+
+    /** LUT-962: 정원 = 레벨 정원 + 추가 정원. 예) 레벨 3·추가 40 → 52. */
+    public static int maxMembersFor(int level, int extraMaxMembers) {
+        return maxMembersForLevel(level) + extraMaxMembers;
     }
 
     /** LUT-894: 저장·수정 때 원문 언어를 다시 판정한다 (이름+소개, 길드 글과 같은 규칙 — LUT-892). */

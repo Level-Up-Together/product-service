@@ -157,8 +157,8 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 294    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,331  | all service unit + controller tests, 12개 skipped (2026-12-15) |
-| `app`             | 150    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-15) |
+| `service`         | 7,355  | all service unit + controller tests, 12개 skipped (2026-12-17) |
+| `app`             | 175    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-17) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
 두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-10 기준 INSTRUCTION 94.61% /
@@ -995,6 +995,25 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 (회수·리셋 없음, saga 보상도 EXP 만 차감 — 유일한 예외는 완료한 길드 미션 수행 취소 LUT-860: 그 수행으로 쌓인 포인트를 뺀다. 길드 레벨은 그대로). 레벨 판정은 `guild_level_config.cumulative_point`
 (자동계산 `required_point(L)=30×(L-1)`), 랭킹은 `GET /api/v1/guilds/ranking` (비로그인 허용,
 포인트 DESC → lastPointAt ASC → id) — **프론트 클라이언트 재정렬 금지**.
+
+## 길드 정원 — 레벨 정원 + 추가 정원
+
+크루 하나를 길드 하나에 담으려면 레벨 정원(운영 길드 10~13명)으로는 모자라, 어드민이 길드마다 추가 정원을 얹는다.
+
+- **정원 = 레벨 정원 + 추가 정원**: 레벨 정원 = `10 + (길드 레벨 − 1)`(`Guild.maxMembersForLevel`), 추가 정원 = `guild.extra_max_members`(기본 0 — Flyway guild `V1_2_2_001`, NOT NULL DEFAULT 0·0 이상 CHECK).
+  `guild.max_members` 는 지금처럼 **실제 정원**을 담는다 — 가입·초대·초대 링크의 정원 검사와 사용자 응답의 `max_members` 가 모두 이 칸을 읽는다(사용자 응답에 새 필드는 없고 값만 커진다).
+- **정원을 다시 계산하는 곳은 둘**(`Guild.recalculateMaxMembers()`): ① 추가 정원을 바꿀 때(`Guild.changeExtraMaxMembers` — 추가 정원에는 setter 가 없다) ② 길드 레벨을 다시 판정할 때(`GuildExperienceService.processLevelUp`, 길드 경험치를 적립할 때마다).
+  레벨을 내리지 않는 두 경로(다시 판정한 레벨이 지금보다 낮음 — "Redis Caching" 절)는 레벨이 그대로라 정원도 손대지 않는다(낮게 나온 레벨의 정원으로 줄이지 않는다).
+  **`max_members` 를 직접 고치는 새 경로를 만들지 말 것** — 다음 경험치 적립 때 공식값으로 덮인다. 정원을 늘리려면 추가 정원을 바꾼다.
+- **어드민 내부 API** `PATCH /api/internal/guilds/{id}/extra-max-members` 본문 `{extra_max_members}` → 길드 상세와 같은 응답. 어드민 길드 응답(상세·목록·활성 토글)에 `extra_max_members`·`level_max_members`(레벨 정원)가 붙는다. 범위는 0 ~ `guild.extra-max-members.max`(기본 500, `GuildExtraMaxMembersProperties`). 비활성·차단 길드에도 정할 수 있다.
+- **거절은 4xx** (`GuildCapacityException` → `GuildExceptionHandler`, guildservice 패키지 한정 `HIGHEST_PRECEDENCE` — 탑 `TowerExceptionHandler` 와 같은 구조): 404 `040101` 길드 없음(`error.guild.not_found`) · 400 `040102` 값이 비었거나 범위 밖(`error.guild.extra_max_members.out_of_range`, `value{min_extra_max_members, max_extra_max_members}`) ·
+  400 `040103` 새 정원이 지금 활성 길드원 수보다 작음(`error.guild.extra_max_members.below_member_count`, `value{current_member_count, level_max_members, requested_max_members, min_extra_max_members}`). `040103` 은 늘리든 줄이든 같다 — 저장한 뒤에는 늘 "정원 ≥ 길드원 수"이고, 받아들이는 가장 작은 값은 `max(0, 길드원 수 − 레벨 정원)`.
+  어드민 화면은 admin-service 가 넘겨준 문구를 그대로 보여 주므로 **숫자(범위·지금 길드원 수)를 문구 안에** 넣는다 — 인자는 문자열로 넘긴다(app `GuildExtraMaxMembersMessageTest` 가 5개 언어를 확인).
+  이 핸들러는 `GuildException` 만 받는다 — 길드 서비스의 예전 오류는 지금처럼 플랫폼이 처리한다(`CustomException("404", …)` = 500, `IllegalStateException`·`IllegalArgumentException` = 400 `000710`). 길드 코드 `04` 의 가운데 두 자리 `01` = 정원.
+- **`Guild` 는 `@DynamicUpdate`(바뀐 칸만 UPDATE)**: 길드 행은 버전 칸이 없고 길드 미션 완료(경험치·포인트 적립)·어드민 저장·마스터 변경이 따로 고친다. 모든 칸을 다시 쓰면 먼저 읽고 나중에 커밋한 쪽이 그사이 커밋된 다른 칸을 옛 값으로 덮는다 —
+  `@DynamicUpdate` 가 없으면 경험치 적립이 어드민이 방금 정한 추가 정원을 0 으로 되돌리고, 반대로 어드민 저장이 그사이 적립된 경험치를 지운다(오류 없음 — 추가 정원을 만들며 테스트로 확인했다, LUT-962. app `GuildExtraMaxMembersConcurrentWriteIntegrationTest` 가 두 방향을 막는다). `UserStats` 와 같은 까닭이다.
+  남는 경우: 레벨이 오르는 적립과 어드민 저장이 겹치면 둘 다 `max_members` 를 써서 정원이 한쪽 계산으로 남을 수 있다 — 그 뒤의 경험치 적립이 정원을 다시 계산할 때(위 ②) 맞춰진다.
+- 통합 테스트 app `GuildExtraMaxMembersFlowIntegrationTest`(H2 — 추가 정원 저장 → 가입이 열림 → 길드원 수보다 작은 값 거절 → 경험치 적립 뒤에도 유지).
 
 ## 길드 홈 목록 순서 · 활동 표시
 
