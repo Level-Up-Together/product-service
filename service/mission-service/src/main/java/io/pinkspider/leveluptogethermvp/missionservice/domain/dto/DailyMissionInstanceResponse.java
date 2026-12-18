@@ -97,6 +97,17 @@ public class DailyMissionInstanceResponse {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Integer milestoneCount;
 
+    /**
+     * 이번 완료로 레벨이 올랐는가 — 완료 결과에만 채운다(true·false). {@link MissionExecutionResponse#getLeveledUp()} 과
+     * 같다.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean leveledUp;
+
+    /** {@code leveledUp} 이 true 일 때의 새 레벨(두 레벨 이상 올랐으면 최종 레벨). 레벨업이 아니면 제외. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer newLevel;
+
     // ============ 메타 정보 ============
 
     private LocalDateTime createdAt;

@@ -125,6 +125,8 @@ class MissionExecutionControllerTest {
                         .milestoneBonusExp(20)
                         .milestoneCount(3)
                         .expDeducted(15)
+                        .leveledUp(true)
+                        .newLevel(2)
                         .build();
 
         when(executionService.completeExecution(
@@ -322,13 +324,65 @@ class MissionExecutionControllerTest {
                                                                                     + " - exp_deducted"
                                                                                     + " (차감이 없으면 필드"
                                                                                     + " 없음)")
+                                                                        .optional(),
+                                                                fieldWithPath("value.leveled_up")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "이번 완료로 레벨이 올랐는가 —"
+                                                                                    + " 이번 요청에서 준"
+                                                                                    + " 경험치 전부(미션"
+                                                                                    + " 경험치 + 일일"
+                                                                                    + " 마일스톤 보너스)의"
+                                                                                    + " 전후 레벨로 판정."
+                                                                                    + " 완료 응답에만"
+                                                                                    + " 있다(true·false)")
+                                                                        .optional(),
+                                                                fieldWithPath("value.new_level")
+                                                                        .type(JsonFieldType.NUMBER)
+                                                                        .description(
+                                                                                "leveled_up 이 true"
+                                                                                    + " 일 때의 새 레벨 —"
+                                                                                    + " 한 번에 두 레벨"
+                                                                                    + " 이상 올랐으면 최종"
+                                                                                    + " 레벨 (레벨업이"
+                                                                                    + " 아니면 필드 없음)")
                                                                         .optional())
                                                         .build())));
 
         // then
         resultActions
                 .andExpect(MockMvcResultMatchers.status().isOk())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.value.exp_deducted").value(15));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.exp_deducted").value(15))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.leveled_up").value(true))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.new_level").value(2));
+    }
+
+    @Test
+    @DisplayName("레벨이 오르지 않은 완료는 leveled_up=false 만 싣고 new_level 은 없다")
+    void completeExecution_notLeveledUp_omitsNewLevel() throws Exception {
+        when(executionService.completeExecution(
+                        anyLong(), anyString(), any(LocalDate.class), any(), any(), anyBoolean()))
+                .thenReturn(
+                        MissionExecutionResponse.builder()
+                                .id(1L)
+                                .missionId(1L)
+                                .userId(MOCK_USER_ID)
+                                .executionDate(LocalDate.now())
+                                .status(ExecutionStatus.COMPLETED)
+                                .expEarned(10)
+                                .leveledUp(false)
+                                .build());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.patch(
+                                        "/api/v1/missions/{missionId}/executions/{executionDate}/complete",
+                                        1L,
+                                        LocalDate.now().toString())
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.leveled_up").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.new_level").doesNotExist());
     }
 
     @Test
