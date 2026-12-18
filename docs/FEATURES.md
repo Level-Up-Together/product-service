@@ -81,6 +81,41 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 - 길드 EXP 는 유저 EXP 와 같은 값(체크 10)이라 길드 포인트(`floor(min(일 EXP,60)/10)`)는 체크 6개로 상한 6점. 마일스톤 보너스는 길드 EXP 에 포함하지 않는다.
 - 어드민 미션북 템플릿 `target_duration_minutes` 도 유저 생성과 동일하게 `@Max(240)`.
 
+## 미션 완료 응답의 레벨업 정보 — `leveled_up` · `new_level`
+
+웹이 "레벨이 오른 순간" 축하 화면을 띄우는 근거. 완료 응답(`MissionExecutionResponse`)에 싣는다.
+
+| API | 필드 자리 |
+|---|---|
+| `PATCH /api/v1/missions/{missionId}/executions/{executionDate}/complete` | `value.leveled_up`, `value.new_level` |
+| `POST /api/v1/missions/recommended/{recommendedId}/complete` | `value.execution.leveled_up`, `value.execution.new_level` |
+
+- `leveled_up`(boolean) — 이번 요청에서 준 경험치 **전부**(미션 경험치 + 체크 일일 마일스톤 보너스)의 전후 레벨로 판정한다. 완료 응답에는 늘 있고(true·false),
+  같은 DTO 를 쓰는 다른 응답(시작·조회·메모·오늘 목록 등)에는 없다. 클라이언트는 정확히 `true` 일 때만 레벨업으로 본다 — 필드가 없는 구 서버 응답은 레벨업 아님.
+- `new_level`(number) — `leveled_up` 이 true 일 때만 있다. 한 번에 두 레벨 이상 올랐으면 최종 레벨.
+- 일반 미션·고정 미션(일일 인스턴스) 모두 같다(고정 미션은 `DailyMissionInstanceResponse` 에 채운 값을 `fromDailyInstance` 가 옮긴다). 목표 시간 자동 종료(`autoEnded=true`)도 같은 완료다.
+  웹의 완료 호출은 첫 번째 API 하나다 — 미션 탭 체크, 수행 화면, 탑 안 완료, 추천 미션 카드(시작 API 뒤 완료 API).
+- **판정은 Saga 컨텍스트의 전후 레벨**(`MissionCompletionContext.isLeveledUp`): 지급 전 레벨은 `GrantUserExperienceStep` 이 지급 직전에 읽고, 지급 뒤 레벨은
+  **지급 결과**(`GamificationQueryFacade.addExperience` 반환 값)의 레벨이다. `GrantDailyMilestoneBonusStep` 이 보너스 지급 결과로 한 번 더 고친다. 응답을 만들려고 경험치를 다시 조회하지 않는다.
+  - 지급 뒤에 다시 조회하지 않는 이유: 지급은 이미 커밋됐는데 그 뒤의 조회가 실패하면 Step 이 실패로 끝나고, 재시도(최대 2회)가 경험치를 다시 준다. 지급 뒤에 실패할 수 있는 호출을 이 Step 에 더하지 말 것.
+  - 지급 전 레벨을 읽지 못하거나 지급 결과에 레벨이 없으면 완료는 그대로 성공하고 `leveled_up: false` 다(판정 실패가 완료를 막지 않는다).
+- 경우별 값:
+
+  | 경우 | `leveled_up` | `new_level` |
+  |---|---|---|
+  | 이번 완료로 레벨이 오름 | true | 새 레벨 |
+  | 두 레벨 이상 오름 | true | 최종 레벨 |
+  | 미션 경험치로는 모자라고 마일스톤 보너스(3·5개째 +20)로 오름 | true | 새 레벨 |
+  | 레벨 그대로 (체크 일일 한도로 경험치 0 인 완료 포함) | false | 없음 |
+  | 누적 마이너스 경험치(`exp_debt`)를 갚느라 실제로 오른 양이 모자람 — 받을 금액(`exp_earned`)으로는 닿아도 | false | 없음 |
+  | 추천 미션 원탭 완료의 멱등 재생(같은 `Idempotency-Key`) — 이번 요청에서 준 경험치가 없다 | false | 없음 |
+  | 전후 레벨을 알 수 없음 | false | 없음 |
+
+  이미 완료한 수행을 다시 완료하면 응답이 아니라 오류다(예전 그대로).
+- 서버가 혼자 끝내는 완료(4시간 자동 종료 스케줄러·자정 자동 완료)는 응답이 없어 대상이 아니다. 레벨업 알림(`LEVEL_UP`)은 어느 경로든 지금처럼 나간다.
+- 한계: 지급 전 레벨 읽기와 지급이 서로 다른 트랜잭션이라, 같은 유저의 완료 두 건이 거의 동시에 처리되면 둘 다 true 가 될 수 있다.
+- 검증: app `MissionCompletionLevelUpIntegrationTest`(H2 — 실제 완료 Saga 로 일반·고정·마일스톤 보너스·누적 마이너스 경험치를 저장된 레벨과 대조).
+
 ## User Level Curve (LUT-570) — `meta_db.user_level_config`
 
 `required_exp(L)` = 레벨 L-1 → L 비용, `cumulative_exp(L)` = 레벨 L 도달 누적(= Σ required 2..L), 레벨 1 = 0/0.
@@ -142,7 +177,7 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
   - 순서: ① 생성 + 시작(한 트랜잭션, **먼저 커밋**) → ② 기존 완료 Saga. 한 트랜잭션으로 묶지 못한다 — Saga step 이 `REQUIRES_NEW` 라 커밋된 수행만 읽는다. ②가 실패하면 ①을 되돌린다(수행 취소 + 미션 삭제) → 수행 중인 미션이 남지 않는다.
     ①과 ② 사이(한 요청 안, 수십 ms)에는 수행 중이 잠깐 커밋돼 있고 시작·종료 이벤트도 기존 체크 미션(시작 API → 완료 API)과 똑같이 나간다.
   - 경험치·체크 일일 한도(`daily_simple_exp_capped`)·마일스톤 보너스는 기존 완료와 같은 Saga 가 판정한다. 피드는 만들지 않는다(공개범위 미지정 = PRIVATE). 완료 횟수 제한은 기존 완료 API 와 같은 한도(`missionCompletion`, 1분 10회)를 함께 센다.
-  - 응답 `{mission, execution}` — `execution` 은 기존 완료 응답 모양(`exp_earned`·`daily_simple_exp_capped` 등). 타이머 추천이면 **400** `050503`, 없거나 꺼진 추천 404 `050501`, 진행 중인 미션이 있으면 기존 시작과 같은 오류.
+  - 응답 `{mission, execution}` — `execution` 은 기존 완료 응답 모양(`exp_earned`·`daily_simple_exp_capped`·`leveled_up`·`new_level` 등 — 멱등 재생은 `leveled_up: false`). 타이머 추천이면 **400** `050503`, 없거나 꺼진 추천 404 `050501`, 진행 중인 미션이 있으면 기존 시작과 같은 오류.
   - 멱등 키는 시작과 같은 표·규칙. 완료가 Saga 라 키 완료를 같은 트랜잭션에 못 묶어 **완료가 끝난 뒤** 표시한다(`MissionIdempotencyTxService.complete`) — 표시가 실패해도 완료 결과는 돌려준다.
   - 코드: `RecommendedMissionCompleteService`(트랜잭션을 열지 않는다 — `RecommendedMissionService` 안에 두면 자기 호출이라 `start` 의 트랜잭션이 걸리지 않는다).
 - 만든 미션에 `mission.recommended_mission_id` 를 남겨 어드민 성과(시작 수 = 만든 미션 수, 완료 = 그중 COMPLETED 수행이 있는 미션 수, 유저가 지운 미션 제외)를 낸다.

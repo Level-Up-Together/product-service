@@ -245,6 +245,8 @@ class RecommendedMissionControllerTest {
                                         .status(ExecutionStatus.COMPLETED)
                                         .expEarned(10)
                                         .dailySimpleExpCapped(false)
+                                        .leveledUp(true)
+                                        .newLevel(2)
                                         .build()));
 
         mockMvc.perform(
@@ -258,6 +260,8 @@ class RecommendedMissionControllerTest {
                 .andExpect(jsonPath("$.value.execution.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.value.execution.exp_earned").value(10))
                 .andExpect(jsonPath("$.value.execution.daily_simple_exp_capped").value(false))
+                .andExpect(jsonPath("$.value.execution.leveled_up").value(true))
+                .andExpect(jsonPath("$.value.execution.new_level").value(2))
                 .andDo(
                         MockMvcRestDocumentationWrapper.document(
                                 "추천미션-03. 체크 미션 원탭 완료",
@@ -308,9 +312,14 @@ class RecommendedMissionControllerTest {
                                                                             + "/executions/{date}/complete"
                                                                             + " 응답과 같은 모양 —"
                                                                             + " exp_earned,"
-                                                                            + " daily_simple_exp_capped"
-                                                                            + " 등) — 멱등 재생에서 본문을 못"
-                                                                            + " 읽으면 null")
+                                                                            + " daily_simple_exp_capped,"
+                                                                            + " leveled_up(이번 완료로"
+                                                                            + " 레벨이 올랐는가),"
+                                                                            + " new_level(올랐을 때의 새"
+                                                                            + " 레벨) 등. 멱등 재생은"
+                                                                            + " leveled_up 이 false)"
+                                                                            + " — 멱등 재생에서 본문을 못 읽으면"
+                                                                            + " null")
                                                                 .optional())
                                                 .build())));
     }

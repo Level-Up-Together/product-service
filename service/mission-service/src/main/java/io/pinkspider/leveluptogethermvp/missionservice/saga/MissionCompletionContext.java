@@ -72,7 +72,10 @@ public class MissionCompletionContext extends SagaContext {
     private Long createdFeedId;
 
     // === Common Result Data ===
+    /** 이번 완료의 경험치를 주기 전 레벨 — 미션 경험치 지급 Step 이 채운다 */
     private Integer userLevelBefore;
+
+    /** 이번 완료의 경험치(미션 경험치 + 일일 마일스톤 보너스)를 모두 준 뒤 레벨 — 지급 Step 들이 지급 결과로 채운다 */
     private Integer userLevelAfter;
 
     // === Regular-only Result Data ===
@@ -148,6 +151,16 @@ public class MissionCompletionContext extends SagaContext {
             this.milestoneCount = milestone;
             this.milestoneBonusExp = MissionExpPolicy.MILESTONE_BONUS_EXP;
         }
+    }
+
+    /**
+     * 이번 완료로 레벨이 올랐는가 — 완료 응답의 {@code leveled_up}. 지급 Step 이 남긴 전후 레벨로 판정하며, 한쪽이라도 모르면(지급 결과에 레벨이
+     * 없음 등) 올랐다고 보지 않는다. 완료 응답을 만들려고 경험치를 다시 조회하지 않는다.
+     */
+    public boolean isLeveledUp() {
+        return userLevelBefore != null
+                && userLevelAfter != null
+                && userLevelAfter > userLevelBefore;
     }
 
     /**

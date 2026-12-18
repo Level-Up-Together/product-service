@@ -102,6 +102,17 @@ public class MissionExecutionResponse {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Integer expDeducted;
 
+    /**
+     * 이번 완료로 레벨이 올랐는가 — <b>완료 응답에만</b> 싣는다(true·false). 이번 요청에서 준 경험치 전부(미션 경험치 + 일일 마일스톤 보너스)의 전후
+     * 레벨로 판정하며, 판정할 수 없으면 false. 시작·조회 등 다른 응답에는 없다(구 서버 응답과 같다 = 레벨업 아님).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean leveledUp;
+
+    /** {@code leveledUp} 이 true 일 때의 새 레벨 — 한 번에 두 레벨 이상 올랐으면 최종 레벨. 레벨업이 아니면 응답에서 제외. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer newLevel;
+
     private LocalDateTime createdAt;
 
     /** LUT-632: 탑 자리(층·자동 착석·응원 수) — 완료 응답에만, 탑에 앉지 않았으면 없음 */
@@ -169,6 +180,8 @@ public class MissionExecutionResponse {
                 .milestoneBonusExp(instanceResponse.getMilestoneBonusExp())
                 .milestoneCount(instanceResponse.getMilestoneCount())
                 .expDeducted(instanceResponse.getExpDeducted())
+                .leveledUp(instanceResponse.getLeveledUp())
+                .newLevel(instanceResponse.getNewLevel())
                 .createdAt(instanceResponse.getCreatedAt())
                 .build();
     }

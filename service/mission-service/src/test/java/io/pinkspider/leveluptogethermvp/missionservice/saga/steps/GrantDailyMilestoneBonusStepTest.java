@@ -8,9 +8,11 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ExpSourceType;
 import io.pinkspider.global.facade.GamificationQueryFacade;
+import io.pinkspider.global.facade.dto.UserExperienceDto;
 import io.pinkspider.global.saga.SagaStepResult;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.policy.MissionExpPolicy;
 import io.pinkspider.leveluptogethermvp.missionservice.saga.MissionCompletionContext;
@@ -113,6 +115,71 @@ class GrantDailyMilestoneBonusStepTest {
                             "일일 체크 미션 5개 달성 보너스",
                             null,
                             MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+        }
+
+        @Test
+        @DisplayName("보너스로 레벨이 오르면 지급 뒤 레벨을 고친다 — 완료 응답의 레벨업 판정이 보너스까지 반영한다")
+        void execute_bonusLevelsUp_updatesLevelAfter() {
+            // given — 미션 경험치로는 레벨 1 그대로였다
+            context.markDailyMilestone(3);
+            context.setUserLevelBefore(1);
+            context.setUserLevelAfter(1);
+            stubGrantResult(new UserExperienceDto(null, TEST_USER_ID, 2, 5, 105, null, null, null));
+
+            // when
+            SagaStepResult result = step.execute(context);
+
+            // then
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(context.getUserLevelAfter()).isEqualTo(2);
+            assertThat(context.isLeveledUp()).isTrue();
+        }
+
+        @Test
+        @DisplayName("지급 결과가 null 이면 미션 경험치 지급이 남긴 레벨을 그대로 둔다")
+        void execute_nullGrantResult_keepsLevelAfter() {
+            // given
+            context.markDailyMilestone(3);
+            context.setUserLevelBefore(1);
+            context.setUserLevelAfter(2);
+            stubGrantResult(null);
+
+            // when
+            SagaStepResult result = step.execute(context);
+
+            // then
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(context.getUserLevelAfter()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("지급 결과에 레벨이 없으면 미션 경험치 지급이 남긴 레벨을 그대로 둔다")
+        void execute_grantResultWithoutLevel_keepsLevelAfter() {
+            // given
+            context.markDailyMilestone(5);
+            context.setUserLevelBefore(1);
+            context.setUserLevelAfter(2);
+            stubGrantResult(
+                    new UserExperienceDto(null, TEST_USER_ID, null, 5, 105, null, null, null));
+
+            // when
+            SagaStepResult result = step.execute(context);
+
+            // then
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(context.getUserLevelAfter()).isEqualTo(2);
+        }
+
+        private void stubGrantResult(UserExperienceDto granted) {
+            when(gamificationQueryFacade.addExperience(
+                            anyString(),
+                            anyInt(),
+                            any(ExpSourceType.class),
+                            anyLong(),
+                            anyString(),
+                            isNull(),
+                            anyString()))
+                    .thenReturn(granted);
         }
 
         @Test

@@ -610,7 +610,70 @@ class MissionIdempotencyServiceTest {
             assertThat(result.mission().getId()).isEqualTo(7L);
             assertThat(result.execution().getStatus()).isEqualTo(ExecutionStatus.COMPLETED);
             assertThat(result.execution().getExpEarned()).isEqualTo(10);
+            // 저장할 때 레벨업 정보가 없던 완료(레벨업 아님·구 서버가 남긴 본문)도 재생은 레벨업 아님으로 낸다
+            assertThat(result.execution().getLeveledUp()).isFalse();
+            assertThat(result.execution().getNewLevel()).isNull();
             verifyNoInteractions(recommendedMissionCompleteService);
+        }
+
+        @Test
+        @DisplayName("처음 실행은 레벨업 정보를 그대로 돌려주고, 같은 키 재생은 leveled_up=false 로 내린다 (이번 요청에서 준 경험치가 없다)")
+        void sameKey_replayDropsLevelUp() throws Exception {
+            // 처음 요청 — 이번 완료로 레벨 2 가 됐다
+            RecommendedMissionCompleteResponse done = completed(7);
+            done.execution().setLeveledUp(true);
+            done.execution().setNewLevel(2);
+            when(txService.claim(USER, KEY)).thenReturn(10L);
+            when(recommendedMissionCompleteService.complete(USER, 1L, null)).thenReturn(done);
+
+            RecommendedMissionCompleteResponse first =
+                    service.completeRecommended(USER, KEY, 1L, null);
+
+            assertThat(first.execution().getLeveledUp()).isTrue();
+            assertThat(first.execution().getNewLevel()).isEqualTo(2);
+
+            // 같은 키 재요청 — 저장된 본문에는 처음 값(true·2)이 들어 있다
+            String storedBody = objectMapper.writeValueAsString(done);
+            assertThat(storedBody).contains("\"leveled_up\":true").contains("\"new_level\":2");
+            when(txService.claim(USER, KEY)).thenThrow(new DataIntegrityViolationException("dup"));
+            when(txService.find(USER, KEY))
+                    .thenReturn(
+                            Optional.of(
+                                    row(
+                                            IdempotencyStatus.COMPLETED,
+                                            LocalDateTime.now(),
+                                            7L,
+                                            storedBody)));
+
+            RecommendedMissionCompleteResponse replayed =
+                    service.completeRecommended(USER, KEY, 1L, null);
+
+            assertThat(replayed.mission().getId()).isEqualTo(7L);
+            assertThat(replayed.execution().getExpEarned()).isEqualTo(10);
+            assertThat(replayed.execution().getLeveledUp()).isFalse();
+            assertThat(replayed.execution().getNewLevel()).isNull();
+        }
+
+        @Test
+        @DisplayName("저장된 본문에 수행이 없으면(미션만) 그대로 재생한다")
+        void sameKey_replayWithoutExecution() throws Exception {
+            when(txService.claim(USER, KEY)).thenThrow(new DataIntegrityViolationException("dup"));
+            when(txService.find(USER, KEY))
+                    .thenReturn(
+                            Optional.of(
+                                    row(
+                                            IdempotencyStatus.COMPLETED,
+                                            LocalDateTime.now(),
+                                            7L,
+                                            objectMapper.writeValueAsString(
+                                                    new RecommendedMissionCompleteResponse(
+                                                            response(7), null)))));
+
+            RecommendedMissionCompleteResponse result =
+                    service.completeRecommended(USER, KEY, 1L, null);
+
+            assertThat(result.mission().getId()).isEqualTo(7L);
+            assertThat(result.execution()).isNull();
         }
 
         @Test
