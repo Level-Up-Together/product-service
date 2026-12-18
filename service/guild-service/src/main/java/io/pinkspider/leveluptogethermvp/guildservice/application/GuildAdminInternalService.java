@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.guildservice.application;
 import io.pinkspider.global.exception.CustomException;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildAdminResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildMemberAdminResponse;
@@ -39,6 +40,7 @@ public class GuildAdminInternalService {
     private final GuildMemberRepository guildMemberRepository;
     private final MissionCategoryService missionCategoryService;
     private final UserQueryFacade userQueryFacadeService;
+    private final GuildExtraMaxMembersProperties extraMaxMembersProperties;
 
     public GuildAdminPageResponse searchGuilds(
             String keyword,
@@ -236,6 +238,58 @@ public class GuildAdminInternalService {
         MissionCategoryResponse category = getCategoryById(guild.getCategoryId());
         int memberCount = (int) guildMemberRepository.countActiveMembers(guild.getId());
         String masterNickname = getMasterNickname(guild.getMasterId());
+
+        return GuildAdminResponse.from(
+                saved,
+                memberCount,
+                category != null ? category.getName() : null,
+                category != null ? category.getIcon() : null,
+                masterNickname);
+    }
+
+    /**
+     * LUT-962: 길드의 추가 정원을 정한다. 정원({@code max_members}) = 레벨 정원 + 추가 정원이고, 가입·초대의 정원 검사가 읽는 {@code
+     * max_members} 도 이 자리에서 다시 계산한다.
+     *
+     * <p>거절은 {@link GuildCapacityException} — 값이 비었거나 범위(0 ~ {@code guild.extra-max-members.max}) 밖
+     * 400 {@code 040102}, 길드 없음 404 {@code 040101}, 새 정원이 지금 활성 길드원 수보다 작음 400 {@code 040103}(늘리든
+     * 줄이든 같다 — 저장한 뒤에는 늘 "정원 ≥ 길드원 수"다). 비활성·차단 길드에도 정할 수 있다(상세 조회·활성 토글과 같은 범위).
+     */
+    @Transactional(transactionManager = "guildTransactionManager")
+    public GuildAdminResponse updateExtraMaxMembers(Long id, Integer extraMaxMembers) {
+        int max = extraMaxMembersProperties.getMax();
+        if (extraMaxMembers == null
+                || extraMaxMembers < GuildCapacityException.MIN_EXTRA_MAX_MEMBERS
+                || extraMaxMembers > max) {
+            throw GuildCapacityException.extraOutOfRange(max);
+        }
+
+        Guild guild =
+                guildRepository.findById(id).orElseThrow(GuildCapacityException::guildNotFound);
+
+        int memberCount = (int) guildMemberRepository.countActiveMembers(guild.getId());
+        int levelMaxMembers = guild.levelMaxMembers();
+        if (levelMaxMembers + extraMaxMembers < memberCount) {
+            throw GuildCapacityException.belowMemberCount(
+                    memberCount, levelMaxMembers, extraMaxMembers);
+        }
+
+        int extraBefore = guild.extraMaxMembersOrZero();
+        Integer maxBefore = guild.getMaxMembers();
+        guild.changeExtraMaxMembers(extraMaxMembers);
+        Guild saved = guildRepository.save(guild);
+        log.info(
+                "길드 추가 정원 변경: id={}, extra {} -> {}, maxMembers {} -> {}, level={}, members={}",
+                id,
+                extraBefore,
+                saved.extraMaxMembersOrZero(),
+                maxBefore,
+                saved.getMaxMembers(),
+                saved.getCurrentLevel(),
+                memberCount);
+
+        MissionCategoryResponse category = getCategoryById(saved.getCategoryId());
+        String masterNickname = getMasterNickname(saved.getMasterId());
 
         return GuildAdminResponse.from(
                 saved,

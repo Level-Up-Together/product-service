@@ -39,11 +39,25 @@
 
 | 베이스 경로 | 용도 · 주요 엔드포인트 | 도입·변경 |
 |---|---|---|
-| `/api/internal/guilds` | 길드 검색(`keyword`·`category_id`/`category_ids` 멀티·`is_active`·`visibility`)·상세·멤버·통계·활성 토글, **신고 처리 차단**. `GET /` · `GET /{id}` · `GET /{id}/members` · `GET /statistics` · `PATCH /{id}/toggle-active` · `POST /batch-names`(ID 목록 → 이름 맵) · `POST /{guildId}/ban-from-report?reason=` | Feign 전환(2026-02) · 신고 처리(2026-04) · 멀티 카테고리(2026-07) |
+| `/api/internal/guilds` | 길드 검색(`keyword`·`category_id`/`category_ids` 멀티·`is_active`·`visibility`)·상세·멤버·통계·활성 토글, **신고 처리 차단**. `GET /` · `GET /{id}` · `GET /{id}/members` · `GET /statistics` · `PATCH /{id}/toggle-active` · **`PATCH /{id}/extra-max-members`**(추가 정원 설정 — 아래) · `POST /batch-names`(ID 목록 → 이름 맵) · `POST /{guildId}/ban-from-report?reason=` | Feign 전환(2026-02) · 신고 처리(2026-04) · 멀티 카테고리(2026-07) · 추가 정원(2026-12) |
 | `/api/internal/guilds/{guildId}` | 길드 게시글·댓글 어드민. 게시글 `GET /posts`(`include_deleted`)·`/posts/all`·`/posts/{postId}`·`/posts/type/{postType}`·`/posts/deleted`·`/posts/search?keyword=`·`/posts/count` · `DELETE /posts/{postId}`(soft) · `DELETE /posts/{postId}/hard` · `PATCH /posts/{postId}/restore` · 댓글은 `/posts/{postId}/comments/...` 아래 같은 패턴 · 길드 전체 댓글 `GET /comments`·`/comments/count` | Feign 전환(2026-02) |
 | `/api/internal/guilds/source-locale` | 길드(LUT-894, 이름+소개)·길드 글·길드 댓글 원문 언어 백필 — **운영자가 배포 뒤 한 번 수동 실행**(서버 기동 때 자동 실행 없음, 어드민 화면 없음). `POST /backfill`(본문 없음) → `source_locale` 이 빈 행을 ID 순 500건씩 읽어 문자 종류(한글·가나·아랍 문자)로 판정해 `ko`·`ja`·`ar` 로 채운다(길드 글은 제목+본문, 삭제된 글·댓글 포함). 판정할 수 없는 글(라틴 문자만·한자만·글자 2개 미만 — LUT-893 전에는 10자 미만)은 NULL 그대로. "아직 빈 행만" 일괄 UPDATE 라 `modified_at` 은 그대로, 여러 번 돌려도 같다. 응답 `{posts, comments, guilds}` 각 `{read, filled, by_locale}`(다시 돌리면 `filled` 0, `guilds` 는 LUT-894 추가 필드 — 비활성 길드 포함) | LUT-892·894 |
 
 `/api/internal/guilds/exp` 는 경로는 길드 하위지만 mission-service 소유다(아래).
+
+- **길드 응답의 정원 필드**: 상세·목록·활성 토글·추가 정원 설정의 길드 객체에 `max_members`(정원 = 레벨 정원 + 추가 정원, 가입·초대가 이 값으로 막힌다) · `extra_max_members`(추가 정원, 기본 0) · `level_max_members`(레벨 정원 = 10 + (길드 레벨 − 1)) · `current_member_count`(지금 활성 길드원 수).
+  뒤 두 값(`extra_max_members`·`level_max_members`)은 추가 필드다.
+- **`PATCH /guilds/{id}/extra-max-members`** — 길드의 추가 정원을 정한다. 본문 `{"extra_max_members": 40}`(0 ~ 상한. 상한은 product 설정 `guild.extra-max-members.max`, 기본 500). 응답은 길드 상세와 같다(`value.max_members` 가 그만큼 는다).
+  길드 레벨이 올라도 추가 정원은 유지된다. 비활성·차단 길드에도 정할 수 있다. 거절은 4xx 이고 본문은 `{code, message, value}`:
+
+  | HTTP | code | 언제 | message 키 · `value` |
+  |---|---|---|---|
+  | 404 | `040101` | 길드가 없다 | `error.guild.not_found` · 없음 |
+  | 400 | `040102` | `extra_max_members` 가 없거나 0 미만·상한 초과 | `error.guild.extra_max_members.out_of_range`(문구에 하한·상한) · `{min_extra_max_members, max_extra_max_members}` |
+  | 400 | `040103` | 그 값이면 정원이 지금 활성 길드원 수보다 작다(늘리든 줄이든 같다) | `error.guild.extra_max_members.below_member_count`(문구에 지금 길드원 수·요청대로면 되는 정원·받아들이는 가장 작은 추가 정원) · `{current_member_count, level_max_members, requested_max_members, min_extra_max_members}` |
+
+  받아들이는 가장 작은 값은 `max(0, current_member_count − level_max_members)`. `message` 는 요청의 `Accept-Language`(ko·en·ja·ar·zh, 없으면 en) 문장이다.
+  본문이 JSON 이 아니거나 `extra_max_members` 가 숫자가 아니면 이 표가 아니라 플랫폼 공통 처리다(400 `000710`, 문구 `Request Error: …`).
 
 ### mission-service (mission_db)
 

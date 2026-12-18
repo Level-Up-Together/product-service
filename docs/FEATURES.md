@@ -395,8 +395,10 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 - 창설 조건(`GuildService.createGuild`): 유저 레벨 ≥ `GUILD_CREATION_MIN_LEVEL`(2), **1인 1길드 마스터**(이미 다른 길드 마스터면 거부), 활성 카테고리, 활성 길드명 중복 불가.
   레벨이 2 미만 → 2 이상이 되는 순간 `GuildCreationEligibleEvent` 로 창설 가능 알림 — 문구의 레벨은 실제 도달 레벨 `{0}`(LUT-626, 예전엔 옛 요구 레벨 20 리터럴)
 - 비공개 길드 창설은 홈 활동 피드(`GUILD_CREATED`)를 만들지 않는다 — `GuildCreatedEvent.isPublic` 을 `FeedProjectionEventListener` 가 보고 스킵(LUT-517, 길드명 노출 방지)
-- **최대 정원 = 10 + (길드 레벨 − 1)** (`Guild.maxMembersForLevel`, LUT-526). 창설 시 10, 이후 `GuildExperienceService.processLevelUp` 이 레벨 재판정 때마다
-  공식값으로 갱신한다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching")
+- **최대 정원 = 레벨 정원 + 추가 정원**. 레벨 정원 = 10 + (길드 레벨 − 1)(`Guild.maxMembersForLevel`, LUT-526), 추가 정원 = 어드민이 길드마다 정하는 `guild.extra_max_members`(기본 0, 0 ~ 500).
+  창설 시 10, 이후 `GuildExperienceService.processLevelUp` 이 레벨 재판정 때마다, 어드민이 추가 정원을 바꿀 때마다 `guild.max_members` 를 공식값으로 갱신한다(`Guild.recalculateMaxMembers`) — 길드 레벨이 올라도 추가 정원은 유지된다.
+  가입·초대·초대 링크의 정원 검사와 사용자 응답 `max_members` 는 이 `max_members` 를 읽는다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching").
+  추가 정원 설정(어드민 내부 API·거절 코드)은 CLAUDE.md "길드 정원" 절과 `docs/INTERNAL_API.md` guild-service 절
 
 ## Guild 마스터 자동 승계 — `GuildMasterSuccessionService`
 
