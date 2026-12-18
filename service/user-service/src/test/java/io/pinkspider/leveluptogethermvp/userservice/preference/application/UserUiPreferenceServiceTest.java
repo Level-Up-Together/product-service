@@ -9,13 +9,18 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import io.pinkspider.leveluptogethermvp.metaservice.domain.dto.MissionCategoryResponse;
+import io.pinkspider.leveluptogethermvp.userservice.core.converter.LongListConverter;
 import io.pinkspider.leveluptogethermvp.userservice.preference.domain.dto.UserUiPreferenceRequest;
 import io.pinkspider.leveluptogethermvp.userservice.preference.domain.dto.UserUiPreferenceResponse;
 import io.pinkspider.leveluptogethermvp.userservice.preference.domain.entity.UserUiPreference;
 import io.pinkspider.leveluptogethermvp.userservice.preference.infrastructure.UserUiPreferenceRepository;
+import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -447,5 +452,351 @@ class UserUiPreferenceServiceTest {
                                 .autoTranslate())
                 .isTrue();
         assertThat(UserUiPreferenceResponse.defaults().autoTranslate()).isTrue();
+    }
+
+    @Nested
+    @DisplayName("레벨업 구독 권유 기록 (나중에 횟수 · 마지막 자동 이동 시각 · 권유한 레벨)")
+    class SubscriptionOffer {
+
+        private static final LocalDateTime AUTO_AT = LocalDateTime.of(2026, 12, 18, 1, 23, 45);
+
+        private UserUiPreference existing(UserUiPreference preference) {
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(preference));
+            return preference;
+        }
+
+        private UserUiPreferenceResponse update(UserUiPreferenceRequest request) {
+            return preferenceService.updatePreferences(TEST_USER_ID, request);
+        }
+
+        @Test
+        @DisplayName("저장된 설정이 없으면 0 · 없음 · 빈 목록으로 응답하고 행을 만들지 않는다")
+        void get_noRow_defaults() {
+            when(preferenceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
+
+            UserUiPreferenceResponse response = preferenceService.getPreferences(TEST_USER_ID);
+
+            assertThat(response.subscriptionOfferDismissCount()).isZero();
+            assertThat(response.subscriptionOfferLastAutoAt()).isNull();
+            assertThat(response.subscriptionOfferShownLevels()).isEmpty();
+            verify(preferenceRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("행은 있지만 권유 기록을 남긴 적 없는 유저(기본 행)도 0 · 없음 · 빈 목록이다")
+        void get_defaultRow_defaults() {
+            existing(UserUiPreference.createDefault(TEST_USER_ID));
+
+            UserUiPreferenceResponse response = preferenceService.getPreferences(TEST_USER_ID);
+
+            assertThat(response.subscriptionOfferDismissCount()).isZero();
+            assertThat(response.subscriptionOfferLastAutoAt()).isNull();
+            assertThat(response.subscriptionOfferShownLevels()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("저장된 권유 기록을 그대로 응답한다")
+        void get_existingValues() {
+            existing(
+                    UserUiPreference.builder()
+                            .userId(TEST_USER_ID)
+                            .subscriptionOfferDismissCount(2)
+                            .subscriptionOfferLastAutoAt(AUTO_AT)
+                            .subscriptionOfferShownLevels(List.of(2L, 10L))
+                            .build());
+
+            UserUiPreferenceResponse response = preferenceService.getPreferences(TEST_USER_ID);
+
+            assertThat(response.subscriptionOfferDismissCount()).isEqualTo(2);
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+            assertThat(response.subscriptionOfferShownLevels()).containsExactly(2L, 10L);
+        }
+
+        @Test
+        @DisplayName("자동 이동 기록(권유한 레벨 + 시각)만 보내면 횟수와 다른 설정은 그대로다")
+        void update_shownLevelsAndAutoAt_keepsOthers() {
+            UserUiPreference preference =
+                    existing(
+                            UserUiPreference.builder()
+                                    .userId(TEST_USER_ID)
+                                    .autoTranslate(false)
+                                    .subscriptionOfferDismissCount(1)
+                                    .build());
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(List.of(2L))
+                                    .subscriptionOfferLastAutoAt(AUTO_AT)
+                                    .build());
+
+            assertThat(response.subscriptionOfferShownLevels()).containsExactly(2L);
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+            assertThat(response.subscriptionOfferDismissCount()).isEqualTo(1);
+            assertThat(response.autoTranslate()).isFalse();
+            assertThat(preference.getSubscriptionOfferShownLevels()).containsExactly(2L);
+            assertThat(preference.getSubscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+        }
+
+        @Test
+        @DisplayName("버튼만 보인 기록(권유한 레벨만)은 목록을 통째로 바꾸고 시각·횟수는 그대로다")
+        void update_shownLevelsOnly_replacesWholeList() {
+            existing(
+                    UserUiPreference.builder()
+                            .userId(TEST_USER_ID)
+                            .subscriptionOfferDismissCount(1)
+                            .subscriptionOfferLastAutoAt(AUTO_AT)
+                            .subscriptionOfferShownLevels(List.of(2L, 10L, 30L))
+                            .build());
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(List.of(2L, 10L, 20L))
+                                    .build());
+
+            // 합치지 않는다 — 보낸 목록이 그대로 저장된다(30 은 사라진다)
+            assertThat(response.subscriptionOfferShownLevels()).containsExactly(2L, 10L, 20L);
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+            assertThat(response.subscriptionOfferDismissCount()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("\"나중에\" 횟수만 보내면 보낸 값으로 바꾸고 레벨·시각은 그대로다")
+        void update_dismissCountOnly() {
+            existing(
+                    UserUiPreference.builder()
+                            .userId(TEST_USER_ID)
+                            .subscriptionOfferLastAutoAt(AUTO_AT)
+                            .subscriptionOfferShownLevels(List.of(2L))
+                            .build());
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferDismissCount(1L)
+                                    .build());
+
+            assertThat(response.subscriptionOfferDismissCount()).isEqualTo(1);
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+            assertThat(response.subscriptionOfferShownLevels()).containsExactly(2L);
+        }
+
+        @Test
+        @DisplayName("횟수는 더하지 않고 보낸 값으로 바꾼다 — 더 작은 값도, 0 도 저장된다")
+        void update_dismissCount_replacesNotAccumulates() {
+            UserUiPreference preference =
+                    existing(
+                            UserUiPreference.builder()
+                                    .userId(TEST_USER_ID)
+                                    .subscriptionOfferDismissCount(5)
+                                    .build());
+
+            assertThat(
+                            update(
+                                            UserUiPreferenceRequest.builder()
+                                                    .subscriptionOfferDismissCount(3L)
+                                                    .build())
+                                    .subscriptionOfferDismissCount())
+                    .isEqualTo(3);
+            assertThat(
+                            update(
+                                            UserUiPreferenceRequest.builder()
+                                                    .subscriptionOfferDismissCount(0L)
+                                                    .build())
+                                    .subscriptionOfferDismissCount())
+                    .isZero();
+            assertThat(preference.getSubscriptionOfferDismissCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("범위 밖 횟수는 거절하지 않고 맞춘다 — 음수는 0, 상한 초과는 상한")
+        void update_dismissCount_clamped() {
+            existing(UserUiPreference.createDefault(TEST_USER_ID));
+            int max = UserUiPreferenceService.MAX_SUBSCRIPTION_OFFER_DISMISS_COUNT;
+
+            assertThat(
+                            update(
+                                            UserUiPreferenceRequest.builder()
+                                                    .subscriptionOfferDismissCount(-3L)
+                                                    .build())
+                                    .subscriptionOfferDismissCount())
+                    .isZero();
+            assertThat(
+                            update(
+                                            UserUiPreferenceRequest.builder()
+                                                    .subscriptionOfferDismissCount((long) max)
+                                                    .build())
+                                    .subscriptionOfferDismissCount())
+                    .isEqualTo(max);
+            assertThat(
+                            update(
+                                            UserUiPreferenceRequest.builder()
+                                                    .subscriptionOfferDismissCount(Long.MAX_VALUE)
+                                                    .build())
+                                    .subscriptionOfferDismissCount())
+                    .isEqualTo(max);
+        }
+
+        @Test
+        @DisplayName("세 필드를 보내지 않으면(null) 저장된 권유 기록을 건드리지 않는다 — 구앱·구웹의 요청")
+        void update_withoutOfferFields_keepsExisting() {
+            UserUiPreference preference =
+                    existing(
+                            UserUiPreference.builder()
+                                    .userId(TEST_USER_ID)
+                                    .subscriptionOfferDismissCount(2)
+                                    .subscriptionOfferLastAutoAt(AUTO_AT)
+                                    .subscriptionOfferShownLevels(List.of(2L, 10L))
+                                    .build());
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .missionCompletedSectionCollapsed(true)
+                                    .build());
+
+            assertThat(response.missionCompletedSectionCollapsed()).isTrue();
+            assertThat(response.subscriptionOfferDismissCount()).isEqualTo(2);
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+            assertThat(response.subscriptionOfferShownLevels()).containsExactly(2L, 10L);
+            assertThat(preference.getSubscriptionOfferShownLevels()).containsExactly(2L, 10L);
+        }
+
+        @Test
+        @DisplayName("시각은 초 아래를 버리고 저장한다")
+        void update_autoAt_truncatedToSeconds() {
+            existing(UserUiPreference.createDefault(TEST_USER_ID));
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferLastAutoAt(AUTO_AT.plusNanos(987_654_321))
+                                    .build());
+
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+        }
+
+        @Test
+        @DisplayName("레벨 목록은 null·0 이하·상한 초과·중복을 빼고 오름차순으로 저장한다")
+        void update_shownLevels_sanitized() {
+            UserUiPreference preference = existing(UserUiPreference.createDefault(TEST_USER_ID));
+            long tooBig = UserUiPreferenceService.MAX_SUBSCRIPTION_OFFER_LEVEL + 1;
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(
+                                            Arrays.asList(
+                                                    20L,
+                                                    2L,
+                                                    null,
+                                                    0L,
+                                                    -10L,
+                                                    10L,
+                                                    2L,
+                                                    tooBig,
+                                                    UserUiPreferenceService
+                                                            .MAX_SUBSCRIPTION_OFFER_LEVEL))
+                                    .build());
+
+            assertThat(response.subscriptionOfferShownLevels())
+                    .containsExactly(
+                            2L, 10L, 20L, UserUiPreferenceService.MAX_SUBSCRIPTION_OFFER_LEVEL);
+            assertThat(preference.getSubscriptionOfferShownLevels())
+                    .containsExactly(
+                            2L, 10L, 20L, UserUiPreferenceService.MAX_SUBSCRIPTION_OFFER_LEVEL);
+        }
+
+        @Test
+        @DisplayName("빈 배열은 권유한 레벨을 모두 지운다")
+        void update_shownLevels_emptyClears() {
+            existing(
+                    UserUiPreference.builder()
+                            .userId(TEST_USER_ID)
+                            .subscriptionOfferShownLevels(List.of(2L, 10L))
+                            .build());
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(List.of())
+                                    .build());
+
+            assertThat(response.subscriptionOfferShownLevels()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("상한 개수까지는 그대로 두고, 넘으면 거절하지 않고 높은 레벨 쪽을 남긴다 — 컬럼 길이 안에 들어간다")
+        void update_shownLevels_overLimit_keepsHighest() {
+            existing(UserUiPreference.createDefault(TEST_USER_ID));
+            int max = UserUiPreferenceService.MAX_SUBSCRIPTION_OFFER_LEVELS;
+            long top = UserUiPreferenceService.MAX_SUBSCRIPTION_OFFER_LEVEL;
+            // 다섯 자리 레벨로 꽉 채운 목록 — 저장 문자열이 가장 길어지는 경우
+            List<Long> exactlyMax = LongStream.rangeClosed(top - max + 1, top).boxed().toList();
+            List<Long> overMax = LongStream.rangeClosed(top - max - 4, top).boxed().toList();
+
+            UserUiPreferenceResponse kept =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(exactlyMax)
+                                    .build());
+            UserUiPreferenceResponse trimmed =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(overMax)
+                                    .build());
+
+            assertThat(kept.subscriptionOfferShownLevels()).containsExactlyElementsOf(exactlyMax);
+            assertThat(trimmed.subscriptionOfferShownLevels())
+                    .hasSize(max)
+                    .containsExactlyElementsOf(exactlyMax);
+            String stored =
+                    new LongListConverter()
+                            .convertToDatabaseColumn(trimmed.subscriptionOfferShownLevels());
+            assertThat(stored.length()).isLessThanOrEqualTo(2000);
+        }
+
+        @Test
+        @DisplayName("설정이 없던 유저가 권유 기록만 보내도 기본 행을 만든 뒤 저장한다 — 다른 설정은 기본값")
+        void update_noRow_createsRow() {
+            when(preferenceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
+            when(preferenceRepository.save(any(UserUiPreference.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            UserUiPreferenceResponse response =
+                    update(
+                            UserUiPreferenceRequest.builder()
+                                    .subscriptionOfferShownLevels(List.of(2L))
+                                    .subscriptionOfferLastAutoAt(AUTO_AT)
+                                    .build());
+
+            assertThat(response.subscriptionOfferShownLevels()).containsExactly(2L);
+            assertThat(response.subscriptionOfferLastAutoAt()).isEqualTo(AUTO_AT);
+            assertThat(response.subscriptionOfferDismissCount()).isZero();
+            assertThat(response.autoTranslate()).isTrue();
+            assertThat(response.towerAutoSeat()).isTrue();
+            verify(preferenceRepository).save(any(UserUiPreference.class));
+        }
+
+        @Test
+        @DisplayName("응답의 횟수·레벨 목록이 null 이면 0 · 빈 목록으로 채운다 — 예전 생성자로 만든 응답도 같다")
+        void response_nullsDefault() {
+            UserUiPreferenceResponse nulls =
+                    new UserUiPreferenceResponse(
+                            false, List.of(), true, false, List.of(), true, null, null, null);
+            UserUiPreferenceResponse legacy =
+                    new UserUiPreferenceResponse(false, List.of(), true, false, List.of(), true);
+
+            for (UserUiPreferenceResponse response : List.of(nulls, legacy)) {
+                assertThat(response.subscriptionOfferDismissCount()).isZero();
+                assertThat(response.subscriptionOfferLastAutoAt()).isNull();
+                assertThat(response.subscriptionOfferShownLevels()).isEmpty();
+            }
+            // 더 예전 생성자들도 자동 번역 켬 + 권유 기록 없음
+            assertThat(new UserUiPreferenceResponse(true).subscriptionOfferShownLevels()).isEmpty();
+            assertThat(new UserUiPreferenceResponse(true).autoTranslate()).isTrue();
+        }
     }
 }
