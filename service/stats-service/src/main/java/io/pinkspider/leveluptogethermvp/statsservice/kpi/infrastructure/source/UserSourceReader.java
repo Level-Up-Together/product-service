@@ -1,10 +1,12 @@
 package io.pinkspider.leveluptogethermvp.statsservice.kpi.infrastructure.source;
 
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.ExcludedUsers;
+import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.GuildWeeklyUser;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.SignupRecord;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.SignupsByChannel;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.UserEvent;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.UserNickname;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -83,6 +85,37 @@ public class UserSourceReader {
      */
     static final String FIND_NICKNAMES =
             "SELECT id, nickname, status FROM users WHERE id IN (:ids)";
+
+    /**
+     * LUT-1000: 길드 주간 성과 1/6 — 기준일 끝(KST)까지 가입한 유저 한 명당 한 줄과 제외 판정 값. 운영 집계 스크립트(SQL 레포 {@code
+     * guild_weekly_report/01_user_db_users.sql})를 그대로 옮겼다 — 바뀐 곳은 psql 변수 대신 바인딩 값({@code
+     * :weekStart}, 기준 주의 월요일)뿐이다. 고칠 때는 그 파일과 함께 고칠 것(같은 DB·같은 주면 같은 숫자여야 한다).
+     *
+     * <p><b>이 쿼리는 테스트 계정·제외 유저를 SQL 에서 빼지 않는다</b>(이 클래스의 다른 쿼리와 다르다). 뺀 계정 수를 응답에 싣고, 길드원·완료·포인트에서
+     * 같은 계정을 한 곳({@code GuildWeeklyCalculator})에서 빼기 때문이다 — {@code allQueriesExcludeUsers} 목록에 넣지
+     * 않는다.
+     */
+    static final String GUILD_WEEKLY_USERS =
+            """
+            WITH params AS (
+                SELECT (d.week_start::timestamp AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'UTC'
+                           AS week_from_utc,
+                       ((d.week_start + 7)::timestamp AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'UTC'
+                           AS week_to_utc
+                  FROM (SELECT CAST(:weekStart AS date) AS week_start) d
+            )
+            SELECT u.id AS user_id,
+                   to_char(u.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US') AS signup_at_utc,
+                   ((u.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Seoul')::date
+                       AS signup_date_kst,
+                   (u.created_at >= p.week_from_utc) AS signed_up_in_week,
+                   COALESCE(u.provider = 'test', FALSE) AS is_test,
+                   (u.withdrawn_at IS NOT NULL OR u.status = 'WITHDRAWN') AS is_withdrawn
+              FROM users u
+             CROSS JOIN params p
+             WHERE u.created_at < p.week_to_utc
+             ORDER BY u.created_at, u.id
+            """;
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -173,6 +206,21 @@ public class UserSourceReader {
                                     "WITHDRAWN".equals(rs.getString("status"))));
                 });
         return nicknames;
+    }
+
+    /** LUT-1000: 기준 주(월요일 {@code weekStart}, KST)의 끝까지 가입한 유저 전원 — 뺄 계정도 판정 값과 함께 그대로 나온다 */
+    public List<GuildWeeklyUser> findGuildWeeklyUsers(LocalDate weekStart) {
+        return jdbc.query(
+                GUILD_WEEKLY_USERS,
+                Map.of("weekStart", weekStart),
+                (rs, i) ->
+                        new GuildWeeklyUser(
+                                rs.getString("user_id"),
+                                LocalDateTime.parse(rs.getString("signup_at_utc")),
+                                rs.getObject("signup_date_kst", LocalDate.class),
+                                rs.getBoolean("signed_up_in_week"),
+                                rs.getBoolean("is_test"),
+                                rs.getBoolean("is_withdrawn")));
     }
 
     private static Map<String, Object> range(

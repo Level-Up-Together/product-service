@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-10 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **59개 · 베이스 경로 58개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-19 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **60개 · 베이스 경로 59개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -134,6 +134,7 @@
 | `/api/internal/kpi/first-day-retention` | 첫날 행동별 리텐션(LUT-779) — `GET ?range=4w\|8w\|12w&platform=ALL\|IOS\|ANDROID\|WEB`(그룹 NOT_COMPLETED·SOLO·SOCIAL 의 D1·D7·D30 + D7 판정 `verdicts`, 허용값 밖 400 `100101`) · `POST /rebuild`(표를 비우고 처음부터). 집계는 00:50 KST 스케줄러, 상세 `docs/KPI_STATS.md` §3.8 | LUT-779 (2026-11-11) |
 | `/api/internal/kpi/languages` | 언어별 사용자 수(LUT-900, 기본 5개 언어 밖 수요 측정 — 어드민 KPI 화면) — `GET ?from&to`(KST 날짜 양끝 포함·최대 400일, from>to 는 바꿔서, 400일 초과·형식 오류 400 `100101`, 누락 `100102`) → `{from, to, data_since, total_users, languages[{language, users, share, avg_dau, ui_language}], daily[{date, language, users}]}`. 언어 = 유효한 `X-Content-Language` 의 정규화 값(es·pt·zh-TW …), 없으면 화면 언어(ko·en·ja·ar, 중국어 간체 화면은 `zh-CN` 으로 기록 — LUT-918). `ui_language` = 5개 화면 언어(ko·en·ja·ar·zh-CN) 중 하나인가. 두 언어로 기록된 유저는 양쪽에 세어 `share` 합이 1 을 넘을 수 있다. `daily` 는 모든 날짜 × `languages` 의 언어(0 포함). 상세 `docs/KPI_STATS.md` §3.10 | LUT-900 (2026-12-03) |
 | `/api/internal/mission-stats` | 미션 통계(LUT-790, 어드민 미션 통계 화면 LUT-791) — `GET /summary?from&to`(생성·완료·완료율·일별 추이·종류/수행 방식/카테고리별 표) · `GET /users?from&to[&page&size&sort&keyword]`(사용자별 완료 수·타이머 분·마지막 완료일 + 분포 1/2~4/5~9/10+). KST 날짜 양끝 포함·최대 400일, 완료 수는 KPI 미션 완료 수와 같은 SQL, 완료율은 예정일 기준(월간 리포트 정의). 형식·허용값 오류 400 `100101`. 상세 `docs/KPI_STATS.md` §3.9 | LUT-790 (2026-11-12) |
+| `/api/internal/guild-stats` | 길드 주간 성과(어드민 길드 주간 성과 화면) — `GET /weekly[?week=YYYY-MM-DD]`. `week` 는 KST 날짜이고 그 날짜가 든 주(월~일)를 센다. 없으면 지난주, 아직 시작하지 않은 주·형식 오류는 400 `100101` → `{week_start, ref_date, week_complete, attribution_final, attribution_final_date, excluded_accounts{excluded_list, test, withdrawn}, total{…}, guilds[{…}]}`. 길드별 길드원·새 길드원·활동 길드원·7일/30일 출석·31일+ 재방문·주간 포인트·길드 미션 완료(그 주·30일)·데려온 가입과 전체 한 줄(사람은 중복 없이). 제외 목록·테스트 계정·탈퇴한 사람은 모든 값에서 빼고 뺀 수를 `excluded_accounts` 로 싣는다. 비율은 0~1 소수 넷째 자리, 분모 0 이면 null. `week_complete: false` 면 끝나지 않은 주, `attribution_final: false` 면 데려온 가입이 아직 늘 수 있다. 스냅샷 없이 요청 때 user·guild·mission·gamification DB 를 읽으며, SQL 레포의 운영 집계 스크립트 `guild_weekly_report` 와 같은 정의·같은 숫자다. 상세 `docs/KPI_STATS.md` §3.11 | 길드 주간 성과(2026-12) |
 
 - 날짜는 ISO(`yyyy-MM-dd`), 월은 `yyyy-MM`. `from > to` 는 서로 바꿔 처리한다.
 - **파라미터 오류는 400 (LUT-616)**: `StatsRequestExceptionHandler`(statsservice 패키지 한정 `HIGHEST_PRECEDENCE` 어드바이스) 가 형식 오류·enum 허용값 밖 → `100101`, 필수 파라미터 누락 → `100102` 로 응답한다. 이게 없으면 플랫폼 `RestExceptionHandler` 의 `Exception.class` 핸들러가 500(`000500`) 으로 바꾼다(`@WebMvcTest` 슬라이스엔 플랫폼 핸들러가 없어 테스트로는 안 보임).
