@@ -1,0 +1,15 @@
+user_id,days_7d,days_30d
+u-attr-direct,1,1
+u-excl,1,1
+u-founder,1,1
+u-ghost,1,1
+u-left,1,1
+u-left-later,0,1
+u-notold-edge,0,1
+u-old-a,2,3
+u-old-edge,0,1
+u-pre-week,1,1
+u-quick,1,1
+u-rejoin,0,1
+u-tie,1,1
+u-two,1,1
