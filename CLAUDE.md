@@ -157,7 +157,7 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 294    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,414  | all service unit + controller tests, 12개 skipped (2026-12-18) |
+| `service`         | 7,418  | all service unit + controller tests, 12개 skipped (2026-12-19) |
 | `app`             | 192    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-18) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
@@ -663,7 +663,8 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   `onMissionEnded(userId, completed)`: 완료면 `MISSION_COMPLETED{cheer_window_seconds:10}` 를 먼저 보내고, 자동 착석자·연결 끊긴 유저(`TowerPresenceGateway` = `TowerPresenceService`, Redis presence 의 `connected`)는 퇴장, 연결된 유저는 `USER_STATE{REST}`.
   자정 일괄 MISSED 처럼 이벤트가 없는 경로는 `TowerSeatReconcileScheduler`(5분, ShedLock)가 `MissionQueryFacade.findInProgressMissions` 로 대조해 정리. 탑 밖에서 시작한 미션도 입장하면 미션 중(`TowerEntryService.enter` 가 `findInProgressMission` 조회).
   **실시간은 Redis 릴레이** `TowerRealtimePublisher`(`tower:instance:realtime`) → `TowerRealtimeRelay` → `/topic/tower/instances/{id}`(`TowerRealtimeConfig`, LUT-631 이 ENTER/LEAVE/MOVE 를 같은 토픽에 보탠다).
-  `POST /api/v1/tower/vacate`(로그인) = 자리 직접 비우기(미션은 계속, 자동 착석 자리 포함). `GET /api/v1/tower/me`(로그인) = 내 자리 `{seated, floor_number, auto_seated, mission_active}` — 미션 진행 화면 탑 카드가 앱을 다시 열어도 서버 값으로 그린다. 미션 단위 자리 기록 `tower_mission_seat`(층·자동 착석·응원 수, 응원은 LUT-633 이 `addCheer`) → 완료 응답 `tower_seat{floor_number, auto_seated, cheer_count}`(`TowerQueryFacade`, 탑에 앉지 않았으면 없음).
+  `POST /api/v1/tower/vacate`(로그인) = 자리 직접 비우기(미션은 계속, 자동 착석 자리 포함). `GET /api/v1/tower/me`(로그인) = 내 자리 `{seated, floor_number, auto_seated, mission_active}` — 미션 진행 화면 탑 카드가 앱을 다시 열어도 서버 값으로 그린다. 미션 단위 자리 기록 `tower_mission_seat`(층·자동 착석·응원 수, 응원은 LUT-633 이 `addCheer`) → 완료 응답 `tower_seat{floor_number, auto_seated, cheer_count}`(`TowerQueryFacade`, 탑에 앉지 않았으면 없음). 일반·고정 미션 같다.
+  **고정 미션의 완료 결과는 한 번 더 옮겨진다** — Saga 가 `DailyMissionInstanceResponse` 를 채운 뒤 `MissionExecutionResponse.fromDailyInstance` 가 그것을 옮겨 응답으로 낸다. 그래서 완료 응답에 필드를 더할 때는 **두 응답 클래스와 이 변환 함수, 세 곳**에 넣는다. 변환 함수에서 빠지면 오류 없이 값만 사라진다 — 탑 자리가 두 클래스에만 들어가 고정 미션 완료 화면에 탑 안내가 나오지 않았다(LUT-998). `MissionExecutionResponseTest` 가 두 클래스에 같은 이름·같은 타입으로 있는 필드를 변환 함수가 모두 옮기는지 본다.
 - **presence·실시간 위치** (LUT-631, `towerservice/presence`): "누가 어느 방에 있는가" 는 DB(`tower_occupant`), **좌표·상태·연결 여부·아바타 데이터는 Redis** `tower:presence:{instanceId}`(해시, 점유자 ID → `TowerPresence` JSON, `TowerPresenceStore`) — 노드 메모리 금지(prod 2대).
   단일 창구 `TowerPresenceService`: 점유자 행 생성 → `register`(프로필 썸네일·닉네임·레벨·장착 아이템을 한 번 읽어 저장 + `ENTER`), 삭제 → `unregister`(`LEAVE`, `TowerInstanceAllocator.remove` 가 호출), 자리 양보 → `moveInstance`.
   **클라이언트 순서**: `POST .../enter` → `/topic/tower/instances/{id}` 구독 → `/app/tower/instances/{id}/join {occupant_id, visitor_key?}`(세션 ↔ 점유자 묶기, 마지막 위치 마스크 재검증 후 `MOVE` 로 복원, 밖이면 입장 지점) → `GET /api/v1/tower/instances/{id}/presence[?visitor_key]`(스냅샷, 그 방 점유자만 — 아니면 403 `150205`; 요청자와 차단 관계는 제외).

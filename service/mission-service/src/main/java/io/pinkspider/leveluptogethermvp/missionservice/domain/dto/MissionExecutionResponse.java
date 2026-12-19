@@ -153,7 +153,12 @@ public class MissionExecutionResponse {
                 .build();
     }
 
-    /** DailyMissionInstanceResponse를 MissionExecutionResponse로 변환 (하위 호환성) */
+    /**
+     * DailyMissionInstanceResponse를 MissionExecutionResponse로 변환 (하위 호환성).
+     *
+     * <p>고정 미션의 완료 결과는 이 변환을 거쳐 나간다 — 두 응답에 필드를 더하면 <b>여기에도</b> 넣는다. 빠뜨리면 오류 없이 값만 사라진다(탑 자리가 그렇게
+     * 빠졌다). {@code MissionExecutionResponseTest} 가 두 응답에 같은 이름으로 있는 필드를 모두 옮기는지 본다.
+     */
     public static MissionExecutionResponse fromDailyInstance(
             DailyMissionInstanceResponse instanceResponse) {
         return MissionExecutionResponse.builder()
@@ -182,6 +187,7 @@ public class MissionExecutionResponse {
                 .expDeducted(instanceResponse.getExpDeducted())
                 .leveledUp(instanceResponse.getLeveledUp())
                 .newLevel(instanceResponse.getNewLevel())
+                .towerSeat(instanceResponse.getTowerSeat())
                 .createdAt(instanceResponse.getCreatedAt())
                 .build();
     }
