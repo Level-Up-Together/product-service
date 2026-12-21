@@ -6,7 +6,7 @@
 --   user_diamond(잔액)·diamond_history(재화 원장)는 지운다 — 구매 사실은 diamond_bundle_purchase 에 남는다.
 --   선물 원장(LUT-887) shop_gift · shop_gift_funding 도 지우지 않는다 — 보낸 사람의 결제가 환불되면 이 표로 받는 사람의
 --   아이템을 회수한다(보낸 사람·받는 사람 어느 쪽이 지워져도 상대방 쪽 기록이다). 선물 제한(shop_gift_restriction·_log)은 지운다.
--- 사용법: psql -v ON_ERROR_STOP=1 -v uid="'<USER-UUID>'" -f gamification_db.sql
+-- 사용법: psql -v ON_ERROR_STOP=1 -v uid=<USER-UUID> -f gamification_db.sql
 
 \echo === gamification_db: deleting data for :'uid' ===
 

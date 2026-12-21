@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.towerservice.application.chat;
 
+import io.pinkspider.global.translation.TranslationCacheIds;
 import io.pinkspider.global.translation.message.MessageTranslationException;
 import io.pinkspider.global.translation.message.MessageTranslationRequester;
 import io.pinkspider.global.translation.message.MessageTranslationSource;
@@ -8,10 +9,6 @@ import io.pinkspider.global.translation.message.TranslatableMessage;
 import io.pinkspider.leveluptogethermvp.towerservice.application.TowerChatService;
 import io.pinkspider.leveluptogethermvp.towerservice.application.exception.TowerChatException;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerChatHistoryResponse;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -62,13 +59,6 @@ public class TowerChatTranslationSource implements MessageTranslationSource {
 
     /** 메시지 ID(문자열) → 번역 캐시 ID: SHA-256 앞 8바이트, 양수 63비트 */
     static long cacheIdOf(String messageId) {
-        try {
-            byte[] digest =
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(messageId.getBytes(StandardCharsets.UTF_8));
-            return ByteBuffer.wrap(digest, 0, Long.BYTES).getLong() & Long.MAX_VALUE;
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 알고리즘을 사용할 수 없습니다.", e);
-        }
+        return TranslationCacheIds.ofString(messageId);
     }
 }

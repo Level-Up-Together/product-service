@@ -17,6 +17,15 @@ import io.pinkspider.global.facade.dto.UserStatsDto;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.moderation.annotation.ModerateImage;
 import io.pinkspider.global.policy.LevelRarityPolicy;
+import io.pinkspider.global.translation.ContentLanguageDetector;
+import io.pinkspider.global.translation.ContentLocaleContextHolder;
+import io.pinkspider.global.translation.TranslationCacheIds;
+import io.pinkspider.global.translation.TranslationService;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
+import io.pinkspider.global.translation.mission.MissionTitleTranslationSource;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.application.UserLevelConfigCacheService;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.domain.entity.UserLevelConfig;
 import io.pinkspider.leveluptogethermvp.userservice.core.application.UserExistsCacheService;
@@ -76,6 +85,9 @@ public class MyPageService {
             missionCategoryService;
     private final ContentReviewChecker contentReviewChecker;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserMessageTranslator userMessageTranslator;
+    private final TranslationService translationService;
+    private final MissionTitleTranslationSource missionTitleTranslationSource;
     private final UserProfileCacheService userProfileCacheService;
     private final UserExistsCacheService userExistsCacheService;
     private final MultiDeviceTokenService multiDeviceTokenService;
@@ -162,9 +174,17 @@ public class MyPageService {
                                 publicMemberships.stream()
                                         .map(GuildMembershipInfo::guildId)
                                         .toList());
+        // LUT-945: 길드 이름을 읽는 사람 언어로 (길드 화면 번역과 같은 캐시)
+        Map<Long, TranslationInfo> guildNameTranslations =
+                translateGuildNames(publicMemberships, targetUserId.equals(currentUserId), locale);
         List<PublicProfileResponse.GuildInfo> guilds =
                 publicMemberships.stream()
-                        .map(m -> toGuildInfo(m, memberCountMap.getOrDefault(m.guildId(), 0)))
+                        .map(
+                                m ->
+                                        toGuildInfo(
+                                                m,
+                                                memberCountMap.getOrDefault(m.guildId(), 0),
+                                                guildNameTranslations.get(m.guildId())))
                         .collect(Collectors.toList());
 
         // 본인 여부
@@ -251,6 +271,8 @@ public class MyPageService {
                 .nickname(user.getDisplayName())
                 .profileImageUrl(user.getPicture())
                 .bio(user.getBio())
+                // LUT-937: 다른 사람 프로필에서만 자기소개 번역 (본인은 원문)
+                .translation(isOwner ? null : translateBio(targetUserId, user.getBio(), locale))
                 .leftTitle(leftTitle)
                 .rightTitle(rightTitle)
                 // LUT-904: 표시를 켠 경우에만 — 숨긴 국가는 본인 프로필 조회에도 내리지 않는다(내 값은 마이페이지 user_info)
@@ -343,6 +365,13 @@ public class MyPageService {
                                         .visibility(m.visibility())
                                         .isVisible(visible)
                                         .startedAt(m.startedAt())
+                                        .translation(
+                                                visible
+                                                        ? translateMissionTitle(
+                                                                m.missionId(),
+                                                                currentUserId,
+                                                                locale)
+                                                        : null)
                                         .build();
                             })
                     .orElse(null);
@@ -351,6 +380,22 @@ public class MyPageService {
                     "진행중 미션 조회 실패 - 프로필에서 생략: targetUserId={}, error={}",
                     targetUserId,
                     e.getMessage());
+            return null;
+        }
+    }
+
+    /** LUT-946: 진행 중 미션 이름 번역 — 실패하면 원문(진행 중 미션은 그대로 내려간다) */
+    private TranslationInfo translateMissionTitle(
+            Long missionId, String currentUserId, String acceptLanguage) {
+        if (missionId == null) {
+            return null;
+        }
+        try {
+            return missionTitleTranslationSource
+                    .translateTitles(List.of(missionId), currentUserId, acceptLanguage)
+                    .get(missionId);
+        } catch (Exception e) {
+            log.warn("진행 중 미션 이름 번역 실패 — 원문으로: missionId={}, error={}", missionId, e.getMessage());
             return null;
         }
     }
@@ -463,8 +508,15 @@ public class MyPageService {
             throw new CustomException("BIO_001", "error.bio.too_long");
         }
 
+        boolean bioChanged = !java.util.Objects.equals(user.getBio(), bio);
         user.updateBio(bio);
         userRepository.save(user);
+        if (bioChanged) {
+            // LUT-937: 고친 자기소개의 옛 번역문은 커밋 뒤 지운다 (다음 조회 때 새로 번역)
+            eventPublisher.publishEvent(
+                    TranslationInvalidatedEvent.of(
+                            ContentType.USER_BIO, TranslationCacheIds.ofString(userId)));
+        }
 
         log.info("자기소개 변경: userId={}", userId);
 
@@ -799,6 +851,10 @@ public class MyPageService {
 
         // LUT-287: 크로스 서비스 정리(길드 멤버십 정리, DM 대화방 비활성화)를 위한 탈퇴 이벤트 발행
         eventPublisher.publishEvent(new UserWithdrawnEvent(userId));
+        // LUT-937: 탈퇴는 자기소개를 지운다 — 그 번역문도 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(
+                        ContentType.USER_BIO, TranslationCacheIds.ofString(userId)));
 
         if (byAdmin) {
             log.info(
@@ -812,6 +868,17 @@ public class MyPageService {
     }
 
     // ============== Private Helper Methods ==============
+
+    /** LUT-937: 자기소개 번역 — 비었거나 번역이 꺼져 있거나 실패하면 null(필드 없음) */
+    private TranslationInfo translateBio(String userId, String bio, String acceptLanguage) {
+        if (bio == null || bio.isBlank()) {
+            return null;
+        }
+        long cacheId = TranslationCacheIds.ofString(userId);
+        return userMessageTranslator
+                .translate(ContentType.USER_BIO, Map.of(cacheId, bio), acceptLanguage)
+                .get(cacheId);
+    }
 
     private Users findUserOrThrow(String userId) {
         return userRepository
@@ -901,6 +968,8 @@ public class MyPageService {
         return UserInfo.builder()
                 .startDate(startDate)
                 .daysSinceJoined(daysSinceJoined)
+                // 총 출석(마이페이지 통계 행) — 함께한 일수와 같은 출석 기록 수를 뜻이 드러나는 이름으로 한 번 더 싣는다
+                .totalAttendanceDays(daysSinceJoined)
                 .clearedMissionsCount(stats.totalMissionCompletions())
                 .hasCompletedMission(
                         stats.totalMissionCompletions() != null
@@ -967,14 +1036,48 @@ public class MyPageService {
     }
 
     private PublicProfileResponse.GuildInfo toGuildInfo(
-            GuildMembershipInfo membership, int memberCount) {
+            GuildMembershipInfo membership, int memberCount, TranslationInfo translation) {
         return PublicProfileResponse.GuildInfo.builder()
                 .guildId(membership.guildId())
                 .name(membership.guildName())
                 .imageUrl(membership.guildImageUrl())
                 .level(membership.guildLevel())
                 .memberCount(memberCount)
+                .translation(translation)
                 .build();
+    }
+
+    /**
+     * LUT-945: 공개 프로필의 길드 이름 번역 — 길드 화면(LUT-894 {@code GuildTranslator.translateNames})과 같은
+     * 캐시({@code GUILD} 의 {@code title} 행)를 쓴다. 내 프로필에서 내가 마스터인 길드는 원문(내가 지은 이름). 번역이 실패해도 프로필은
+     * 원문으로.
+     */
+    private Map<Long, TranslationInfo> translateGuildNames(
+            List<GuildMembershipInfo> memberships, boolean ownerView, String acceptLanguage) {
+        List<TranslationService.BatchItem> items =
+                memberships.stream()
+                        .filter(m -> !(ownerView && m.isMaster()))
+                        .filter(m -> m.guildName() != null && !m.guildName().isBlank())
+                        .map(
+                                m ->
+                                        new TranslationService.BatchItem(
+                                                m.guildId(),
+                                                m.guildName(),
+                                                "",
+                                                ContentLanguageDetector.detect(m.guildName())))
+                        .toList();
+        if (items.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return translationService.translateContents(
+                    ContentType.GUILD,
+                    items,
+                    ContentLocaleContextHolder.targetLocale(acceptLanguage));
+        } catch (Exception e) {
+            log.warn("프로필 길드 이름 번역 실패 — 원문으로: error={}", e.getMessage());
+            return Map.of();
+        }
     }
 
     private UserTitleItem toUserTitleItem(UserTitleDto userTitle) {

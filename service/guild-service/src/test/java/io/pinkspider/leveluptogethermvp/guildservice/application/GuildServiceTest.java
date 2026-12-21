@@ -16,6 +16,8 @@ import static org.mockito.Mockito.when;
 import io.pinkspider.global.event.GuildMemberRemovedEvent;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.UserExperienceDto;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildUpdateRequest;
@@ -501,6 +503,22 @@ class GuildServiceTest {
             // then
             assertThat(response).isNotNull();
             assertThat(testGuild.getDescription()).isEqualTo("수정된 설명");
+            // LUT-947: 소개가 바뀌면 옛 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD, 1L));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 소개를 같은 값으로 보내면 번역문을 지우지 않는다")
+        void updateGuild_sameDescription_keepsTranslations() {
+            GuildUpdateRequest request =
+                    GuildUpdateRequest.builder().description("테스트 길드 설명").build();
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(5L);
+
+            guildService.updateGuild(1L, testMasterId, request);
+
+            verify(eventPublisher, never()).publishEvent(any(TranslationInvalidatedEvent.class));
         }
 
         @Test
@@ -560,6 +578,8 @@ class GuildServiceTest {
             // then
             assertThat(response).isNotNull();
             verify(guildRepository, never()).existsByNameAndIsActiveTrue(anyString());
+            // LUT-947: 이름·소개가 그대로면 번역문을 지우지 않는다
+            verify(eventPublisher, never()).publishEvent(any(TranslationInvalidatedEvent.class));
         }
 
         @Test
@@ -798,6 +818,9 @@ class GuildServiceTest {
             assertThat(testGuild.getIsActive()).isFalse();
             // QA-213: 길드장 본인의 길드 미션 참여 정리를 위해 GuildMemberRemovedEvent 발행
             verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
+            // LUT-947: 해체한 길드의 이름·소개 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD, 1L));
         }
 
         @Test
@@ -915,6 +938,8 @@ class GuildServiceTest {
             assertThat(response).isNotNull();
             assertThat(testGuild.getName()).isEqualTo("테스트 길드");
             verify(guildRepository, never()).existsByNameAndIsActiveTrue(anyString());
+            // LUT-947: 이름·소개가 그대로면 번역문을 지우지 않는다
+            verify(eventPublisher, never()).publishEvent(any(TranslationInvalidatedEvent.class));
         }
 
         @Test
@@ -942,6 +967,8 @@ class GuildServiceTest {
             assertThat(response).isNotNull();
             assertThat(testGuild.getName()).isEqualTo("변경된 길드명");
             verify(guildRepository).existsByNameAndIsActiveTrue("변경된 길드명");
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD, 1L));
         }
     }
 }

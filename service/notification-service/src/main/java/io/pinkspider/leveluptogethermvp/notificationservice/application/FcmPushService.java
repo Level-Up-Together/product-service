@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.notificationservice.application;
 
 import com.google.firebase.messaging.*;
+import io.pinkspider.global.messaging.PushMetrics;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.PushMessageRequest;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken;
 import io.pinkspider.leveluptogethermvp.notificationservice.infrastructure.DeviceTokenRepository;
@@ -32,15 +33,18 @@ public class FcmPushService {
     private final FirebaseMessaging firebaseMessaging;
     private final DeviceTokenRepository deviceTokenRepository;
     private final NotificationRepository notificationRepository;
+    private final PushMetrics pushMetrics;
 
     @Autowired
     public FcmPushService(
             @Autowired(required = false) FirebaseMessaging firebaseMessaging,
             DeviceTokenRepository deviceTokenRepository,
-            NotificationRepository notificationRepository) {
+            NotificationRepository notificationRepository,
+            PushMetrics pushMetrics) {
         this.firebaseMessaging = firebaseMessaging;
         this.deviceTokenRepository = deviceTokenRepository;
         this.notificationRepository = notificationRepository;
+        this.pushMetrics = pushMetrics;
     }
 
     /** 단일 사용자에게 푸시 알림 전송 */
@@ -65,6 +69,7 @@ public class FcmPushService {
             try {
                 Message message = buildMessage(token, request, badge);
                 String response = firebaseMessaging.send(message);
+                pushMetrics.fcmSent(1);
                 log.debug("Successfully sent message to user {}: {}", userId, response);
             } catch (FirebaseMessagingException e) {
                 handleSendError(token, e);
@@ -101,6 +106,7 @@ public class FcmPushService {
 
         try {
             BatchResponse batchResponse = firebaseMessaging.sendEach(messages);
+            pushMetrics.fcmSent(batchResponse.getSuccessCount());
             log.info(
                     "Batch send completed. Success: {}, Failure: {}",
                     batchResponse.getSuccessCount(),
@@ -110,6 +116,7 @@ public class FcmPushService {
             handleBatchErrors(tokens, batchResponse);
         } catch (FirebaseMessagingException e) {
             log.error("Failed to send batch messages", e);
+            messages.forEach(m -> pushMetrics.fcmFailed(errorCodeName(e)));
         }
     }
 
@@ -139,9 +146,11 @@ public class FcmPushService {
                             .build();
 
             String response = firebaseMessaging.send(message);
+            pushMetrics.fcmSent(1);
             log.debug("Successfully sent message to topic {}: {}", topic, response);
         } catch (FirebaseMessagingException e) {
             log.error("Failed to send message to topic: {}", topic, e);
+            pushMetrics.fcmFailed(errorCodeName(e));
         }
     }
 
@@ -293,6 +302,7 @@ public class FcmPushService {
     /** 단일 전송 에러 처리 */
     private void handleSendError(DeviceToken token, FirebaseMessagingException e) {
         MessagingErrorCode errorCode = e.getMessagingErrorCode();
+        pushMetrics.fcmFailed(errorCodeName(e));
 
         if (errorCode == MessagingErrorCode.UNREGISTERED
                 || errorCode == MessagingErrorCode.INVALID_ARGUMENT
@@ -318,6 +328,7 @@ public class FcmPushService {
             SendResponse response = responses.get(i);
             if (!response.isSuccessful()) {
                 FirebaseMessagingException exception = response.getException();
+                pushMetrics.fcmFailed(exception != null ? errorCodeName(exception) : null);
                 if (exception != null) {
                     MessagingErrorCode errorCode = exception.getMessagingErrorCode();
                     if (errorCode == MessagingErrorCode.UNREGISTERED
@@ -335,5 +346,11 @@ public class FcmPushService {
             deviceTokenRepository.saveAll(tokensToDeactivate);
             log.info("Deactivated {} invalid tokens", tokensToDeactivate.size());
         }
+    }
+
+    /** LUT-931: 실패 지표 라벨 — FCM 오류 코드 이름(고정 집합), 없으면 {@link PushMetrics#UNKNOWN_CODE}. */
+    private static String errorCodeName(FirebaseMessagingException e) {
+        MessagingErrorCode code = e.getMessagingErrorCode();
+        return code != null ? code.name() : PushMetrics.UNKNOWN_CODE;
     }
 }

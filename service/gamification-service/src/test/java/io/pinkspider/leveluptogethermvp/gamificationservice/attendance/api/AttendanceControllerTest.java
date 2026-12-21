@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.attendance.api;
 import static com.epages.restdocs.apispec.ResourceDocumentation.parameterWithName;
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
@@ -33,6 +34,7 @@ import org.springframework.boot.test.autoconfigure.restdocs.AutoConfigureRestDoc
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders;
 import org.springframework.restdocs.payload.JsonFieldType;
@@ -84,19 +86,20 @@ class AttendanceControllerTest {
                         .baseExp(10)
                         .bonusExp(5)
                         .totalExp(15)
-                        .bonusReasons(List.of("5일 연속 출석 보너스"))
+                        .bonusReasons(List.of("연속 출석 보너스 +5 EXP"))
                         .isAlreadyCheckedIn(false)
                         .message("출석 체크 완료! 5일 연속 출석입니다.")
                         .storeReviewDue(false)
                         .build();
 
-        when(attendanceService.checkIn(anyString())).thenReturn(response);
+        when(attendanceService.checkIn(anyString(), eq("ko"))).thenReturn(response);
 
         // when
         ResultActions resultActions =
                 mockMvc.perform(
                                 RestDocumentationRequestBuilders.post("/api/v1/attendance/check-in")
                                         .with(user(MOCK_USER_ID))
+                                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
                                         .contentType(MediaType.APPLICATION_JSON))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -166,7 +169,17 @@ class AttendanceControllerTest {
                                                                         .description("총 획득 경험치"),
                                                                 fieldWithPath("value.bonus_reasons")
                                                                         .type(JsonFieldType.ARRAY)
-                                                                        .description("보너스 사유 목록")
+                                                                        .description(
+                                                                                "보너스 문구 목록 — 요청"
+                                                                                    + " 언어(Accept-Language:"
+                                                                                    + " ko·en·ja·ar·zh,"
+                                                                                    + " 그 밖은 en)로 된"
+                                                                                    + " 문장. 보너스 한"
+                                                                                    + " 건에 한 줄(예"
+                                                                                    + " \"연속 출석 보너스"
+                                                                                    + " +10 EXP\"),"
+                                                                                    + " 보너스가 없으면 빈"
+                                                                                    + " 배열")
                                                                         .optional(),
                                                                 fieldWithPath(
                                                                                 "value.already_checked_in")

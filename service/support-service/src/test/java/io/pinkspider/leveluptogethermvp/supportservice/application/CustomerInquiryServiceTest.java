@@ -7,6 +7,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.exception.CustomException;
@@ -26,9 +29,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class CustomerInquiryServiceTest {
@@ -36,6 +44,8 @@ class CustomerInquiryServiceTest {
     @Mock private AdminInquiryFeignClient adminInquiryFeignClient;
 
     @Mock private UserQueryFacade userQueryFacadeService;
+
+    @Mock private GuestInquiryRateLimiter guestInquiryRateLimiter;
 
     @InjectMocks private CustomerInquiryService customerInquiryService;
 
@@ -63,6 +73,200 @@ class CustomerInquiryServiceTest {
                 .title("테스트 문의")
                 .content("테스트 내용")
                 .build();
+    }
+
+    @Nested
+    @DisplayName("createGuestInquiry — 비로그인 문의 등록")
+    class CreateGuestInquiryTest {
+
+        private static final String CLIENT_IP = "203.0.113.7";
+
+        private InquiryCreateRequest guestRequest(String email) {
+            return InquiryCreateRequest.builder()
+                    .inquiryType(InquiryType.ACCOUNT)
+                    .title("로그인이 안 돼요")
+                    .content("구글 로그인이 계속 실패합니다.")
+                    .email(email)
+                    .build();
+        }
+
+        @Test
+        @DisplayName("유저 ID 없이 어드민에 넘기고, 이메일은 앞뒤 공백을 떼어 본문으로 보낸다")
+        void success() {
+            AdminInquiryApiResponse apiResponse =
+                    new AdminInquiryApiResponse("0000", "success", createTestInquiryResponse(7L));
+            when(guestInquiryRateLimiter.allow(CLIENT_IP, "guest@example.com")).thenReturn(true);
+            when(adminInquiryFeignClient.createInquiry(
+                            isNull(),
+                            isNull(),
+                            isNull(),
+                            isNull(),
+                            any(InquiryCreateRequest.class)))
+                    .thenReturn(apiResponse);
+
+            InquiryResponse result =
+                    customerInquiryService.createGuestInquiry(
+                            guestRequest("  guest@example.com "), CLIENT_IP);
+
+            assertThat(result.getId()).isEqualTo(7L);
+            ArgumentCaptor<InquiryCreateRequest> captor =
+                    ArgumentCaptor.forClass(InquiryCreateRequest.class);
+            verify(adminInquiryFeignClient)
+                    .createInquiry(isNull(), isNull(), isNull(), isNull(), captor.capture());
+            assertThat(captor.getValue().getEmail()).isEqualTo("guest@example.com");
+            assertThat(captor.getValue().getTitle()).isEqualTo("로그인이 안 돼요");
+            assertThat(captor.getValue().getContent()).isEqualTo("구글 로그인이 계속 실패합니다.");
+            assertThat(captor.getValue().getInquiryType()).isEqualTo(InquiryType.ACCOUNT);
+            // 유저를 찾지 않는다
+            verifyNoInteractions(userQueryFacadeService);
+        }
+
+        @ParameterizedTest(name = "이메일이 [{0}] 이면 400 000301 — 횟수를 쓰지 않고 어드민도 부르지 않는다")
+        @NullSource
+        @ValueSource(
+                strings = {
+                    "",
+                    "   ",
+                    "guest",
+                    "guest@",
+                    "@example.com",
+                    "guest@example",
+                    "guest@@example.com",
+                    "gu est@example.com",
+                    "guest@exam ple.com",
+                    "guest@example..com",
+                    "guest@example.com.",
+                    "게스트@example.com",
+                    "guest@example.com\r\nBcc: other@example.com"
+                })
+        void invalidEmail(String email) {
+            assertThatThrownBy(
+                            () ->
+                                    customerInquiryService.createGuestInquiry(
+                                            guestRequest(email), CLIENT_IP))
+                    .isInstanceOfSatisfying(
+                            GuestInquiryException.class,
+                            e -> {
+                                assertThat(e.getCode())
+                                        .isEqualTo(GuestInquiryException.CODE_EMAIL_REQUIRED);
+                                assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            });
+            verifyNoInteractions(guestInquiryRateLimiter, adminInquiryFeignClient);
+        }
+
+        @Test
+        @DisplayName("이메일이 254자를 넘으면 400 000301")
+        void emailTooLong() {
+            String email = "a".repeat(243) + "@example.com"; // 255자
+            assertThatThrownBy(
+                            () ->
+                                    customerInquiryService.createGuestInquiry(
+                                            guestRequest(email), CLIENT_IP))
+                    .isInstanceOf(GuestInquiryException.class)
+                    .hasMessage(GuestInquiryException.KEY_EMAIL_REQUIRED);
+        }
+
+        @Test
+        @DisplayName("내용이 5000자를 넘으면 400 000303 — 횟수를 쓰지 않는다")
+        void contentTooLong() {
+            InquiryCreateRequest request =
+                    InquiryCreateRequest.builder()
+                            .inquiryType(InquiryType.OTHER)
+                            .title("제목")
+                            .content("가".repeat(5001))
+                            .email("guest@example.com")
+                            .build();
+
+            assertThatThrownBy(() -> customerInquiryService.createGuestInquiry(request, CLIENT_IP))
+                    .isInstanceOfSatisfying(
+                            GuestInquiryException.class,
+                            e -> {
+                                assertThat(e.getCode())
+                                        .isEqualTo(GuestInquiryException.CODE_CONTENT_TOO_LONG);
+                                assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            });
+            verifyNoInteractions(guestInquiryRateLimiter, adminInquiryFeignClient);
+        }
+
+        @Test
+        @DisplayName("내용이 정확히 5000자면 받는다")
+        void contentAtLimit() {
+            InquiryCreateRequest request =
+                    InquiryCreateRequest.builder()
+                            .inquiryType(InquiryType.OTHER)
+                            .title("제목")
+                            .content("가".repeat(5000))
+                            .email("guest@example.com")
+                            .build();
+            when(guestInquiryRateLimiter.allow(any(), any())).thenReturn(true);
+            when(adminInquiryFeignClient.createInquiry(any(), any(), any(), any(), any()))
+                    .thenReturn(
+                            new AdminInquiryApiResponse(
+                                    "0000", "success", createTestInquiryResponse(8L)));
+
+            assertThat(customerInquiryService.createGuestInquiry(request, CLIENT_IP).getId())
+                    .isEqualTo(8L);
+        }
+
+        @Test
+        @DisplayName("접수 횟수를 넘으면 429 000302 — 어드민을 부르지 않는다")
+        void rateLimited() {
+            when(guestInquiryRateLimiter.allow(CLIENT_IP, "guest@example.com")).thenReturn(false);
+
+            assertThatThrownBy(
+                            () ->
+                                    customerInquiryService.createGuestInquiry(
+                                            guestRequest("guest@example.com"), CLIENT_IP))
+                    .isInstanceOfSatisfying(
+                            GuestInquiryException.class,
+                            e -> {
+                                assertThat(e.getCode())
+                                        .isEqualTo(GuestInquiryException.CODE_RATE_LIMITED);
+                                assertThat(e.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+                            });
+            verifyNoInteractions(adminInquiryFeignClient);
+        }
+
+        @Test
+        @DisplayName("어드민 응답이 비면 로그인 접수와 같은 등록 실패 예외")
+        void nullResponse() {
+            when(guestInquiryRateLimiter.allow(any(), any())).thenReturn(true);
+            when(adminInquiryFeignClient.createInquiry(any(), any(), any(), any(), any()))
+                    .thenReturn(null);
+
+            assertThatThrownBy(
+                            () ->
+                                    customerInquiryService.createGuestInquiry(
+                                            guestRequest("guest@example.com"), CLIENT_IP))
+                    .isInstanceOf(CustomException.class)
+                    .hasMessageContaining("error.inquiry.create_failed");
+        }
+
+        @Test
+        @DisplayName("어드민 호출이 실패하면 등록 실패 예외로 바꾼다")
+        void apiException() {
+            when(guestInquiryRateLimiter.allow(any(), any())).thenReturn(true);
+            when(adminInquiryFeignClient.createInquiry(any(), any(), any(), any(), any()))
+                    .thenThrow(new RuntimeException("API Error"));
+
+            assertThatThrownBy(
+                            () ->
+                                    customerInquiryService.createGuestInquiry(
+                                            guestRequest("guest@example.com"), CLIENT_IP))
+                    .isInstanceOf(CustomException.class)
+                    .hasMessageContaining("error.inquiry.create_failed");
+        }
+
+        @ParameterizedTest(name = "[{0}] 은 받는 주소다")
+        @ValueSource(
+                strings = {
+                    "guest@example.com",
+                    "Guest.Name+tag@sub.example.co.kr",
+                    "a_b%c-d@ex-ample.io"
+                })
+        void validEmail(String email) {
+            assertThat(CustomerInquiryService.normalizeGuestEmail(email)).isEqualTo(email);
+        }
     }
 
     @Nested

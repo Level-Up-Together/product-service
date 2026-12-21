@@ -345,4 +345,150 @@ class TermsServiceTest {
             assertThat(result).allMatch(dto -> !dto.getIsAgreed());
         }
     }
+
+    @Nested
+    @DisplayName("LUT-950 다국어")
+    class LocalizationTest {
+
+        // 번역 칸까지 있는 목록 행: 0~8 기존 + title_en·ja·ar·zh(9~12) + content_en·ja·ar·zh(13~16)
+        private Object[] localizedRecentRow(
+                String titleEn, String titleJa, Object contentEn, Object contentJa) {
+            return new Object[] {
+                1L,
+                "서비스 이용약관",
+                "SERVICE_TERMS",
+                "REQUIRED",
+                true,
+                7L,
+                "2.0",
+                "2026-12-10",
+                "한국어 정본",
+                titleEn,
+                titleJa,
+                null,
+                null,
+                contentEn,
+                contentJa,
+                null,
+                null
+            };
+        }
+
+        @Test
+        @DisplayName("요청 언어 번역이 있으면 그 언어 — 정본 term_title·content 는 한국어 그대로")
+        void recent_requestedLanguage() {
+            doReturn(createObjectArrayList(localizedRecentRow("Terms", "利用規約", "English", "日本語")))
+                    .when(termsRepository)
+                    .getRecentAllTermsRaw();
+
+            RecentTermsResponseDto dto = termsService.getRecentAllTerms("ja").get(0);
+
+            assertThat(dto.getTermTitle()).isEqualTo("서비스 이용약관");
+            assertThat(dto.getContent()).isEqualTo("한국어 정본");
+            assertThat(dto.getLocalizedTitle()).isEqualTo("利用規約");
+            assertThat(dto.getLocalizedContent()).isEqualTo("日本語");
+            assertThat(dto.getContentLocale()).isEqualTo("ja");
+            assertThat(dto.getIsTranslation()).isTrue();
+        }
+
+        @Test
+        @DisplayName("요청 언어 번역이 없으면 영어로 대신한다")
+        void recent_fallsBackToEnglish() {
+            doReturn(createObjectArrayList(localizedRecentRow("Terms", null, "English", null)))
+                    .when(termsRepository)
+                    .getRecentAllTermsRaw();
+
+            RecentTermsResponseDto dto = termsService.getRecentAllTerms("ar").get(0);
+
+            assertThat(dto.getLocalizedTitle()).isEqualTo("Terms");
+            assertThat(dto.getLocalizedContent()).isEqualTo("English");
+            assertThat(dto.getContentLocale()).isEqualTo("en");
+            assertThat(dto.getIsTranslation()).isTrue();
+        }
+
+        @Test
+        @DisplayName("영어도 없으면 한국어 정본 — 번역본 아님")
+        void recent_fallsBackToKorean() {
+            doReturn(createObjectArrayList(localizedRecentRow(null, null, null, null)))
+                    .when(termsRepository)
+                    .getRecentAllTermsRaw();
+
+            RecentTermsResponseDto dto = termsService.getRecentAllTerms("en").get(0);
+
+            assertThat(dto.getLocalizedTitle()).isEqualTo("서비스 이용약관");
+            assertThat(dto.getLocalizedContent()).isEqualTo("한국어 정본");
+            assertThat(dto.getContentLocale()).isEqualTo("ko");
+            assertThat(dto.getIsTranslation()).isFalse();
+        }
+
+        @Test
+        @DisplayName("번역 칸이 CLOB 으로 와도(H2 드라이버) 글자로 읽는다")
+        void recent_readsClob() throws Exception {
+            doReturn(
+                            createObjectArrayList(
+                                    localizedRecentRow(
+                                            "Terms",
+                                            null,
+                                            new javax.sql.rowset.serial.SerialClob(
+                                                    "English CLOB".toCharArray()),
+                                            null)))
+                    .when(termsRepository)
+                    .getRecentAllTermsRaw();
+
+            assertThat(termsService.getRecentAllTerms("en").get(0).getLocalizedContent())
+                    .isEqualTo("English CLOB");
+        }
+
+        @Test
+        @DisplayName("CLOB 을 읽지 못하면 오류로 알린다")
+        void recent_unreadableClob() throws Exception {
+            java.sql.Clob broken = org.mockito.Mockito.mock(java.sql.Clob.class);
+            when(broken.length()).thenThrow(new java.sql.SQLException("closed"));
+            doReturn(createObjectArrayList(localizedRecentRow("Terms", null, broken, null)))
+                    .when(termsRepository)
+                    .getRecentAllTermsRaw();
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> termsService.getRecentAllTerms("en"))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        @DisplayName("동의 상태·재동의 목록의 localized_title 도 요청 언어 → 영어 → 한국어")
+        void agreements_localizedTitle() {
+            Object[] row = {
+                1L, "서비스 이용약관", true, 7L, "2.0", false, null, "Terms", null, null, "服务条款"
+            };
+            doReturn(createObjectArrayList(row))
+                    .when(termsRepository)
+                    .getTermAgreementsByUserRaw(TEST_USER_ID);
+            doReturn(createObjectArrayList(row))
+                    .when(termsRepository)
+                    .getPendingTermsByUserRaw(TEST_USER_ID);
+
+            assertThat(
+                            termsService
+                                    .getTermAgreementsByUser(TEST_USER_ID, "zh")
+                                    .get(0)
+                                    .getLocalizedTitle())
+                    .isEqualTo("服务条款");
+            TermAgreementsByUserResponseDto pending =
+                    termsService.getPendingTermsByUser(TEST_USER_ID, "ja").get(0);
+            assertThat(pending.getLocalizedTitle()).isEqualTo("Terms");
+            assertThat(pending.getTermTitle()).isEqualTo("서비스 이용약관");
+        }
+
+        @Test
+        @DisplayName("번역 칸이 없는 예전 모양의 행은 한국어 정본으로 읽는다")
+        void legacyRows_keepOriginal() {
+            doReturn(createObjectArrayList(createRawRecentTerms(1L, "이용약관", true)))
+                    .when(termsRepository)
+                    .getRecentAllTermsRaw();
+
+            RecentTermsResponseDto dto = termsService.getRecentAllTerms("en").get(0);
+
+            assertThat(dto.getLocalizedContent()).isEqualTo("약관 내용");
+            assertThat(dto.getContentLocale()).isEqualTo("ko");
+        }
+    }
 }

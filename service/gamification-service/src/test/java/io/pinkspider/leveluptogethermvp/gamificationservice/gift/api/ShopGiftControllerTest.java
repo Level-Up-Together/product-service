@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import io.pinkspider.global.enums.TitleRarity;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.ShopGiftService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.application.exception.ShopGiftError;
@@ -220,7 +221,7 @@ class ShopGiftControllerTest {
     @Test
     @DisplayName("GET /api/v1/shop/gifts/received/unopened : 받았고 아직 열지 않은 선물")
     void unopened() throws Exception {
-        when(shopGiftService.getUnopened(USER_ID))
+        when(shopGiftService.getUnopened(eq(USER_ID), any()))
                 .thenReturn(
                         List.of(
                                 new ShopGiftReceivedResponse(
@@ -237,7 +238,10 @@ class ShopGiftControllerTest {
                                         ShopItemType.BASIC,
                                         TitleRarity.RARE,
                                         "생일 축하해",
-                                        LocalDateTime.of(2026, 12, 2, 3, 0))));
+                                        LocalDateTime.of(2026, 12, 2, 3, 0),
+                                        null,
+                                        // LUT-939: 받는 사람 언어로 번역한 메시지
+                                        TranslationInfo.translated("Happy birthday", "ko", "en"))));
 
         mockMvc.perform(
                         RestDocumentationRequestBuilders.get("/api/v1/shop/gifts/received/unopened")
@@ -246,6 +250,7 @@ class ShopGiftControllerTest {
                 .andExpect(jsonPath("$.value[0].gift_id").value(501))
                 .andExpect(jsonPath("$.value[0].sender_nickname").value("루미"))
                 .andExpect(jsonPath("$.value[0].item_name_ja").value("星の翼"))
+                .andExpect(jsonPath("$.value[0].translation.content").value("Happy birthday"))
                 .andDo(
                         MockMvcRestDocumentationWrapper.document(
                                 "shop-gift-unopened",
@@ -303,7 +308,31 @@ class ShopGiftControllerTest {
                                                 .description("한 줄 메시지 (금칙어를 가린 뒤 문장, 없으면 null)")
                                                 .optional(),
                                         fieldWithPath("value[].created_at")
-                                                .description("선물한 시각 (UTC)"))));
+                                                .description("선물한 시각 (UTC)"),
+                                        fieldWithPath("value[].translation")
+                                                .type(JsonFieldType.OBJECT)
+                                                .description(
+                                                        "LUT-939: 메시지 번역 (피드와 같은 모양, 제목 없음) —"
+                                                                + " 메시지가 없거나 번역이 꺼져 있으면 없음")
+                                                .optional(),
+                                        fieldWithPath("value[].translation.content")
+                                                .type(JsonFieldType.STRING)
+                                                .description("번역문 (번역했을 때만)")
+                                                .optional(),
+                                        fieldWithPath("value[].translation.source_locale")
+                                                .type(JsonFieldType.STRING)
+                                                .description("원문 언어 (모르면 없음)")
+                                                .optional(),
+                                        fieldWithPath("value[].translation.target_locale")
+                                                .type(JsonFieldType.STRING)
+                                                .description(
+                                                        "번역한 언어 — X-Content-Language 가 있으면 그 언어,"
+                                                                + " 없으면 Accept-Language (번역했을 때만)")
+                                                .optional(),
+                                        fieldWithPath("value[].translation.is_translated")
+                                                .type(JsonFieldType.BOOLEAN)
+                                                .description("번역했는가 — 같은 언어·글자 2개 미만이면 false")
+                                                .optional())));
     }
 
     @Test

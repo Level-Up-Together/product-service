@@ -45,10 +45,11 @@ public class ShopGiftController {
     /** 내가 받았고 아직 열지 않은 선물 — 최신 먼저 최대 20개 */
     @GetMapping("/received/unopened")
     public ResponseEntity<ApiResult<List<ShopGiftReceivedResponse>>> getUnopened(
-            @CurrentUser String userId) {
+            @CurrentUser String userId,
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
         return ResponseEntity.ok(
                 ApiResult.<List<ShopGiftReceivedResponse>>builder()
-                        .value(shopGiftService.getUnopened(userId))
+                        .value(shopGiftService.getUnopened(userId, acceptLanguage))
                         .build());
     }
 

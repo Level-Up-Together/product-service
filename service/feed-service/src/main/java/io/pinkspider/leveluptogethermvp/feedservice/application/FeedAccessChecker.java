@@ -1,12 +1,11 @@
 package io.pinkspider.leveluptogethermvp.feedservice.application;
 
-import io.pinkspider.global.api.ApiStatus;
-import io.pinkspider.global.exception.CustomException;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.GuildMembershipInfo;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.ActivityFeed;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
+import io.pinkspider.leveluptogethermvp.feedservice.domain.exception.FeedAccessDeniedException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -29,8 +28,7 @@ public class FeedAccessChecker {
         if (canAccess(feed, currentUserId)) {
             return;
         }
-        throw new CustomException(
-                ApiStatus.INVALID_ACCESS.getResultCode(), "error.feed.access_denied");
+        throw new FeedAccessDeniedException();
     }
 
     /** 피드 접근 가능 여부 반환 (예외 미발생). */

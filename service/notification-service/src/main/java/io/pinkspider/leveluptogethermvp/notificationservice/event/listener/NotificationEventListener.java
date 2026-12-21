@@ -21,6 +21,8 @@ import io.pinkspider.global.event.GuildInvitationEvent;
 import io.pinkspider.global.event.GuildJoinApprovedEvent;
 import io.pinkspider.global.event.GuildJoinRejectedEvent;
 import io.pinkspider.global.event.GuildJoinRequestedEvent;
+import io.pinkspider.global.event.GuildMasterChangeNoticeEvent;
+import io.pinkspider.global.event.GuildMasterSucceededEvent;
 import io.pinkspider.global.event.GuildMissionArrivedEvent;
 import io.pinkspider.global.event.ItemGrantedByAdminEvent;
 import io.pinkspider.global.event.LevelRewardItemGrantedEvent;
@@ -40,7 +42,9 @@ import io.pinkspider.global.event.TowerFloorUnlockedEvent;
 import io.pinkspider.global.event.UserLevelUpEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.translation.LocaleUtils;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationService;
+import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationTextTranslator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -65,6 +69,7 @@ public class NotificationEventListener {
     private final MessageSource messageSource;
     private final GuildQueryFacade guildQueryFacadeService;
     private final io.pinkspider.global.facade.UserQueryFacade userQueryFacadeService;
+    private final NotificationTextTranslator textTranslator;
 
     // ==================== 헬퍼 메서드 ====================
 
@@ -109,32 +114,55 @@ public class NotificationEventListener {
 
     // ==================== 칭호/업적 ====================
 
+    /**
+     * 칭호 이름은 어드민에 등록된 언어별 이름 중 받는 사람 언어의 것을 넣는다(새로 번역하지 않는다). 그 언어 이름이 비어 있으면 대표 이름(한국어). 알림 목록에
+     * 저장되는 문장과 푸시가 같은 값을 쓴다.
+     */
     @Async(EVENT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleTitleAcquired(TitleAcquiredEvent event) {
         safeHandle(
                 "칭호 획득",
                 () ->
-                        notificationService.sendNotification(
+                        notificationService.sendLocalizedNotification(
                                 event.userId(),
                                 NotificationType.TITLE_ACQUIRED,
                                 event.titleId(),
                                 "rarity:" + event.rarity(),
-                                event.titleName()));
+                                locale ->
+                                        new Object[] {
+                                            localizedItemName(
+                                                    event.titleName(),
+                                                    event.titleNameEn(),
+                                                    event.titleNameAr(),
+                                                    event.titleNameJa(),
+                                                    event.titleNameZh(),
+                                                    locale)
+                                        }));
     }
 
+    /** 업적 이름도 칭호와 같은 규칙 — 어드민에 등록된 받는 사람 언어의 이름, 비어 있으면 대표 이름(한국어). */
     @Async(EVENT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleAchievementCompleted(AchievementCompletedEvent event) {
         safeHandle(
                 "업적 달성",
                 () ->
-                        notificationService.sendNotification(
+                        notificationService.sendLocalizedNotification(
                                 event.userId(),
                                 NotificationType.ACHIEVEMENT_COMPLETED,
                                 event.achievementId(),
                                 null,
-                                event.achievementName()));
+                                locale ->
+                                        new Object[] {
+                                            localizedItemName(
+                                                    event.achievementName(),
+                                                    event.achievementNameEn(),
+                                                    event.achievementNameAr(),
+                                                    event.achievementNameJa(),
+                                                    event.achievementNameZh(),
+                                                    locale)
+                                        }));
     }
 
     // ==================== 아이템 획득 (LUT-410) ====================
@@ -242,25 +270,33 @@ public class NotificationEventListener {
     public void handleShopGiftReceived(ShopGiftReceivedEvent event) {
         safeHandle(
                 "선물 도착",
-                () ->
-                        notificationService.sendLocalizedNotification(
-                                event.userId(),
-                                NotificationType.GIFT_RECEIVED,
-                                event.giftId(),
-                                null,
-                                locale ->
-                                        new Object[] {
-                                            nullToEmpty(event.senderNickname()),
-                                            nullToEmpty(
-                                                    localizedItemName(
-                                                            event.itemName(),
-                                                            event.itemNameEn(),
-                                                            event.itemNameAr(),
-                                                            event.itemNameJa(),
-                                                            event.itemNameZh(),
-                                                            locale)),
-                                            giftMessageTail(event.message())
-                                        }));
+                () -> {
+                    // LUT-941: 선물 메시지를 받는 사람 언어로 (알림 트랜잭션 밖에서 미리, 채팅 번역 스위치를 따른다)
+                    String message =
+                            textTranslator.translateMessage(
+                                    ContentType.GIFT_MESSAGE,
+                                    event.giftId(),
+                                    event.message(),
+                                    notificationService.recipientLocale(event.userId()));
+                    notificationService.sendLocalizedNotification(
+                            event.userId(),
+                            NotificationType.GIFT_RECEIVED,
+                            event.giftId(),
+                            null,
+                            locale ->
+                                    new Object[] {
+                                        nullToEmpty(event.senderNickname()),
+                                        nullToEmpty(
+                                                localizedItemName(
+                                                        event.itemName(),
+                                                        event.itemNameEn(),
+                                                        event.itemNameAr(),
+                                                        event.itemNameJa(),
+                                                        event.itemNameZh(),
+                                                        locale)),
+                                        giftMessageTail(message)
+                                    });
+                });
     }
 
     /** LUT-887: 선물 회수(원 결제 환불) — 받는 사람에게. referenceId = 선물 ID. 문구 인자 {0} 아이템명(수신자 locale) */
@@ -294,6 +330,17 @@ public class NotificationEventListener {
     }
 
     /** 선물 메시지를 알림 문장 끝에 붙일 꼬리로 — 없으면 빈 문자열, 있으면 앞 공백 + 큰따옴표로 감싼다(언어와 무관) */
+    /**
+     * LUT-941: 번역한 DM 본문을 미리보기 길이(30자 + "...")로 자른다 — 이벤트의 {@code getPreviewContent} 와 같은 규칙. 번역하지
+     * 않았으면(원문 그대로) 이벤트의 미리보기를 쓴다.
+     */
+    static String previewOf(String translated, String originalPreview) {
+        if (translated == null || translated.isBlank()) {
+            return originalPreview;
+        }
+        return translated.length() > 30 ? translated.substring(0, 30) + "..." : translated;
+    }
+
     static String giftMessageTail(String message) {
         if (message == null || message.isBlank()) {
             return "";
@@ -308,7 +355,7 @@ public class NotificationEventListener {
         safeHandle("장착 아이템 푸시", () -> notificationService.sendEquippedItemPush(event));
     }
 
-    /** 수신자 locale 에 맞는 아이템명 선택 — 미등록 언어는 기본값(ko) 폴백 */
+    /** 수신자 locale 에 맞는 이름(아이템·칭호·업적·층) 선택 — 미등록 언어는 기본값(ko) 폴백 */
     private String localizedItemName(
             String name,
             String nameEn,
@@ -464,7 +511,12 @@ public class NotificationEventListener {
                                 event.postId(),
                                 null,
                                 event.guildName(),
-                                event.postTitle(),
+                                // LUT-941: 게시글 제목을 받는 사람 언어로 (같은 언어끼리는 캐시를 함께 쓴다)
+                                textTranslator.translateTitle(
+                                        ContentType.GUILD_POST,
+                                        event.postId(),
+                                        event.postTitle(),
+                                        notificationService.recipientLocale(memberId)),
                                 event.guildId().toString()));
     }
 
@@ -539,13 +591,20 @@ public class NotificationEventListener {
                                         });
                         return;
                     }
+                    // LUT-941: DM 본문을 받는 사람 언어로 번역한 뒤 미리보기 길이로 자른다(채팅 번역 스위치를 따른다 — 꺼져 있으면 원문)
+                    String translated =
+                            textTranslator.translateMessage(
+                                    ContentType.DM,
+                                    event.messageId(),
+                                    event.messageContent(),
+                                    notificationService.recipientLocale(event.recipientId()));
                     notificationService.sendNotification(
                             event.recipientId(),
                             NotificationType.GUILD_DM,
                             event.messageId(),
                             null,
                             event.senderNickname(),
-                            preview,
+                            previewOf(translated, preview),
                             event.guildId().toString(),
                             event.userId());
                 });
@@ -611,7 +670,12 @@ public class NotificationEventListener {
                                 event.invitationId(),
                                 null,
                                 event.inviterNickname(),
-                                event.guildName()));
+                                // LUT-941: 길드 이름을 받는 사람 언어로 (화면의 길드 이름 번역과 같은 캐시)
+                                textTranslator.translateTitle(
+                                        ContentType.GUILD,
+                                        event.guildId(),
+                                        event.guildName(),
+                                        notificationService.recipientLocale(event.inviteeId()))));
     }
 
     @Async(EVENT_EXECUTOR)
@@ -658,6 +722,68 @@ public class NotificationEventListener {
                                 event.guildId(),
                                 null,
                                 event.guildName()));
+    }
+
+    /**
+     * LUT-969: 길드 마스터 자동 승계 예고 — 오래 출석하지 않은 마스터에게. 받는 사람이 그 길드의 마스터라 길드 이름은 번역하지 않는다(화면도 내가 마스터인
+     * 길드는 원문).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleGuildMasterChangeNotice(GuildMasterChangeNoticeEvent event) {
+        safeHandle(
+                "길드 마스터 승계 예고",
+                () ->
+                        notificationService.sendNotification(
+                                event.masterId(),
+                                NotificationType.GUILD_MASTER_CHANGE_NOTICE,
+                                event.guildId(),
+                                null,
+                                event.guildName(),
+                                String.valueOf(event.daysUntilChange())));
+    }
+
+    /**
+     * LUT-969: 길드 마스터가 자동 승계로 바뀜 — 새 마스터에게 한 건, 나머지 길드원에게 한 건씩. 길드 이름은 받는 사람 언어로 바꾼다(화면의 길드 이름 번역과
+     * 같은 캐시). 새 마스터 닉네임을 못 읽었으면 길드원 알림은 보내지 않는다(이름 없는 문장을 내보내지 않는다).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleGuildMasterSucceeded(GuildMasterSucceededEvent event) {
+        safeHandle(
+                "길드 새 마스터",
+                () ->
+                        notificationService.sendNotification(
+                                event.newMasterId(),
+                                NotificationType.GUILD_MASTER_ASSIGNED,
+                                event.guildId(),
+                                null,
+                                translatedGuildName(event, event.newMasterId())));
+
+        String nickname = event.newMasterNickname();
+        if (nickname == null || nickname.isBlank() || event.memberIds() == null) {
+            return;
+        }
+        safeHandleMultiple(
+                "길드 마스터 변경",
+                event.memberIds(),
+                event.newMasterId(),
+                memberId ->
+                        notificationService.sendNotification(
+                                memberId,
+                                NotificationType.GUILD_MASTER_CHANGED,
+                                event.guildId(),
+                                null,
+                                nickname,
+                                translatedGuildName(event, memberId)));
+    }
+
+    private String translatedGuildName(GuildMasterSucceededEvent event, String recipientId) {
+        return textTranslator.translateTitle(
+                ContentType.GUILD,
+                event.guildId(),
+                event.guildName(),
+                notificationService.recipientLocale(recipientId));
     }
 
     // ==================== 소셜 (댓글) ====================
@@ -797,7 +923,13 @@ public class NotificationEventListener {
                                 event.missionId(),
                                 null,
                                 event.commenterNickname(),
-                                event.missionTitle()));
+                                // LUT-941: 미션 이름을 받는 사람 언어로 (보통 내가 만든 미션이라 같은 언어면 그대로)
+                                textTranslator.translateTitle(
+                                        ContentType.MISSION,
+                                        event.missionId(),
+                                        event.missionTitle(),
+                                        notificationService.recipientLocale(
+                                                event.missionCreatorId()))));
     }
 
     // ==================== 신고 ====================

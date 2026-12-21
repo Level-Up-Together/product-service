@@ -12,12 +12,16 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +30,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -87,6 +92,9 @@ public class TranslationService {
 
     /** {@code content_translation.source_locale} 길이 */
     private static final int MAX_SOURCE_LOCALE_LENGTH = 10;
+
+    /** LUT-947: 번역 캐시를 지울 때 한 번에 다루는 글 수 (IN 절·Redis 키 수 상한) */
+    static final int DELETE_CHUNK_SIZE = 500;
 
     /** Google API v2 요청당 최대 텍스트 세그먼트 수 (API 한도 128, 여유분 확보) */
     private static final int MAX_BATCH_SEGMENTS = 100;
@@ -570,38 +578,97 @@ public class TranslationService {
         }
     }
 
+    /** 콘텐츠 하나의 번역 캐시 삭제 — {@link #deleteTranslationCaches(ContentType, Collection)} 와 같다. */
+    @Transactional(
+            transactionManager = "metaTransactionManager",
+            propagation = Propagation.REQUIRES_NEW)
+    public void deleteTranslationCache(ContentType contentType, Long contentId) {
+        deleteTranslationCaches(contentType, List.of(contentId));
+    }
+
     /**
-     * 콘텐츠 삭제 시 번역 캐시 삭제 (DB + Redis 키, 옛 키 포함). Redis 키는 기본 언어 5개(LUT-918 — 중국어는 번역 대상 코드 {@code
-     * zh-CN}) + 그 글의 DB 행에 있는 대상 언어(LUT-895 — 기본 언어 밖 기기·브라우저 언어로 번역해 둔 것)를 지운다.
+     * LUT-947: 여러 글의 번역 캐시를 지운다 (DB 행 + Redis 키, 옛 키 포함). Redis 키는 기본 언어 5개(LUT-918 — 중국어는 번역 대상 코드
+     * {@code zh-CN}) + 그 글들의 DB 행에 있는 대상 언어(LUT-895 — 기본 언어 밖 기기·브라우저 언어로 번역해 둔 것)를 지운다.
+     *
+     * <p>원문을 지우거나 고친 뒤({@link TranslationInvalidationListener} — 원문 트랜잭션 커밋 뒤라 다른 트랜잭션 매니저)와 원문 없는
+     * 번역문 정리({@code TranslationOrphanCleanupService})가 부른다. 그래서 항상 새 트랜잭션을 연다. Redis 삭제 실패는 삼킨다 —
+     * 사본은 7일 뒤 스스로 사라지고, 원문 해시가 다르면 쓰이지 않는다.
+     *
+     * @return 지운 DB 행 수
+     */
+    @Transactional(
+            transactionManager = "metaTransactionManager",
+            propagation = Propagation.REQUIRES_NEW)
+    public int deleteTranslationCaches(ContentType contentType, Collection<Long> contentIds) {
+        if (contentType == null || contentIds == null) {
+            return 0;
+        }
+        List<Long> ids = contentIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        Set<String> defaultTargets = new LinkedHashSet<>();
+        for (SupportedLocale locale : SupportedLocale.values()) {
+            defaultTargets.add(ContentLocaleResolver.translationTarget(locale.getCode()));
+        }
+
+        int deletedRows = 0;
+        for (int from = 0; from < ids.size(); from += DELETE_CHUNK_SIZE) {
+            List<Long> chunk = ids.subList(from, Math.min(from + DELETE_CHUNK_SIZE, ids.size()));
+            Map<Long, Set<String>> targetsById = new LinkedHashMap<>();
+            for (Long id : chunk) {
+                targetsById.put(id, new LinkedHashSet<>(defaultTargets));
+            }
+            for (ContentTranslation row :
+                    translationRepository.findByContentTypeAndContentIdIn(contentType, chunk)) {
+                Set<String> targets = targetsById.get(row.getContentId());
+                if (targets != null) {
+                    targets.add(row.getTargetLocale());
+                }
+            }
+            deletedRows +=
+                    translationRepository.deleteByContentTypeAndContentIdIn(contentType, chunk);
+            deleteRedisKeys(contentType, targetsById);
+        }
+        return deletedRows;
+    }
+
+    /**
+     * LUT-947: 이 종류에서 {@code before} 보다 먼저 만든 번역문 행을 지운다 — 원문을 확인할 수 없는 탑 채팅 번역문 정리용(Redis 사본은 7일
+     * TTL 로 이미 사라진 뒤다).
+     *
+     * @return 지운 DB 행 수
      */
     @Transactional(transactionManager = "metaTransactionManager")
-    public void deleteTranslationCache(ContentType contentType, Long contentId) {
-        Set<String> targetLocales = new LinkedHashSet<>();
-        for (SupportedLocale locale : SupportedLocale.values()) {
-            targetLocales.add(ContentLocaleResolver.translationTarget(locale.getCode()));
-        }
-        for (ContentTranslation row :
-                translationRepository.findByContentTypeAndContentId(contentType, contentId)) {
-            targetLocales.add(row.getTargetLocale());
-        }
-        translationRepository.deleteByContentTypeAndContentId(contentType, contentId);
+    public int deleteTranslationsCreatedBefore(ContentType contentType, LocalDateTime before) {
+        return translationRepository.deleteByContentTypeAndCreatedAtBefore(contentType, before);
+    }
 
+    private void deleteRedisKeys(ContentType contentType, Map<Long, Set<String>> targetsById) {
         List<String> keys = new ArrayList<>();
-        for (String targetLocale : targetLocales) {
-            for (String fieldName : List.of(FIELD_TITLE, FIELD_CONTENT)) {
-                keys.add(buildCacheKey(contentType, contentId, fieldName, targetLocale));
-                keys.add(
-                        LEGACY_CACHE_KEY_PREFIX
-                                + keySuffix(contentType, contentId, fieldName, targetLocale));
-            }
-        }
+        targetsById.forEach(
+                (contentId, targetLocales) -> {
+                    for (String targetLocale : targetLocales) {
+                        for (String fieldName : List.of(FIELD_TITLE, FIELD_CONTENT)) {
+                            keys.add(
+                                    buildCacheKey(contentType, contentId, fieldName, targetLocale));
+                            keys.add(
+                                    LEGACY_CACHE_KEY_PREFIX
+                                            + keySuffix(
+                                                    contentType,
+                                                    contentId,
+                                                    fieldName,
+                                                    targetLocale));
+                        }
+                    }
+                });
         try {
             redisTemplate.delete(keys);
         } catch (Exception e) {
             log.warn(
-                    "Redis 캐시 삭제 실패: contentType={}, contentId={}, error={}",
+                    "Redis 캐시 삭제 실패: contentType={}, contentIds={}, error={}",
                     contentType,
-                    contentId,
+                    targetsById.keySet(),
                     e.getMessage());
         }
     }

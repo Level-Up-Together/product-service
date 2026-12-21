@@ -4,11 +4,14 @@ import static io.pinkspider.global.test.TestReflectionUtils.setId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.MissionStatus;
 import io.pinkspider.global.exception.CustomException;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionAdminRequest;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionAdminResponse;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -42,6 +46,8 @@ class MissionAdminServiceTest {
     @Mock private MissionExecutionRepository executionRepository;
 
     @Mock private DailyMissionInstanceRepository dailyMissionInstanceRepository;
+
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks private MissionAdminService service;
 
@@ -228,6 +234,37 @@ class MissionAdminServiceTest {
             // then
             assertThat(result).isNotNull();
             verify(missionRepository).save(any(Mission.class));
+            // LUT-947: 대표 제목·설명이 바뀌면 옛 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, 1L));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 대표 제목이 같아도 설명이 바뀌면 번역문을 지운다")
+        void updateMission_descriptionChanged_invalidates() {
+            Mission existing = createTestMission(1L);
+            existing.setTitle("새 미션");
+            when(missionRepository.findById(1L)).thenReturn(Optional.of(existing));
+            when(missionRepository.save(any(Mission.class))).thenReturn(existing);
+
+            service.updateMission(1L, createTestRequest());
+
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, 1L));
+        }
+
+        @Test
+        @DisplayName("LUT-947: 대표 제목·설명이 그대로면 번역문을 지우지 않는다")
+        void updateMission_sameText_keepsTranslations() {
+            Mission existing = createTestMission(1L);
+            existing.setTitle("새 미션");
+            existing.setDescription("설명");
+            when(missionRepository.findById(1L)).thenReturn(Optional.of(existing));
+            when(missionRepository.save(any(Mission.class))).thenReturn(existing);
+
+            service.updateMission(1L, createTestRequest());
+
+            verify(eventPublisher, never()).publishEvent(any(TranslationInvalidatedEvent.class));
         }
 
         @Test
@@ -286,6 +323,8 @@ class MissionAdminServiceTest {
             service.deleteMission(1L);
 
             verify(missionRepository).save(any(Mission.class));
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, 1L));
         }
 
         @Test

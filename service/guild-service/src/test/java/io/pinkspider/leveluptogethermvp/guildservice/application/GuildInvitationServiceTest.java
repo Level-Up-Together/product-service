@@ -4,14 +4,19 @@ import static io.pinkspider.global.test.TestReflectionUtils.setId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.event.GuildInvitationEvent;
 import io.pinkspider.global.event.GuildMemberJoinedChatNotifyEvent;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.message.UserMessageTranslator;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildInvitation;
@@ -49,6 +54,10 @@ class GuildInvitationServiceTest {
     @Mock private UserQueryFacade userQueryFacadeService;
 
     @Mock private ApplicationEventPublisher eventPublisher;
+
+    @Mock private UserMessageTranslator userMessageTranslator;
+
+    @Mock private GuildTranslator guildTranslator;
 
     @InjectMocks private GuildInvitationService invitationService;
 
@@ -790,7 +799,7 @@ class GuildInvitationServiceTest {
 
             // when
             List<GuildInvitationResponse> result =
-                    invitationService.getMyPendingInvitations(testInviteeId);
+                    invitationService.getMyPendingInvitations(testInviteeId, null);
 
             // then
             assertThat(result).hasSize(2);
@@ -800,6 +809,102 @@ class GuildInvitationServiceTest {
             assertThat(result.get(0).inviterCountryCode()).isEqualTo("JP");
             assertThat(result.get(1).inviterCountryCode()).isNull();
             assertThat(result.get(0).inviteeCountryCode()).isEqualTo("SA");
+        }
+
+        @Test
+        @DisplayName("LUT-944: 메시지가 있는 초대만 묶어 번역하고 결과를 싣는다")
+        void getMyPendingInvitations_translatesMessages() {
+            GuildInvitation withMessage =
+                    GuildInvitation.create(testPrivateGuild, testMasterId, testInviteeId, "같이 달려요");
+            setId(withMessage, 1L);
+            GuildInvitation noMessage =
+                    GuildInvitation.create(testPrivateGuild, testMasterId, testInviteeId, null);
+            setId(noMessage, 2L);
+            when(invitationRepository.findByInviteeIdAndStatusWithGuild(
+                            testInviteeId, GuildInvitationStatus.PENDING))
+                    .thenReturn(List.of(withMessage, noMessage));
+            when(userQueryFacadeService.getUserProfiles(any())).thenReturn(java.util.Map.of());
+            TranslationInfo translated = TranslationInfo.translated("Let's run", "ko", "en");
+            when(userMessageTranslator.translate(
+                            ContentType.GUILD_INVITATION, java.util.Map.of(1L, "같이 달려요"), "en"))
+                    .thenReturn(java.util.Map.of(1L, translated));
+
+            List<GuildInvitationResponse> result =
+                    invitationService.getMyPendingInvitations(testInviteeId, "en");
+
+            assertThat(result.get(0).translation()).isEqualTo(translated);
+            assertThat(result.get(1).translation()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-975: 길드 이름을 받는 사람 언어로 번역해 guild_translation 에 싣는다 — 같은 길드는 한 번만 묻는다")
+        void getMyPendingInvitations_translatesGuildNames() {
+            Guild anotherGuild =
+                    Guild.builder()
+                            .name("새벽 러닝 크루")
+                            .visibility(GuildVisibility.PRIVATE)
+                            .masterId("another-master")
+                            .categoryId(2L)
+                            .build();
+            setId(anotherGuild, 2L);
+            GuildInvitation first =
+                    GuildInvitation.create(testPrivateGuild, testMasterId, testInviteeId, null);
+            setId(first, 1L);
+            GuildInvitation second =
+                    GuildInvitation.create(anotherGuild, "another-master", testInviteeId, null);
+            setId(second, 2L);
+            GuildInvitation sameGuildAgain =
+                    GuildInvitation.create(testPrivateGuild, "sub-master", testInviteeId, null);
+            setId(sameGuildAgain, 3L);
+            when(invitationRepository.findByInviteeIdAndStatusWithGuild(
+                            testInviteeId, GuildInvitationStatus.PENDING))
+                    .thenReturn(List.of(first, second, sameGuildAgain));
+            when(userQueryFacadeService.getUserProfiles(any())).thenReturn(java.util.Map.of());
+            TranslationInfo translatedName =
+                    TranslationInfo.builder()
+                            .title("Dawn Running Crew")
+                            .sourceLocale("ko")
+                            .targetLocale("en")
+                            .isTranslated(true)
+                            .build();
+            TranslationInfo sameLanguage = TranslationInfo.notTranslated("en");
+            org.mockito.ArgumentCaptor<java.util.Collection<Guild>> guilds =
+                    org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+            when(guildTranslator.translateNames(guilds.capture(), eq(testInviteeId), eq("en")))
+                    .thenReturn(
+                            java.util.Map.of(
+                                    testPrivateGuild.getId(), sameLanguage, 2L, translatedName));
+
+            List<GuildInvitationResponse> result =
+                    invitationService.getMyPendingInvitations(testInviteeId, "en");
+
+            assertThat(result.get(0).guildTranslation()).isEqualTo(sameLanguage);
+            assertThat(result.get(1).guildTranslation()).isEqualTo(translatedName);
+            assertThat(result.get(2).guildTranslation()).isEqualTo(sameLanguage);
+            // 원문 이름은 그대로 내려간다 — 화면이 번역을 쓸지 고른다
+            assertThat(result.get(1).guildName()).isEqualTo("새벽 러닝 크루");
+            assertThat(guilds.getValue()).containsExactly(testPrivateGuild, anotherGuild);
+        }
+
+        @Test
+        @DisplayName("LUT-975: 길드 이름 번역이 실패해도 초대 목록은 원문으로 응답한다")
+        void getMyPendingInvitations_guildNameTranslationFailure() {
+            GuildInvitation invitation =
+                    GuildInvitation.create(testPrivateGuild, testMasterId, testInviteeId, null);
+            setId(invitation, 1L);
+            when(invitationRepository.findByInviteeIdAndStatusWithGuild(
+                            testInviteeId, GuildInvitationStatus.PENDING))
+                    .thenReturn(List.of(invitation));
+            when(userQueryFacadeService.getUserProfiles(any())).thenReturn(java.util.Map.of());
+            when(guildTranslator.translateNames(any(), any(), any()))
+                    .thenThrow(new IllegalStateException("translation down"));
+
+            List<GuildInvitationResponse> result =
+                    invitationService.getMyPendingInvitations(testInviteeId, "en");
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).guildName()).isEqualTo(testPrivateGuild.getName());
+            assertThat(result.get(0).guildTranslation()).isNull();
         }
 
         @Test
@@ -834,7 +939,7 @@ class GuildInvitationServiceTest {
 
             // when
             List<GuildInvitationResponse> result =
-                    invitationService.getMyPendingInvitations(testInviteeId);
+                    invitationService.getMyPendingInvitations(testInviteeId, null);
 
             // then
             assertThat(result).hasSize(1);
@@ -851,10 +956,12 @@ class GuildInvitationServiceTest {
 
             // when
             List<GuildInvitationResponse> result =
-                    invitationService.getMyPendingInvitations(testInviteeId);
+                    invitationService.getMyPendingInvitations(testInviteeId, null);
 
             // then
             assertThat(result).isEmpty();
+            // 초대가 없으면 길드 이름 번역을 묻지 않는다
+            verifyNoInteractions(guildTranslator);
         }
     }
 

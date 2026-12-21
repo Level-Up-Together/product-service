@@ -1,8 +1,6 @@
 package io.pinkspider.leveluptogethermvp.feedservice.application;
 
-import io.pinkspider.global.api.ApiStatus;
 import io.pinkspider.global.enums.ReportTargetType;
-import io.pinkspider.global.exception.CustomException;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.GuildQueryFacade;
 import io.pinkspider.global.facade.UserQueryFacade;
@@ -29,6 +27,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.domain.entity.FeedComment;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.ActivityType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedSearchType;
 import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
+import io.pinkspider.leveluptogethermvp.feedservice.domain.exception.FeedNotFoundException;
 import io.pinkspider.leveluptogethermvp.feedservice.infrastructure.ActivityFeedImageRepository;
 import io.pinkspider.leveluptogethermvp.feedservice.infrastructure.ActivityFeedRepository;
 import io.pinkspider.leveluptogethermvp.feedservice.infrastructure.FeedCommentLikeRepository;
@@ -780,11 +779,7 @@ public class FeedQueryService {
         ActivityFeed feed =
                 activityFeedRepository
                         .findById(feedId)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                        .orElseThrow(() -> new FeedNotFoundException());
         feedAccessChecker.assertAccessible(feed, currentUserId);
         String uiLocale = SupportedLocale.extractLanguageCode(acceptLanguage);
 
@@ -823,11 +818,7 @@ public class FeedQueryService {
         ActivityFeed feed =
                 activityFeedRepository
                         .findById(feedId)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                        .orElseThrow(() -> new FeedNotFoundException());
         feedAccessChecker.assertAccessible(feed, currentUserId);
 
         Pageable pageable = PageRequest.of(page, size);
@@ -1183,13 +1174,7 @@ public class FeedQueryService {
     /** Admin 피드 상세 조회 (내부 API) */
     public FeedAdminResponse getFeedForAdmin(Long id) {
         ActivityFeed feed =
-                activityFeedRepository
-                        .findById(id)
-                        .orElseThrow(
-                                () ->
-                                        new CustomException(
-                                                ApiStatus.CLIENT_ERROR.getResultCode(),
-                                                "error.feed.not_found"));
+                activityFeedRepository.findById(id).orElseThrow(() -> new FeedNotFoundException());
         return FeedAdminResponse.from(feed);
     }
 

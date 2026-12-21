@@ -73,8 +73,10 @@ public class FriendController {
     // 받은 친구 요청 목록
     @GetMapping("/requests/received")
     public ResponseEntity<ApiResult<List<FriendRequestResponse>>> getPendingRequestsReceived(
-            @CurrentUser String userId) {
-        List<FriendRequestResponse> responses = friendService.getPendingRequestsReceived(userId);
+            @CurrentUser String userId,
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
+        List<FriendRequestResponse> responses =
+                friendService.getPendingRequestsReceived(userId, acceptLanguage);
         return ResponseEntity.ok(
                 ApiResult.<List<FriendRequestResponse>>builder().value(responses).build());
     }

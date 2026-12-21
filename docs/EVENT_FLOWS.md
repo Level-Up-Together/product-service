@@ -1,7 +1,7 @@
 # Event-Driven 이벤트 흐름
 
 서비스 간 비동기 통신을 위한 `ApplicationEvent` + `@TransactionalEventListener(AFTER_COMMIT)` 흐름 정리.
-이벤트 레코드는 대부분 platform kernel `io.pinkspider.global.event`, 서비스 로컬 이벤트는 표에 (로컬)로 표기. 2026-10-29 코드 기준.
+이벤트 레코드는 대부분 platform kernel `io.pinkspider.global.event`, 서비스 로컬 이벤트는 표에 (로컬)로 표기. 2026-12-10(`epic/v1.2.1`) 코드 기준.
 
 > **자동 피드 생성 축소 (QA-35)**: 칭호 획득/업적 달성/길드 가입/친구 추가/연속 출석 피드는 비활성화(`FeedProjectionEventListener` 핸들러가 로그만 남김). 레벨업/길드 레벨업 피드는 **10단위 마일스톤**(Lv 10, 20, 30…)에서만 생성. 길드 창설 피드는 **공개 길드만** (LUT-517).
 
@@ -16,6 +16,7 @@
 | 〃                            | `GuildJoinedEvent`                 | `UserStatsCounterEventListener`      | guildJoinCount 를 distinct 가입 길드 수로 sync + 업적 체크(`USER_STATS`) (LUT-418) |
 | 〃                            | `GuildJoinedEvent`                 | `GuildMissionEventListener` (mission) | 진행 중(OPEN·IN_PROGRESS) **고정** 길드 미션에만 자동 참여 — 일반 길드 미션 제외 (LUT-518) |
 | GuildService                 | `GuildMasterAssignedEvent`         | `AchievementEventListener`           | 길드 창설 시 마스터 업적 체크(`GUILD_SERVICE`)          |
+| GuildMasterSuccessionService | `GuildMasterAssignedEvent`         | `AchievementEventListener`           | 자동 승계로 마스터가 된 유저의 마스터 업적 체크 (직접 위임 `transferMaster` 는 발행하지 않는다) |
 | GuildService                 | `GuildCreatedEvent`                | `FeedProjectionEventListener`        | 길드 창설 피드 생성 — 비공개 길드는 스킵 (LUT-517)       |
 | GuildInvitationService       | `GuildInvitationEvent`             | `NotificationEventListener`          | 초대 알림 (초대 대상) — 양방향 차단 시 스킵              |
 | GuildExperienceService       | `GuildLevelUpEvent`                | `FeedProjectionEventListener`        | 길드 레벨업 피드 생성 — 10단위 마일스톤만                 |
@@ -26,9 +27,9 @@
 | FriendService                | `FriendRequestEvent`               | `NotificationEventListener`          | 친구 요청 알림 (요청 대상에게). 상대가 나를 차단한 경우(shadow block) 미발행 (LUT-383) |
 | — (발행처 없음)                  | `FriendRequestRejectedEvent`       | `NotificationEventListener`          | 핸들러만 잔존 — 거절은 요청자에게 알리지 않음 (LUT-396)       |
 | FriendService                | `FriendRequestProcessedEvent`      | `NotificationEventListener`          | 수락·거절 시 처리 완료된 FRIEND_REQUEST 알림 삭제        |
-| TitleService                 | `TitleAcquiredEvent`               | `NotificationEventListener`          | 칭호 획득 알림 (신규 획득 + notify 시에만)              |
+| TitleService                 | `TitleAcquiredEvent`               | `NotificationEventListener`          | 칭호 획득 알림 (신규 획득 + notify 시에만) — 칭호 이름은 받는 사람 언어의 어드민 등록 이름 |
 | TitleService                 | `TitleAcquiredEvent`               | `FeedProjectionEventListener`        | 스킵 — 칭호 획득 피드 비활성화 (QA-35)               |
-| AchievementService           | `AchievementCompletedEvent`        | `NotificationEventListener`          | 업적 달성 알림 — 숨김 업적은 미발행                     |
+| AchievementService           | `AchievementCompletedEvent`        | `NotificationEventListener`          | 업적 달성 알림 — 숨김 업적은 미발행. 업적 이름은 받는 사람 언어의 어드민 등록 이름 |
 | AchievementService           | `AchievementCompletedEvent`        | `FeedProjectionEventListener`        | 스킵 — 업적 달성 피드 비활성화 (QA-35)               |
 | TitleService                 | `TitleEquippedEvent`               | `FeedProjectionEventListener`        | 칭호 장착/해제 시 내 피드 칭호 일괄 업데이트                |
 | TitleService                 | `TitleEquippedEvent`               | `HomeCacheEvictListener`             | `todayPlayers`·`todayPlayersByCategory`·`seasonMvpData` 무효화 (LUT-427) |
@@ -36,13 +37,14 @@
 | LikeGivenService | `AchievementCheckRequestedEvent` (로컬) | `AchievementEventListener`  | 좋아요 주기 +1 된 요청만 커밋 후 `USER_STATS` 업적 체크(`givenLikeCount`) — feed 트랜잭션 안에서 불려도 gamification 커밋 뒤, 백필은 발행 안 함 (LUT-890) |
 | SubscriptionStipendTxService | `SubscriptionStipendGrantedEvent`  | `NotificationEventListener`          | 구독 데일리 스티펜드 지급 알림 — referenceId=지급일 epochDay 로 하루 1회 dedup (LUT-489) |
 | PracticeShieldNotifyTxService | `PracticeShieldUsedEvent`         | `NotificationEventListener`          | 연속 실천 방어권 사용 알림 — 방어된 다음 날 아침(유저 로컬)에 방어권 배치가 발행, referenceId=방어된 날 epochDay 로 하루 1회 dedup (LUT-924) |
-| UserItemService·ItemGrantAdminService | `ItemEquippedEvent`       | `HomeCacheEvictListener`             | 아이템 장착/해제(+장착 중 아이템 관리자 회수) 시 MVP·시즌 캐시 무효화 (LUT-427) |
+| UserItemService·ItemGrantAdminService·ShopGiftRevokeService | `ItemEquippedEvent` | `HomeCacheEvictListener` | 아이템 장착/해제(+장착 중 아이템 관리자 회수·선물 회수 LUT-887) 시 MVP·시즌 캐시 무효화 (LUT-427) |
+| UserItemService·ItemGrantAdminService·ShopGiftRevokeService | `ItemEquippedEvent` | `TowerAvatarChangeListener.onItemEquipped` (tower) | 탑에 있으면 아바타(장착 아이템)를 다시 채우고 같은 방에 `ENTER`. `fallbackExecution = true` (LUT-737) |
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |
 | SeasonRewardProcessorService | `SeasonRewardItemGrantedEvent`     | `NotificationEventListener`          | 시즌 보상 아이템 알림 `SEASON_REWARD_ITEM` — 신규 지급 시에만 (LUT-410) |
 | ItemGrantAdminService        | `ItemGrantedByAdminEvent`          | `NotificationEventListener`          | 관리자 수동 지급 알림 `ITEM_GRANTED` (LUT-472)        |
 | ShopGiftTxService            | `ShopGiftReceivedEvent`            | `NotificationEventListener`          | 선물 도착 알림 `GIFT_RECEIVED` — 받는 사람에게, referenceId = 선물 ID, 보낸 사람 닉네임·수신자 locale 아이템명·메시지 (LUT-887) |
 | ShopGiftRevokeService        | `ShopGiftRevokedEvent`             | `NotificationEventListener`          | 선물 회수 알림 `GIFT_REVOKED` — 선물에 쓴 핑크의 원 결제 환불로 받는 사람 인벤토리에서 회수 (LUT-887). 장착 중이었으면 `ItemEquippedEvent(false)` 도 낸다 |
-| LevelRewardItemService       | `LevelRewardItemGrantedEvent`      | `NotificationEventListener`          | 레벨 5 도달 성장의 새싹 지급 알림 `ITEM_GRANTED` — 이미 보유면 미발행 (LUT-593) |
+| LevelRewardItemService       | `LevelRewardItemGrantedEvent`      | `NotificationEventListener`          | 가입 직후 성장의 새싹 지급 알림 `ITEM_GRANTED` — 이미 보유면 미발행 (LUT-593 → LUT-607, 이벤트 이름은 그때 그대로) |
 | ItemPushDispatchService      | `EquippedItemPushDueEvent`         | `NotificationEventListener`          | 장착 아이템 푸시 `EQUIPPED_ITEM_PUSH` — 유저별 트랜잭션 커밋 후 발송, 제목=아이템명·본문=대사(`{nickname}` 치환) (LUT-516/573) |
 | UserExperienceService        | `UserLevelUpEvent`                 | `FeedProjectionEventListener`        | 레벨업 피드 생성 — 10단위 마일스톤만                    |
 | UserExperienceService        | `UserLevelUpEvent`                 | `UserLevelUpProfileSyncListener`     | 프로필 캐시 evict + `UserProfileChangedEvent` 재발행(레벨 스냅샷 동기화) |
@@ -54,15 +56,15 @@
 | MissionService               | `MissionDeletedEvent`              | `MissionFeedEventListener`           | 로그만 — 소프트 삭제 시 피드 유지                      |
 | RegularMissionExecutionStrategy·DailyMissionInstanceService | `MissionFeedImageChangedEvent` | `MissionFeedEventListener` | 수행 기록 이미지 → 피드 이미지 동기화 (QA-53) |
 | 〃                            | `MissionFeedNoteChangedEvent`      | `MissionFeedEventListener`           | 수행 기록 노트 → 피드 description 동기화             |
-| 〃                            | `MissionFeedUnsharedEvent`         | `MissionFeedEventListener`           | 피드 공유 취소 → 피드 삭제                          |
+| 〃 · MissionExecutionCancelTxService | `MissionFeedUnsharedEvent`  | `MissionFeedEventListener`           | 피드 공유 취소 → 피드 삭제. 완료한 수행을 취소할 때도 낸다 (LUT-860) |
 | GuildMemberService·GuildInvitationService | `GuildMemberJoinedChatNotifyEvent` | `ChatEventListener`         | 채팅방 입장 알림                               |
 | GuildMemberService           | `GuildMemberLeftChatNotifyEvent`   | `ChatEventListener`                  | 채팅방 퇴장 알림 (회원 탈퇴 정리·마스터 승계 포함)            |
 | GuildMemberService           | `GuildMemberKickedChatNotifyEvent` | `ChatEventListener`                  | 채팅방 추방 알림                               |
-| Oauth2Service                | `UserSignedUpEvent`                | `UserSignedUpEventListener`          | 기본 칭호 부여·장착 + 기본 아이템 지급 (LUT-296)         |
+| Oauth2Service·TestLoginService | `UserSignedUpEvent`              | `UserSignedUpEventListener`          | 기본 칭호 부여·장착 + 기본 아이템 지급 (LUT-296) + 성장의 새싹 지급 (LUT-607) |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `*ProfileSnapshotEventListener` (x4) | 비정규화 프로필 동기화 — chat·guild 닉네임 / feed 닉네임·이미지·**공개 국가**(LUT-904) / mission 댓글 닉네임·이미지·레벨. 국기 설정(`PUT /api/v1/mypage/country`)도 이 이벤트를 낸다 — 발행하는 쪽은 늘 지금 공개 국가(`countryCode`, 표시를 켠 경우에만 코드)를 싣는다 |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `TowerAvatarChangeListener.onProfileChanged` | LUT-904: 탑에 있으면 아바타(닉네임·사진·레벨·공개 국가)를 다시 채워 같은 방에 `ENTER`(업서트). `fallbackExecution = true` |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `HomeCacheEvictListener.handleProfileChanged` | LUT-905: 닉네임·사진·공개 국가가 실리는 홈 MVP(`todayPlayers*`)·시즌 MVP(`seasonMvpData`) 캐시를 비운다. `fallbackExecution = true` |
-| MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
+| MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287, 승계 대상자는 자동 승계와 같은 기준 — `GuildMasterSuccessionService.succeedOnWithdrawal`). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
 | MyPageService                | `UserWithdrawnEvent`               | `ChatEventListener`                  | 전 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471) |
 | GuildMemberService·GuildService | `GuildMemberRemovedEvent`       | `ChatEventListener`                  | 해당 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471). 발행 = 탈퇴·추방·회원 탈퇴 정리·길드 해체(마스터, QA-213) |
 | 〃                            | `GuildMemberRemovedEvent`          | `GuildMissionEventListener` (mission) | 해당 길드 미션 참여 철회                          |
@@ -84,6 +86,8 @@
 | GuildMemberService           | `GuildJoinRequestedEvent`          | `NotificationEventListener`          | 길드 가입 신청 알림 (임원 전원)                     |
 | GuildMemberService           | `GuildJoinApprovedEvent`           | `NotificationEventListener`          | 길드 가입 승인 알림 (신청자) (LUT-300)             |
 | GuildMemberService           | `GuildJoinRejectedEvent`           | `NotificationEventListener`          | 길드 가입 거절 알림 (신청자) (LUT-300)             |
+| GuildMasterSuccessionService | `GuildMasterChangeNoticeEvent`     | `NotificationEventListener`          | 길드 마스터 자동 승계 예고 — 3개월 미출석 마스터에게 (`GUILD_MASTER_CHANGE_NOTICE`, 길드 이름은 원문) |
+| GuildMasterSuccessionService | `GuildMasterSucceededEvent`        | `NotificationEventListener`          | 길드 마스터 자동 승계(미출석·회원 탈퇴) — 새 마스터 `GUILD_MASTER_ASSIGNED` + 나머지 길드원 `GUILD_MASTER_CHANGED`, 길드 이름은 받는 사람 언어로 번역 |
 | FeedCommandService           | `FeedCommentEvent`                 | `NotificationEventListener`          | 피드 댓글 알림 (최상위 댓글, 본인 제외) — 차단 관계 스킵       |
 | FeedCommandService           | `FeedCommentEvent`                 | `UserStatsCounterEventListener`      | commentsReceived 증가 + 업적 체크(`USER_STATS`) (QA-113) |
 | FeedCommandService           | `FeedCommentReplyEvent`            | `NotificationEventListener`          | 대댓글 알림 — 부모 작성자+스레드 참여자, 차단 관계 스킵 (QA-73) |
@@ -94,6 +98,7 @@
 | MissionCommentService        | `MissionCommentDeletedEvent`       | `UserStatsCounterEventListener`      | commentsReceived 감소 — 작성 이벤트와 대칭 가드 (LUT-418) |
 | ReportService                | `ContentReportedEvent`             | `NotificationEventListener`          | 신고 접수 알림 — 피신고 유저 + (길드 콘텐츠 시) 길드마스터    |
 | AdminPushCampaignService     | `AdminPushCampaignCreatedEvent` (로컬) | `AdminPushCampaignDispatcher`    | 캠페인 이력 커밋 후 대상 유저별 `createNotification(ADMIN_PUSH)` — PENDING 아니면 스킵 (LUT-508) |
+| FeedCommandService·GuildPostService·GuildPostAdminInternalService·GuildService·GuildMemberService·MissionService·MissionAdminService·GuildChatService·GuildDirectMessageService·MyPageService | `TranslationInvalidatedEvent` (로컬, global `translation/event`) | `TranslationInvalidationListener` | 원문 글 삭제·수정 → 그 글의 번역문(`content_translation` 행 + Redis 키)을 `TranslationService.deleteTranslationCaches`(REQUIRES_NEW)로 삭제. 실패는 error 로그만 (LUT-947, 내는 곳 목록은 CLAUDE.md "콘텐츠 번역") |
 
 "차단 관계 스킵" = `NotificationEventListener.isBlockedInteraction` → `UserQueryFacade.isBlockedBetween` 양방향 판정 (LUT-367).
 
@@ -103,9 +108,11 @@
   `UserStatsCounterEventListener`, `MissionFeedEventListener`, `*ProfileSnapshotEventListener` x4, `UserWithdrawnEventListener`(guild),
   `AdminPushCampaignDispatcher`, `GuildMissionEventListener`·`MissionStateHistoryEventListener`(+ `REQUIRES_NEW` `missionTransactionManager`).
 - **`@Async`(기본 executor)**: `UserSignedUpEventListener`.
-- **동기**(커밋 후 발행 스레드에서 실행): `FeedProjectionEventListener`, `ChatEventListener`, `HomeCacheEvictListener`, `UserLevelUpProfileSyncListener`.
+- **동기**(커밋 후 발행 스레드에서 실행): `FeedProjectionEventListener`, `ChatEventListener`, `HomeCacheEvictListener`, `UserLevelUpProfileSyncListener`,
+  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2), `TranslationInvalidationListener`(LUT-947).
 - **`fallbackExecution = true`**(트랜잭션 밖 발행도 실행): `FeedProjectionEventListener`(`TitleEquippedEvent` 제외), `ChatEventListener` 전부,
-  `UserSignedUpEventListener`, `UserWithdrawnEventListener`(guild), `NotificationEventListener.handleContentReported`. 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
+  `UserSignedUpEventListener`, `UserWithdrawnEventListener`(guild), `NotificationEventListener.handleContentReported`·`handleTowerFloorUnlocked`,
+  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부, `TranslationInvalidationListener`(LUT-947). 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
 - `UserLevelUpProfileSyncListener` 는 동기 AFTER_COMMIT 콜백 안(트랜잭션 동기화 해제 후)에서 `UserProfileChangedEvent` 를 발행한다. 수신 `*ProfileSnapshotEventListener` 4개는
   LUT-653(2026-11-02)부터 `fallbackExecution = true` 라 이 경로도 받는다 — 그 전엔 "활성 트랜잭션 없음"으로 **버려져** 레벨업 뒤 미션 댓글 `userLevel` 이 옛 값으로 남았다(dev 로그 재현 2026-10-28). 각 리스너 테스트가 어노테이션을 가드하고, app `UserLevelUpSnapshotSyncIntegrationTest` 가 실제 트랜잭션으로 "레벨업 → 미션 댓글 레벨 갱신" 을 확인한다. 이미 어긋난 행은 SQL 레포 1.1.4 V001 로 보정.
   **규칙**: AFTER_COMMIT 리스너 안에서 이벤트를 재발행하면 그 수신자는 반드시 `fallbackExecution = true` 여야 한다.
@@ -113,12 +120,17 @@
 ## 이벤트를 쓰지 않는 흐름 · 짝이 없는 이벤트
 
 - **미션 완료 통계**: 이벤트가 아니라 saga step `UpdateUserStatsStep` 이 `GamificationQueryFacade.recordMissionCompletion` + `USER_STATS` 업적 체크를 직접 호출
-  (예전 `MissionCompletedCountEvent`/`GuildMissionCompletedCountEvent` 는 코드에 없음).
-- **레벨 5 보상 지급** (LUT-593): `UserExperienceService` 가 레벨업 트랜잭션 안에서 `LevelRewardItemService.grantOnLevelUp` 을 직접 호출, 알림만 이벤트.
+  (예전 `MissionCompletedCountEvent`/`GuildMissionCompletedCountEvent` 는 코드에 없음). 연속 실천도 같은 step 이 `recordMissionPractice` 로 적립한다(LUT-717 — saga 를 거치지 않는 자동 종료 스케줄러 2곳도 직접 호출).
+- **완료한 수행 취소** (LUT-860): `MissionExecutionCancelService`·`MissionExecutionCancelTxService` 가 파사드 `cancelExperience`·`undoMissionCompletion`·`undoMissionPractice`·`cancelGuildMissionExperience` 를 직접 호출. 이벤트는 피드 삭제(`MissionFeedUnsharedEvent`)만.
+- **연속 실천 방어권 배치** (LUT-924): `PracticeShieldScheduler` → `PracticeShieldBatchService` 가 직접 방어권을 쓰고, 알림만 이벤트(`PracticeShieldUsedEvent`).
+- **길드 마스터 자동 승계 배치**: `GuildMasterSuccessionScheduler` → `GuildMasterSuccessionBatchService` 가 파사드(출석 `findUserIdsAttendedSince`·길드 미션 참여 `getGuildMissionParticipation`·계정 상태 `getActiveUserIds`)를 직접 불러 판정하고, 알림과 업적 재판정만 이벤트.
+- **가입 보상 성장의 새싹** (LUT-607): `UserSignedUpEventListener` 가 `LevelRewardItemService.grantOnSignup` 을 직접 호출, 알림만 이벤트(예전 LUT-593 의 레벨 5 레벨업 트리거는 없앴다).
+- **원문 없는 번역문 정리** (LUT-947): 지운 ID 를 모르는 경로(피드 일괄 삭제·DB 연쇄 삭제 댓글·친구 요청 거절 등)는 이벤트가 아니라 `TranslationOrphanCleanupScheduler`(매일 04:30 KST)가 서비스별 `TranslationOriginLookup` 에 물어 지운다.
+- **알림 문장 안 사용자 글 번역** (LUT-941): `NotificationEventListener` 가 `GuildDirectMessageEvent`·`GuildBulletinCreatedEvent`·`MissionCommentEvent`·`GuildInvitationEvent`·`ShopGiftReceivedEvent` 를 받을 때 `NotificationTextTranslator` 를 직접 불러 받는 사람 언어로 번역한다(이벤트 추가 없음).
 - **채팅 이미지 파일 삭제** (LUT-590): 이벤트가 아니라 `ChatImageService.deleteAfterCommit` 이 `TransactionSynchronization.afterCommit` 으로 처리.
 - **유저 일별 활동 수집** (LUT-598): 이벤트가 아니라 `UserActivityInterceptor` → `UserActivityRecorder.recordAsync`(`@Async`) 직접 호출.
 - **실시간 STOMP 전파**: 이벤트가 아니라 Redis pub/sub 퍼블리셔(afterCommit 발행) → 릴레이. CLAUDE.md "WebSocket 실시간 전파" 참조.
 - **발행처 없음**: `FriendRequestRejectedEvent`(LUT-396), `TokenRefreshEvent`(`TokenMetricsService.handleTokenRefreshEvent` `@EventListener` 만 존재).
 - **수신처 없음**: platform saga `SagaCompletedEvent`/`SagaCompensatedEvent`(`SagaOrchestrator` → `DefaultSagaEventPublisher`).
-- **프레임워크 이벤트**: `DmPresenceDisconnectListener` 가 `SessionDisconnectEvent` 로 DM presence 해제 (LUT-263). `ApplicationReadyEvent` 는 meta 캐시 워밍
+- **프레임워크 이벤트**: `SessionDisconnectEvent` 를 세 리스너가 받는다 — `DmPresenceDisconnectListener`(DM presence 해제, LUT-263) · `TowerSessionDisconnectListener`(탑 연결 끊김 처리, LUT-631) · `WebSocketAnonymousDisconnectListener`(IP 당 익명 연결 수 반납, LUT-705). `ApplicationReadyEvent` 는 meta 캐시 워밍
   (`CommonCodeRedisConfig`·`CryptoMetaDataRedisConfig`·`MissionCategoryRedisConfig`) + `SeasonScheduledTaskManager.restorePendingSeasonTasks`.

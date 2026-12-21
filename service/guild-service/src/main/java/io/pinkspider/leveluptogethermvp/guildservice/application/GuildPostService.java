@@ -8,6 +8,7 @@ import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentUpdateRequest;
@@ -259,6 +260,8 @@ public class GuildPostService {
         }
 
         post.update(request.getTitle(), request.getContent());
+        // LUT-947: 고친 글의 옛 번역문은 커밋 뒤 지운다 (다음 조회 때 새로 번역)
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, postId));
         log.info("길드 게시글 수정: postId={}, author={}", postId, userId);
 
         return withAuthorCountry(GuildPostResponse.from(post));
@@ -279,6 +282,8 @@ public class GuildPostService {
         }
 
         post.delete();
+        // LUT-947: 지운 글의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, postId));
         log.info("길드 게시글 삭제: postId={}, deletedBy={}", postId, userId);
     }
 
@@ -426,6 +431,9 @@ public class GuildPostService {
         }
 
         comment.update(request.getContent());
+        // LUT-947: 고친 댓글의 옛 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, commentId));
         log.info("길드 게시글 댓글 수정: commentId={}, author={}", commentId, userId);
 
         return withCommentAuthorCountries(List.of(GuildPostCommentResponse.from(comment))).get(0);
@@ -456,6 +464,9 @@ public class GuildPostService {
 
         comment.delete();
         post.decrementCommentCount();
+        // LUT-947: 지운 댓글의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, commentId));
 
         log.info("길드 게시글 댓글 삭제: commentId={}, deletedBy={}", commentId, userId);
     }

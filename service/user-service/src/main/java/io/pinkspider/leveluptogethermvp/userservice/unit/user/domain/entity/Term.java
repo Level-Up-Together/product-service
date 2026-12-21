@@ -43,6 +43,23 @@ public class Term extends DatetimeAndSubjectBaseEntity {
     @Column(name = "title", nullable = false)
     private String title;
 
+    // LUT-950: 제목 번역 (한국어 title 이 정본, NULL = 번역 없음)
+    @Size(max = 255)
+    @Column(name = "title_en")
+    private String titleEn;
+
+    @Size(max = 255)
+    @Column(name = "title_ja")
+    private String titleJa;
+
+    @Size(max = 255)
+    @Column(name = "title_ar")
+    private String titleAr;
+
+    @Size(max = 255)
+    @Column(name = "title_zh")
+    private String titleZh;
+
     //    @Lob
     @Column(name = "description")
     @JdbcTypeCode(SqlTypes.VARCHAR)

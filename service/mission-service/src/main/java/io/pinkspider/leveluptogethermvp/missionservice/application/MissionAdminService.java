@@ -2,6 +2,8 @@ package io.pinkspider.leveluptogethermvp.missionservice.application;
 
 import io.pinkspider.global.enums.MissionStatus;
 import io.pinkspider.global.exception.CustomException;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionAdminRequest;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionAdminResponse;
@@ -15,9 +17,11 @@ import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.DailyMissi
 import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.MissionExecutionRepository;
 import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.MissionRepository;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -32,6 +36,7 @@ public class MissionAdminService {
     private final MissionRepository missionRepository;
     private final MissionExecutionRepository executionRepository;
     private final DailyMissionInstanceRepository dailyMissionInstanceRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true, transactionManager = "missionTransactionManager")
     public MissionAdminPageResponse searchMissions(
@@ -174,6 +179,11 @@ public class MissionAdminService {
                         .orElseThrow(
                                 () -> new CustomException("050101", "error.mission.not_found"));
 
+        // LUT-947: 대표 제목·설명이 바뀌면 옛 번역문은 커밋 뒤 지운다
+        if (!Objects.equals(mission.getTitle(), request.title())
+                || !Objects.equals(mission.getDescription(), request.description())) {
+            eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, id));
+        }
         mission.setTitle(request.title());
         mission.setTitleEn(request.titleEn());
         mission.setTitleAr(request.titleAr());
@@ -254,6 +264,8 @@ public class MissionAdminService {
 
         mission.delete();
         missionRepository.save(mission);
+        // LUT-947: 지운 미션의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.MISSION, id));
         log.info("미션 소프트 삭제 (Admin): ID={}", id);
     }
 

@@ -496,9 +496,7 @@ public class AchievementService {
                         ctx.getUserId(),
                         achievement.getName());
                 if (!Boolean.TRUE.equals(achievement.getIsHidden())) {
-                    eventPublisher.publishEvent(
-                            new AchievementCompletedEvent(
-                                    ctx.getUserId(), achievement.getId(), achievement.getName()));
+                    eventPublisher.publishEvent(completedEvent(ctx.getUserId(), achievement));
                 }
             }
         } else {
@@ -575,9 +573,7 @@ public class AchievementService {
                 userStatsService.recordAchievementCompleted(userId);
                 log.info("동적 업적 달성! userId={}, achievement={}", userId, achievement.getName());
                 if (!Boolean.TRUE.equals(achievement.getIsHidden())) {
-                    eventPublisher.publishEvent(
-                            new AchievementCompletedEvent(
-                                    userId, achievement.getId(), achievement.getName()));
+                    eventPublisher.publishEvent(completedEvent(userId, achievement));
                 }
                 // 완료 즉시 보상 자동 수령 — 홈 진입 sync 시점까지 지연되던 것을 제거.
                 // 실패해도 완료 처리는 유지되고 다음 홈 sync 의 autoClaimRewards 가 재시도한다.
@@ -645,5 +641,18 @@ public class AchievementService {
                                                 + userId
                                                 + ", achievementId="
                                                 + achievement.getId()));
+    }
+
+    /** 업적 달성 이벤트 — 알림이 받는 사람 언어의 이름을 고를 수 있게 어드민에 등록된 언어별 이름을 모두 싣는다. */
+    private static AchievementCompletedEvent completedEvent(
+            String userId, Achievement achievement) {
+        return new AchievementCompletedEvent(
+                userId,
+                achievement.getId(),
+                achievement.getName(),
+                achievement.getNameEn(),
+                achievement.getNameAr(),
+                achievement.getNameJa(),
+                achievement.getNameZh());
     }
 }

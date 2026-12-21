@@ -57,5 +57,8 @@ public class CompleteSignupRequestDto {
 
         @JsonProperty("is_agreed")
         private boolean isAgreed;
+
+        /** LUT-950 (선택): 동의할 때 화면에 보여 준 약관 언어 — 약관 목록 응답의 {@code content_locale} */
+        private String locale;
     }
 }

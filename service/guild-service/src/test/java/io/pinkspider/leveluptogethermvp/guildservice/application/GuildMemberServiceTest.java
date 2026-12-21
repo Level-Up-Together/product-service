@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.TitlePosition;
@@ -25,6 +26,8 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.EquippedItemRarityDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestDto;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
@@ -69,6 +72,8 @@ class GuildMemberServiceTest {
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @Mock private GuildHelper guildHelper;
+
+    @Mock private GuildMasterSuccessionService guildMasterSuccessionService;
 
     @InjectMocks private GuildMemberService guildMemberService;
 
@@ -1673,8 +1678,8 @@ class GuildMemberServiceTest {
         }
 
         @Test
-        @DisplayName("마스터는 부마스터에게 승계한 뒤 탈퇴 처리한다 (최고참 일반 멤버보다 우선)")
-        void cleanup_master_transfersToSubMaster() {
+        @DisplayName("마스터는 남는 길드원을 승계 서비스에 넘겨 새 마스터를 정한 뒤 탈퇴 처리한다 (LUT-969)")
+        void cleanup_master_delegatesSuccessionThenLeaves() {
             // given
             GuildMember subMaster =
                     GuildMember.builder()
@@ -1698,50 +1703,21 @@ class GuildMemberServiceTest {
             when(guildMemberRepository.findByGuildIdAndStatus(1L, GuildMemberStatus.ACTIVE))
                     .thenReturn(List.of(testMasterMember, olderMember, subMaster));
             when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("탈퇴마스터");
+            // 누구에게 넘길지(길드 미션 참여 → 경험치, 없으면 예전 순서)는 승계 서비스가 정한다
+            when(guildMasterSuccessionService.succeedOnWithdrawal(
+                            eq(testGuild),
+                            eq(testMasterMember),
+                            eq(List.of(olderMember, subMaster)),
+                            any(LocalDateTime.class)))
+                    .thenReturn(olderMember);
 
             // when
             guildMemberService.cleanupMembershipsForWithdrawnUser(testMasterId);
 
-            // then
-            assertThat(testGuild.getMasterId()).isEqualTo("sub-master-id");
-            assertThat(subMaster.getRole()).isEqualTo(GuildMemberRole.MASTER);
+            // then — 탈퇴하는 마스터는 넘겨받을 후보에 들어가지 않고, 승계 뒤에 탈퇴 처리된다
             assertThat(testMasterMember.isActive()).isFalse();
+            verify(eventPublisher).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
             verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
-        }
-
-        @Test
-        @DisplayName("부마스터가 없으면 최고참 멤버가 마스터를 승계한다")
-        void cleanup_master_transfersToOldestMember() {
-            // given
-            GuildMember newerMember =
-                    GuildMember.builder()
-                            .guild(testGuild)
-                            .userId("newer-member-id")
-                            .role(GuildMemberRole.MEMBER)
-                            .status(GuildMemberStatus.ACTIVE)
-                            .joinedAt(LocalDateTime.now())
-                            .build();
-            GuildMember olderMember =
-                    GuildMember.builder()
-                            .guild(testGuild)
-                            .userId("older-member-id")
-                            .role(GuildMemberRole.MEMBER)
-                            .status(GuildMemberStatus.ACTIVE)
-                            .joinedAt(LocalDateTime.now().minusDays(30))
-                            .build();
-
-            when(guildMemberRepository.findAllActiveGuildMemberships(testMasterId))
-                    .thenReturn(List.of(testMasterMember));
-            when(guildMemberRepository.findByGuildIdAndStatus(1L, GuildMemberStatus.ACTIVE))
-                    .thenReturn(List.of(testMasterMember, newerMember, olderMember));
-            when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("탈퇴마스터");
-
-            // when
-            guildMemberService.cleanupMembershipsForWithdrawnUser(testMasterId);
-
-            // then
-            assertThat(testGuild.getMasterId()).isEqualTo("older-member-id");
-            assertThat(olderMember.getRole()).isEqualTo(GuildMemberRole.MASTER);
         }
 
         @Test
@@ -1760,9 +1736,15 @@ class GuildMemberServiceTest {
             // then
             assertThat(testMasterMember.isActive()).isFalse();
             assertThat(testGuild.getIsActive()).isFalse();
+            // 넘겨받을 길드원이 없으므로 승계하지 않는다
+            verifyNoInteractions(guildMasterSuccessionService);
             // 해체된 길드에는 채팅 알림을 남기지 않고 미션 정리 이벤트만 발행
             verify(eventPublisher, never()).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
             verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
+            // LUT-947: 해체한 길드의 이름·소개 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(
+                            TranslationInvalidatedEvent.of(ContentType.GUILD, testGuild.getId()));
         }
 
         @Test

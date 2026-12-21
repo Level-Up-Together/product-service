@@ -1,8 +1,10 @@
 package io.pinkspider.leveluptogethermvp.userservice.mypage.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import java.time.LocalDate;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,6 +25,11 @@ public class PublicProfileResponse {
     private String nickname;
     private String profileImageUrl;
     private String bio;
+
+    /** LUT-937: 다른 사람 프로필에서만 — 자기소개를 읽는 사람 언어로 번역한 결과(번역하지 않았으면 필드가 없다). 본인 프로필은 원문이다. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private TranslationInfo translation;
+
     private EquippedTitleInfo leftTitle;
     private EquippedTitleInfo rightTitle;
 
@@ -97,6 +104,15 @@ public class PublicProfileResponse {
         private Boolean isVisible;
 
         private java.time.LocalDateTime startedAt;
+
+        /**
+         * LUT-946: 미션 이름을 읽는 사람 언어로 번역한 결과(캘린더 블록과 같은 모양 — {@code title} 만). 보이지 않는 미션·읽는 사람이 만든
+         * 미션·어드민이 그 언어 제목을 채운 미션은 번역하지 않는다(없음 또는 {@code is_translated: false}).
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @lombok.Setter
+        private io.pinkspider.global.translation.dto.TranslationInfo translation;
     }
 
     @Getter
@@ -155,5 +171,12 @@ public class PublicProfileResponse {
         private String imageUrl;
         private Integer level;
         private Integer memberCount;
+
+        /**
+         * LUT-945: 길드 이름을 읽는 사람 언어로 번역한 결과(길드 화면의 {@code translation} 과 같은 모양 — {@code title} = 길드
+         * 이름, 소개는 없다). 번역하지 않았거나 내 프로필에서 내가 마스터인 길드면 필드가 없다.
+         */
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private TranslationInfo translation;
     }
 }

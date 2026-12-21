@@ -251,7 +251,7 @@ class ShopGiftFlowIntegrationTest {
                         e -> assertThat(e.getError()).isEqualTo(ShopGiftError.INSUFFICIENT_PINK));
 
         // ---- 5. 받은 선물(안 연 것) 조회 → 열기 ----
-        List<ShopGiftReceivedResponse> unopened = giftService.getUnopened(FRIEND_A);
+        List<ShopGiftReceivedResponse> unopened = giftService.getUnopened(FRIEND_A, null);
         assertThat(unopened).hasSize(1);
         assertThat(unopened.get(0).giftId()).isEqualTo(first.giftId());
         assertThat(unopened.get(0).senderUserId()).isEqualTo(SENDER);
@@ -259,7 +259,7 @@ class ShopGiftFlowIntegrationTest {
         assertThat(unopened.get(0).itemNameEn()).isEqualTo("lut887 날개 EN");
         assertThat(giftService.open(FRIEND_A, first.giftId()).openedAt()).isNotNull();
         entityManager.flush();
-        assertThat(giftService.getUnopened(FRIEND_A)).isEmpty();
+        assertThat(giftService.getUnopened(FRIEND_A, null)).isEmpty();
         assertThatThrownBy(() -> giftService.open(FRIEND_B, first.giftId()))
                 .isInstanceOf(ShopGiftException.class);
 

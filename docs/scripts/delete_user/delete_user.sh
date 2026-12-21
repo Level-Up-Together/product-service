@@ -16,7 +16,7 @@
 #                    - prod: AWS RDS 엔드포인트 (보통 SSH 터널 또는 EC2 안에서 실행)
 #   DB_PORT          포트 (기본: 5432)
 #   DB_USER          DB 사용자 (기본: lut)
-#   DBS              처리할 DB 목록 (기본: 9개 전체 — product 8 + admin_db. meta_db 는 유저 데이터 없음)
+#   DBS              처리할 DB 목록 (기본: 10개 전체 — product 9 + admin_db. meta_db 는 유저 데이터 없음)
 #
 # 예시:
 #   # dev (온프레미스): 사전 검증

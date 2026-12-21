@@ -6,6 +6,8 @@ import io.pinkspider.global.event.GuildMasterAssignedEvent;
 import io.pinkspider.global.event.GuildMemberRemovedEvent;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.moderation.annotation.ModerateImage;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildUpdateRequest;
@@ -138,14 +140,22 @@ public class GuildService {
         Guild guild = guildHelper.findActiveGuildById(guildId);
         guildHelper.validateMaster(guild, userId);
 
+        boolean textChanged = false;
         if (request.getName() != null && !request.getName().equals(guild.getName())) {
             if (guildRepository.existsByNameAndIsActiveTrue(request.getName())) {
                 throw new IllegalArgumentException("이미 존재하는 길드명입니다: " + request.getName());
             }
             guild.setName(request.getName());
+            textChanged = true;
         }
-        if (request.getDescription() != null) {
+        if (request.getDescription() != null
+                && !request.getDescription().equals(guild.getDescription())) {
             guild.setDescription(request.getDescription());
+            textChanged = true;
+        }
+        if (textChanged) {
+            // LUT-947: 이름·소개가 바뀌면 옛 번역문은 커밋 뒤 지운다 (다음 조회 때 새로 번역)
+            eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD, guildId));
         }
         if (request.getVisibility() != null) {
             guild.setVisibility(request.getVisibility());
@@ -240,6 +250,8 @@ public class GuildService {
 
         // 길드 비활성화
         guild.deactivate();
+        // LUT-947: 해체한 길드의 이름·소개 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD, guildId));
 
         log.info("길드 해체: guildId={}, masterId={}, guildName={}", guildId, userId, guild.getName());
     }

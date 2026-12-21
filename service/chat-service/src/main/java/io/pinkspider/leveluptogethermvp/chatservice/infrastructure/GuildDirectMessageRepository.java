@@ -96,4 +96,10 @@ public interface GuildDirectMessageRepository extends JpaRepository<GuildDirectM
                     + "AND m.id IN :ids AND m.isDeleted = false")
     List<GuildDirectMessage> findTranslatableMessages(
             @Param("conversationId") Long conversationId, @Param("ids") Collection<Long> ids);
+
+    /** LUT-947: ids 중 지워지지 않은 DM ID — 원문 없는 번역문 정리 */
+    @Query(
+            "SELECT m.id FROM GuildDirectMessage m WHERE m.id IN :ids AND (m.isDeleted IS NULL OR"
+                    + " m.isDeleted = false)")
+    List<Long> findLiveIds(@Param("ids") Collection<Long> ids);
 }

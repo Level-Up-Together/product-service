@@ -13,5 +13,10 @@ public enum ContentType {
     MISSION, // LUT-894: 미션 (제목·설명)
     GUILD_CHAT, // LUT-894: 길드 채팅 메시지
     DM, // LUT-894: 길드 1:1 DM 메시지
-    TOWER_CHAT // LUT-894: 탑 채팅 메시지 (캐시 ID 는 메시지 ID(UUID 문자열)에서 만든 63비트 값)
+    TOWER_CHAT, // LUT-894: 탑 채팅 메시지 (캐시 ID 는 메시지 ID(UUID 문자열)에서 만든 63비트 값)
+    FRIEND_REQUEST, // LUT-938: 받은 친구 요청 메시지 (캐시 ID = friendship.id)
+    GIFT_MESSAGE, // LUT-939: 받은 선물 메시지 (캐시 ID = shop_gift.id)
+    GUILD_INVITATION, // LUT-944: 받은 길드 초대 메시지 (캐시 ID = guild_invitation.id)
+    USER_BIO, // LUT-937: 다른 사람 프로필의 자기소개 (캐시 ID = 유저 ID(UUID 문자열)의 TranslationCacheIds 값)
+    TOWER_NPC_ENTRY // LUT-940: 탑 NPC 입력 받기 공개 글 (캐시 ID = tower_npc_entry.id)
 }

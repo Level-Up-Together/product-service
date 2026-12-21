@@ -16,8 +16,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.towerservice.application.TowerNpcEntryService;
+import io.pinkspider.leveluptogethermvp.towerservice.application.TowerNpcEntryTranslator;
 import io.pinkspider.leveluptogethermvp.towerservice.application.exception.TowerNpcException;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcEntryRandomResponse;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcEntryReportResponse;
@@ -60,6 +62,7 @@ class TowerNpcEntryControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private TowerNpcEntryService entryService;
+    @MockitoBean private TowerNpcEntryTranslator entryTranslator;
     @MockitoBean private io.pinkspider.global.web.ClientIpResolver clientIpResolver;
 
     private static FieldDescriptor[] entryFields(String prefix) {
@@ -194,23 +197,34 @@ class TowerNpcEntryControllerTest {
     @DisplayName(
             "GET /api/v1/tower/npcs/{npcId}/entries/random : 덜 보여 준 글부터 최대 50개 (exclude 로 더 받기)")
     void random() throws Exception {
-        when(entryService.random(3L, 50, List.of(1L, 2L)))
+        TowerNpcEntryRandomResponse picked =
+                new TowerNpcEntryRandomResponse(
+                        List.of(
+                                new TowerNpcEntryView(
+                                        78L,
+                                        "소원",
+                                        null,
+                                        4821,
+                                        "abcd1234abcd1234",
+                                        null,
+                                        false,
+                                        AT,
+                                        null),
+                                new TowerNpcEntryView(
+                                        1L, "첫 쪽지", null, null, null, null, true, AT, null)),
+                        128L);
+        when(entryService.random(3L, 50, List.of(1L, 2L))).thenReturn(picked);
+        // LUT-940: 조회 트랜잭션이 끝난 뒤 글을 읽는 사람 언어로 번역해 싣는다 (첫 글만 번역됨)
+        when(entryTranslator.translate(eq(picked), any()))
                 .thenReturn(
                         new TowerNpcEntryRandomResponse(
                                 List.of(
-                                        new TowerNpcEntryView(
-                                                78L,
-                                                "소원",
-                                                null,
-                                                4821,
-                                                "abcd1234abcd1234",
-                                                null,
-                                                false,
-                                                AT,
-                                                null),
-                                        new TowerNpcEntryView(
-                                                1L, "첫 쪽지", null, null, null, null, true, AT,
-                                                null)),
+                                        picked.entries()
+                                                .get(0)
+                                                .withTranslation(
+                                                        TranslationInfo.translated(
+                                                                "A wish", "ko", "en")),
+                                        picked.entries().get(1)),
                                 128L));
         mockMvc.perform(
                         RestDocumentationRequestBuilders.get(
@@ -221,6 +235,8 @@ class TowerNpcEntryControllerTest {
                 .andExpect(jsonPath("$.value.entries[0].visitor_no").value(4821))
                 .andExpect(jsonPath("$.value.entries[1].is_seed").value(true))
                 .andExpect(jsonPath("$.value.total").value(128))
+                .andExpect(jsonPath("$.value.entries[0].translation.content").value("A wish"))
+                .andExpect(jsonPath("$.value.entries[1].translation").doesNotExist())
                 .andDo(
                         MockMvcRestDocumentationWrapper.document(
                                 "tower-npc-entries-random",
@@ -247,7 +263,40 @@ class TowerNpcEntryControllerTest {
                                                                     .description("글 목록 (덜 보여 준 순)"),
                                                             fieldWithPath("value.total")
                                                                     .description(
-                                                                            "공개 글 전체 수 (시드 포함)")
+                                                                            "공개 글 전체 수 (시드 포함)"),
+                                                            fieldWithPath(
+                                                                            "value.entries[].translation")
+                                                                    .type(JsonFieldType.OBJECT)
+                                                                    .description(
+                                                                            "LUT-940: 본문 번역 (피드와 같은"
+                                                                                + " 모양, 제목 없음) —"
+                                                                                + " Accept-Language·"
+                                                                                + "X-Content-Language"
+                                                                                + " 로 정한 언어, 번역이 꺼져"
+                                                                                + " 있거나 같은 언어면 없음")
+                                                                    .optional(),
+                                                            fieldWithPath(
+                                                                            "value.entries[].translation.content")
+                                                                    .type(JsonFieldType.STRING)
+                                                                    .description("번역문 (번역했을 때만)")
+                                                                    .optional(),
+                                                            fieldWithPath(
+                                                                            "value.entries[].translation.source_locale")
+                                                                    .type(JsonFieldType.STRING)
+                                                                    .description("원문 언어 (모르면 없음)")
+                                                                    .optional(),
+                                                            fieldWithPath(
+                                                                            "value.entries[].translation.target_locale")
+                                                                    .type(JsonFieldType.STRING)
+                                                                    .description("번역한 언어 (번역했을 때만)")
+                                                                    .optional(),
+                                                            fieldWithPath(
+                                                                            "value.entries[].translation.is_translated")
+                                                                    .type(JsonFieldType.BOOLEAN)
+                                                                    .description(
+                                                                            "번역했는가 — 같은 언어·글자 2개"
+                                                                                    + " 미만이면 false")
+                                                                    .optional()
                                                         },
                                                         entryFields("value.entries[]."))))));
     }

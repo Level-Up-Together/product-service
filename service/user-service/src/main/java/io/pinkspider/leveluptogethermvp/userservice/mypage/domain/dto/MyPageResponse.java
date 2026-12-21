@@ -87,6 +87,10 @@ public class MyPageResponse {
     public static class UserInfo {
         private LocalDate startDate;
         private Long daysSinceJoined;
+
+        // 총 출석 — 지금까지 출석한 날의 누적 수(연속이 끊겨도 줄지 않는다). 값은 days_since_joined 와 같다
+        private Long totalAttendanceDays;
+
         private Integer clearedMissionsCount;
 
         // LUT-782: 미션을 한 번이라도 완료했는가 — 웹이 첫 완료 축하를 한 번만 띄우고 분석 is_first 에 쓴다(LUT-784)

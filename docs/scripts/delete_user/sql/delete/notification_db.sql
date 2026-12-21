@@ -1,5 +1,5 @@
 -- notification_db: 알림 + 알림 설정 + FCM 디바이스 토큰
--- 사용법: psql -v ON_ERROR_STOP=1 -v uid="'<USER-UUID>'" -f notification_db.sql
+-- 사용법: psql -v ON_ERROR_STOP=1 -v uid=<USER-UUID> -f notification_db.sql
 
 \echo === notification_db: deleting data for :'uid' ===
 

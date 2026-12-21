@@ -1,7 +1,7 @@
 # ADR-009: WebSocket Redis Pub/Sub Relay
 
 **Date:** 2026-10-12
-**Status:** Accepted (Implemented — 알림 QA-224 2026-07-10, DM LUT-263 2026-07-24, 길드 채팅 LUT-549 2026-10-12 로 전 경로 적용)
+**Status:** Accepted (Implemented — 알림 QA-224 2026-07-10, DM LUT-263 2026-07-24, 길드 채팅 LUT-549 2026-10-12 로 전 경로 적용. 이후 탑 인스턴스 토픽 LUT-632(v1.1.5)도 같은 방식으로 추가)
 **Deciders:** Backend Team
 **Branch:** `epic/v1.1.1` (`0feeb3f1`) + main 핫픽스 cherry-pick (`5e0814aa`)
 
@@ -59,8 +59,9 @@ SimpleBroker 는 **그 JVM 에 붙은 세션만** 안다. `SimpMessagingTemplate
 | 알림 `/user/queue/notifications` | `NotificationRealtimePublisher.publish` → `NotificationRealtimeRelay` | `notification:realtime` | `{user_id, notification}` | `convertAndSendToUser(userId, "/queue/notifications", 봉투)` |
 | DM `/user/queue/dm` · `/dm/read` · `/dm/typing` | `DmRealtimePublisher.publishToUser` → `DmRealtimeRelay` | `chat:dm:realtime` | `{user_id, destination, body}` | `convertAndSendToUser(userId, destination, body)` |
 | 길드 채팅 `/topic/guild/{id}/chat` · `/read` | `GuildChatRealtimePublisher.publishToTopic` → `GuildChatRealtimeRelay` | `chat:guild:realtime` | `{destination, body}` | `/topic/` 접두 검증 후 `convertAndSend(destination, body)` |
+| 탑 인스턴스 `/topic/tower/instances/{id}` (LUT-632 이후 추가) | `TowerRealtimePublisher.publishToInstance` → `TowerRealtimeRelay` | `tower:instance:realtime` | `{destination, body}` | `/topic/tower/instances/` 접두 검증 후 `convertAndSend(destination, body)` |
 
-- 리스너 컨테이너: `ChatRealtimeConfig`(chat 2채널, LUT-549 에서 `DmRealtimeConfig` 를 통합) · `NotificationRealtimeConfig`. 릴레이·컨테이너는 `@Profile("!test")`.
+- 리스너 컨테이너: `ChatRealtimeConfig`(chat 2채널, LUT-549 에서 `DmRealtimeConfig` 를 통합) · `NotificationRealtimeConfig` · `TowerRealtimeConfig`(탑). 릴레이·컨테이너는 `@Profile("!test")`.
 - 퍼블리셔는 활성 트랜잭션이 있으면 **`afterCommit` 에 발행**한다 — 수신 클라이언트가 실시간 이벤트를 받고 재조회했을 때 미커밋 데이터를 놓치지 않게.
 - 릴레이는 body 를 **JSON 문자열 그대로** 보낸다(프론트는 content-type 무관 `JSON.parse`). 브로드캐스트 DTO 는 `@JsonNaming(SnakeCase)` 필수(LUT-395).
 - 대상 세션·구독자가 그 인스턴스에 없으면 SimpleBroker 가 조용히 버린다 — 있는 인스턴스가 전달한다.
@@ -68,7 +69,7 @@ SimpleBroker 는 **그 JVM 에 붙은 세션만** 안다. `SimpMessagingTemplate
 
 ### 유일한 직접 전송 예외
 
-`GuildDirectMessageWebSocketController` 의 **`/queue/dm/errors` — 발신자 본인에게 보내는 에러 에코**. 그 메시지를 보낸 세션은 반드시 현재 인스턴스에 있으므로 릴레이가 필요 없다. 2026-10-29 기준 릴레이 밖의 `convertAndSend*` 호출은 이 한 곳뿐이다.
+`GuildDirectMessageWebSocketController` 의 **`/queue/dm/errors` — 발신자 본인에게 보내는 에러 에코**. 그 메시지를 보낸 세션은 반드시 현재 인스턴스에 있으므로 릴레이가 필요 없다. 2026-12-10 기준으로도 릴레이 밖의 `SimpMessagingTemplate.convertAndSend*` 호출은 이 한 곳뿐이다.
 
 ## Consequences
 
@@ -133,6 +134,7 @@ SimpleBroker 는 **그 JVM 에 붙은 세션만** 안다. `SimpMessagingTemplate
 - `service/src/main/java/io/pinkspider/global/config/WebSocketConfig.java`
 - `service/chat-service/.../chatservice/realtime/` — `DmRealtimePublisher`, `DmRealtimeRelay`, `GuildChatRealtimePublisher`, `GuildChatRealtimeRelay`, `ChatRealtimeConfig`
 - `service/notification-service/.../notificationservice/realtime/` — `NotificationRealtimePublisher`, `NotificationRealtimeRelay`, `NotificationRealtimeConfig`
+- `service/tower-service/.../towerservice/realtime/` — `TowerRealtimePublisher`, `TowerRealtimeRelay`, `TowerRealtimeConfig`
 - 커밋: `9f699549` (QA-224, 2026-07-10) · `58565bc9` (LUT-263, 2026-07-24) · `0feeb3f1` / `5e0814aa` (LUT-549, 2026-10-12)
 - CLAUDE.md "WebSocket 실시간 전파 — Redis 릴레이 필수 (LUT-263/QA-224/LUT-549)"
 

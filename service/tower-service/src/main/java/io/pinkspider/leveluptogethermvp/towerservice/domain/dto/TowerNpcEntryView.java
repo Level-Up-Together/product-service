@@ -1,7 +1,9 @@
 package io.pinkspider.leveluptogethermvp.towerservice.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.towerservice.application.visitor.TowerVisitorTag;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerNpcEntry;
 import java.time.LocalDateTime;
@@ -23,7 +25,48 @@ public record TowerNpcEntryView(
         String userId,
         Boolean isSeed,
         LocalDateTime createdAt,
-        String authorCountryCode) {
+        String authorCountryCode,
+        /** LUT-940: 공개 조회에서만 — 글을 읽는 사람 언어로 번역한 결과(번역하지 않았으면 필드가 없다) */
+        @JsonInclude(JsonInclude.Include.NON_NULL) TranslationInfo translation) {
+
+    /** LUT-940 이전 모양 — 번역 없음(null) */
+    public TowerNpcEntryView(
+            Long entryId,
+            String body,
+            String authorName,
+            Integer visitorNo,
+            String visitorTag,
+            String userId,
+            Boolean isSeed,
+            LocalDateTime createdAt,
+            String authorCountryCode) {
+        this(
+                entryId,
+                body,
+                authorName,
+                visitorNo,
+                visitorTag,
+                userId,
+                isSeed,
+                createdAt,
+                authorCountryCode,
+                null);
+    }
+
+    /** LUT-940: 번역을 실은 사본 */
+    public TowerNpcEntryView withTranslation(TranslationInfo translation) {
+        return new TowerNpcEntryView(
+                entryId,
+                body,
+                authorName,
+                visitorNo,
+                visitorTag,
+                userId,
+                isSeed,
+                createdAt,
+                authorCountryCode,
+                translation);
+    }
 
     /** LUT-905: 작성자 공개 국가(국기 표시를 켠 로그인 작성자만, 아니면 null)까지 */
     public static TowerNpcEntryView from(TowerNpcEntry e, String authorCountryCode) {

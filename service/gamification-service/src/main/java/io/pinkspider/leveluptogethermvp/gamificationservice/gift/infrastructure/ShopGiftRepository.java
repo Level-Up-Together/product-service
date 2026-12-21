@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.gift.infrastructure
 
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.domain.entity.ShopGift;
 import io.pinkspider.leveluptogethermvp.gamificationservice.gift.domain.enums.ShopGiftStatus;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
@@ -33,4 +34,8 @@ public interface ShopGiftRepository
             "SELECT DISTINCT g FROM ShopGift g, ShopGiftFunding f WHERE f.giftId = g.id AND"
                     + " f.purchaseId = :purchaseId ORDER BY g.id ASC")
     List<ShopGift> findFundedByPurchase(@Param("purchaseId") Long purchaseId);
+
+    /** LUT-939: ids 중 있는 선물 ID — 원문 없는 번역문 정리 */
+    @Query("SELECT g.id FROM ShopGift g WHERE g.id IN :ids")
+    List<Long> findExistingIds(@Param("ids") Collection<Long> ids);
 }

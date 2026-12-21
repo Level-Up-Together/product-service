@@ -1,6 +1,8 @@
 package io.pinkspider.leveluptogethermvp.guildservice.application;
 
 import io.pinkspider.global.exception.CustomException;
+import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildPostAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildPostAdminResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildPostCommentAdminPageResponse;
@@ -15,6 +17,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -30,6 +33,7 @@ public class GuildPostAdminInternalService {
     private final GuildRepository guildRepository;
     private final GuildPostRepository guildPostRepository;
     private final GuildPostCommentRepository guildPostCommentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ========== 게시글 ==========
 
@@ -90,6 +94,8 @@ public class GuildPostAdminInternalService {
                                 () -> new CustomException("404", "error.guild.post.not_found"));
         post.delete();
         guildPostRepository.save(post);
+        // LUT-947: 지운 글의 번역문은 커밋 뒤 지운다 (되살리면 다음 조회 때 다시 번역)
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, postId));
         log.info("게시글 삭제: guildId={}, postId={}", guildId, postId);
     }
 
@@ -101,6 +107,8 @@ public class GuildPostAdminInternalService {
                         .orElseThrow(
                                 () -> new CustomException("404", "error.guild.post.not_found"));
         guildPostRepository.delete(post);
+        // LUT-947: 딸린 댓글의 번역문은 원문 없는 번역문 정리가 지운다
+        eventPublisher.publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, postId));
         log.info("게시글 영구 삭제: guildId={}, postId={}", guildId, postId);
     }
 
@@ -184,6 +192,9 @@ public class GuildPostAdminInternalService {
                                 () -> new CustomException("404", "error.guild.comment.not_found"));
         comment.delete();
         guildPostCommentRepository.save(comment);
+        // LUT-947: 지운 댓글의 번역문은 커밋 뒤 지운다
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, commentId));
 
         // 댓글 수 감소
         GuildPost post = guildPostRepository.findById(postId).orElse(null);
@@ -202,6 +213,8 @@ public class GuildPostAdminInternalService {
                         .orElseThrow(
                                 () -> new CustomException("404", "error.guild.comment.not_found"));
         guildPostCommentRepository.delete(comment);
+        eventPublisher.publishEvent(
+                TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, commentId));
         log.info("댓글 영구 삭제: postId={}, commentId={}", postId, commentId);
     }
 

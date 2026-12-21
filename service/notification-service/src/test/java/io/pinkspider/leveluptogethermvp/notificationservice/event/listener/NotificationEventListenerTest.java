@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -46,12 +47,15 @@ import io.pinkspider.global.event.TitleAcquiredEvent;
 import io.pinkspider.global.event.TowerFloorUnlockedEvent;
 import io.pinkspider.global.event.UserLevelUpEvent;
 import io.pinkspider.global.facade.GuildQueryFacade;
+import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationService;
+import io.pinkspider.leveluptogethermvp.notificationservice.application.NotificationTextTranslator;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -73,7 +77,20 @@ class NotificationEventListenerTest {
 
     @Mock private org.springframework.context.MessageSource messageSource;
 
+    @Mock private NotificationTextTranslator textTranslator;
+
     @InjectMocks private NotificationEventListener eventListener;
+
+    /** LUT-941: 기본은 번역하지 않음(받은 글 그대로) — 번역을 보는 테스트만 따로 정한다 */
+    @BeforeEach
+    void identityTranslation() {
+        lenient()
+                .when(textTranslator.translateTitle(any(), any(), any(), any()))
+                .thenAnswer(inv -> inv.getArgument(2));
+        lenient()
+                .when(textTranslator.translateMessage(any(), any(), any(), any()))
+                .thenAnswer(inv -> inv.getArgument(2));
+    }
 
     private static final String REPORTER_ID = "reporter-123";
     private static final String TARGET_USER_ID = "target-user-456";
@@ -200,19 +217,71 @@ class NotificationEventListenerTest {
     @DisplayName("칭호 획득 이벤트 처리")
     class HandleTitleAcquiredTest {
 
-        @Test
-        @DisplayName("칭호 획득 이벤트 발생 시 알림 서비스 호출")
-        void shouldCallNotificationServiceOnTitleAcquired() {
-            TitleAcquiredEvent event =
-                    new TitleAcquiredEvent("user-123", 1L, "전설적인 모험가", "LEGENDARY");
-            eventListener.handleTitleAcquired(event);
+        @SuppressWarnings("unchecked")
+        private Function<Locale, Object[]> captureLocalizedArgs() {
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
             verify(notificationService)
-                    .sendNotification(
+                    .sendLocalizedNotification(
                             eq("user-123"),
                             eq(NotificationType.TITLE_ACQUIRED),
                             eq(1L),
                             eq("rarity:LEGENDARY"),
-                            eq("전설적인 모험가"));
+                            captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("칭호 이름은 어드민에 등록된 받는 사람 언어의 이름으로 나간다")
+        void shouldUseRecipientLocaleTitleName() {
+            TitleAcquiredEvent event =
+                    new TitleAcquiredEvent(
+                            "user-123",
+                            1L,
+                            "응원단",
+                            "Cheer Squad",
+                            "فريق التشجيع",
+                            "応援団",
+                            "啦啦队",
+                            "LEGENDARY");
+
+            eventListener.handleTitleAcquired(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("응원단");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Cheer Squad");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("応援団");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))).containsExactly("فريق التشجيع");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("啦啦队");
+        }
+
+        @Test
+        @DisplayName("그 언어 이름이 어드민에 비어 있으면 대표 이름(한국어)으로 나간다")
+        void shouldFallBackToDefaultTitleName() {
+            TitleAcquiredEvent event =
+                    new TitleAcquiredEvent(
+                            "user-123", 1L, "응원단", "Cheer Squad", null, " ", null, "LEGENDARY");
+
+            eventListener.handleTitleAcquired(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Cheer Squad");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("응원단");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))).containsExactly("응원단");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("응원단");
+        }
+
+        @Test
+        @DisplayName("언어별 이름이 없는 예전 이벤트는 대표 이름으로 나간다")
+        void shouldUseDefaultNameForLegacyEvent() {
+            TitleAcquiredEvent event =
+                    new TitleAcquiredEvent("user-123", 1L, "전설적인 모험가", "LEGENDARY");
+
+            eventListener.handleTitleAcquired(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("전설적인 모험가");
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("전설적인 모험가");
         }
 
         @Test
@@ -222,12 +291,12 @@ class NotificationEventListenerTest {
                     new TitleAcquiredEvent("user-123", 1L, "전설적인 모험가", "LEGENDARY");
             doThrow(new RuntimeException("알림 전송 실패"))
                     .when(notificationService)
-                    .sendNotification(
+                    .sendLocalizedNotification(
                             anyString(),
                             eq(NotificationType.TITLE_ACQUIRED),
                             anyLong(),
                             anyString(),
-                            anyString());
+                            any(Function.class));
             eventListener.handleTitleAcquired(event);
         }
     }
@@ -301,19 +370,70 @@ class NotificationEventListenerTest {
     @DisplayName("업적 달성 이벤트 처리")
     class HandleAchievementCompletedTest {
 
-        @Test
-        @DisplayName("업적 달성 이벤트 발생 시 알림 서비스 호출")
-        void shouldCallNotificationServiceOnAchievementCompleted() {
-            AchievementCompletedEvent event =
-                    new AchievementCompletedEvent("user-123", 1L, "첫 미션 완료");
-            eventListener.handleAchievementCompleted(event);
+        @SuppressWarnings("unchecked")
+        private Function<Locale, Object[]> captureLocalizedArgs() {
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
             verify(notificationService)
-                    .sendNotification(
+                    .sendLocalizedNotification(
                             eq("user-123"),
                             eq(NotificationType.ACHIEVEMENT_COMPLETED),
                             eq(1L),
                             isNull(),
-                            eq("첫 미션 완료"));
+                            captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("업적 이름은 어드민에 등록된 받는 사람 언어의 이름으로 나간다")
+        void shouldUseRecipientLocaleAchievementName() {
+            AchievementCompletedEvent event =
+                    new AchievementCompletedEvent(
+                            "user-123",
+                            1L,
+                            "좋아요 50개 주기",
+                            "Give 50 Likes",
+                            "أعطِ 50 إعجابًا",
+                            "いいねを50回送る",
+                            "点赞50次");
+
+            eventListener.handleAchievementCompleted(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("좋아요 50개 주기");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Give 50 Likes");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("いいねを50回送る");
+            assertThat(args.apply(Locale.forLanguageTag("ar"))).containsExactly("أعطِ 50 إعجابًا");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("点赞50次");
+        }
+
+        @Test
+        @DisplayName("언어별 이름이 없으면 대표 이름(한국어)으로 나간다")
+        void shouldFallBackToDefaultAchievementName() {
+            AchievementCompletedEvent event =
+                    new AchievementCompletedEvent("user-123", 1L, "첫 미션 완료");
+
+            eventListener.handleAchievementCompleted(event);
+
+            Function<Locale, Object[]> args = captureLocalizedArgs();
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("첫 미션 완료");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))).containsExactly("첫 미션 완료");
+        }
+
+        @Test
+        @DisplayName("알림 서비스 실패해도 예외를 던지지 않음")
+        void shouldNotThrowExceptionOnNotificationFailure() {
+            AchievementCompletedEvent event =
+                    new AchievementCompletedEvent("user-123", 1L, "첫 미션 완료");
+            doThrow(new RuntimeException("알림 전송 실패"))
+                    .when(notificationService)
+                    .sendLocalizedNotification(
+                            anyString(),
+                            eq(NotificationType.ACHIEVEMENT_COMPLETED),
+                            anyLong(),
+                            isNull(),
+                            any(Function.class));
+            eventListener.handleAchievementCompleted(event);
         }
     }
 
@@ -1676,6 +1796,299 @@ class NotificationEventListenerTest {
 
             Function<Locale, Object[]> args = captureArgs(NotificationType.GIFT_REVOKED, 503L);
             assertThat(args.apply(Locale.ENGLISH)).containsExactly("");
+        }
+    }
+
+    // ==================== 알림 문장 안 사용자 글 번역 (LUT-941) ====================
+
+    @Nested
+    @DisplayName("LUT-941: 끼워 넣는 사용자 글을 받는 사람 언어로")
+    class TranslateUserTextTest {
+
+        @Test
+        @DisplayName("길드 공지: 게시글 제목을 멤버마다 그 사람 언어로 번역해 넣는다")
+        void bulletin_translatesPostTitle() {
+            when(notificationService.recipientLocale("member-1")).thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateTitle(
+                            ContentType.GUILD_POST, 10L, "중요 공지사항", Locale.ENGLISH))
+                    .thenReturn("Important notice");
+
+            eventListener.handleGuildBulletinCreated(
+                    new GuildBulletinCreatedEvent(
+                            "author-123", List.of("member-1"), 1L, "테스트 길드", 10L, "중요 공지사항"));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq("member-1"),
+                            eq(NotificationType.GUILD_BULLETIN),
+                            eq(10L),
+                            isNull(),
+                            eq("테스트 길드"),
+                            eq("Important notice"),
+                            eq("1"));
+        }
+
+        @Test
+        @DisplayName("DM: 본문 전체를 번역한 뒤 미리보기 길이(30자 + ...)로 자른다")
+        void dm_translatesThenTruncates() {
+            when(notificationService.recipientLocale(MEMBER_ID_1)).thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateMessage(
+                            ContentType.DM, 77L, "오늘 저녁에 같이 달리기 할래요?", Locale.ENGLISH))
+                    .thenReturn("Do you want to go running together this evening?");
+
+            eventListener.handleGuildDirectMessage(
+                    new GuildDirectMessageEvent(
+                            SENDER_ID,
+                            "발송자닉네임",
+                            5L,
+                            9L,
+                            77L,
+                            "오늘 저녁에 같이 달리기 할래요?",
+                            MEMBER_ID_1,
+                            LocalDateTime.now()));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_1),
+                            eq(NotificationType.GUILD_DM),
+                            eq(77L),
+                            isNull(),
+                            eq("발송자닉네임"),
+                            eq("Do you want to go running toge..."),
+                            eq("5"),
+                            eq(SENDER_ID));
+        }
+
+        @Test
+        @DisplayName("길드 초대: 길드 이름을 받는 사람 언어로")
+        void invite_translatesGuildName() {
+            when(notificationService.recipientLocale(INVITEE_ID)).thenReturn(Locale.JAPANESE);
+            when(textTranslator.translateTitle(ContentType.GUILD, 3L, "새벽 러닝 크루", Locale.JAPANESE))
+                    .thenReturn("夜明けランニングクルー");
+
+            eventListener.handleGuildInvitation(
+                    new GuildInvitationEvent(
+                            GUILD_MASTER_ID, INVITEE_ID, "마스터닉네임", 3L, "새벽 러닝 크루", 44L));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(INVITEE_ID),
+                            eq(NotificationType.GUILD_INVITE),
+                            eq(44L),
+                            isNull(),
+                            eq("마스터닉네임"),
+                            eq("夜明けランニングクルー"));
+        }
+
+        @Test
+        @DisplayName("미션 댓글: 미션 이름을 받는 사람 언어로")
+        void missionComment_translatesTitle() {
+            when(notificationService.recipientLocale(MISSION_CREATOR_ID))
+                    .thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateTitle(ContentType.MISSION, 8L, "아침 운동", Locale.ENGLISH))
+                    .thenReturn("Morning workout");
+
+            eventListener.handleMissionComment(
+                    new MissionCommentEvent(
+                            TARGET_USER_ID,
+                            MISSION_CREATOR_ID,
+                            "댓글작성자닉네임",
+                            8L,
+                            "아침 운동",
+                            LocalDateTime.now()));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MISSION_CREATOR_ID),
+                            eq(NotificationType.COMMENT_ON_MY_MISSION),
+                            eq(8L),
+                            isNull(),
+                            eq("댓글작성자닉네임"),
+                            eq("Morning workout"));
+        }
+
+        @Test
+        @DisplayName("선물: 메시지를 받는 사람 언어로 번역해 꼬리에 넣는다")
+        void gift_translatesMessage() {
+            when(notificationService.recipientLocale("recipient-1")).thenReturn(Locale.ENGLISH);
+            when(textTranslator.translateMessage(
+                            ContentType.GIFT_MESSAGE, 501L, "생일 축하해", Locale.ENGLISH))
+                    .thenReturn("Happy birthday");
+
+            eventListener.handleShopGiftReceived(
+                    new io.pinkspider.global.event.ShopGiftReceivedEvent(
+                            "recipient-1",
+                            501L,
+                            "sender-1",
+                            "보낸이",
+                            7L,
+                            "별빛 날개",
+                            "Starlight Wings",
+                            null,
+                            null,
+                            "생일 축하해"));
+
+            ArgumentCaptor<Function<Locale, Object[]>> captor =
+                    ArgumentCaptor.forClass(Function.class);
+            verify(notificationService)
+                    .sendLocalizedNotification(
+                            eq("recipient-1"),
+                            eq(NotificationType.GIFT_RECEIVED),
+                            eq(501L),
+                            isNull(),
+                            captor.capture());
+            assertThat(captor.getValue().apply(Locale.ENGLISH)[2])
+                    .isEqualTo(" \u201CHappy birthday\u201D");
+        }
+
+        @Test
+        @DisplayName("미리보기: 번역문이 없으면 이벤트의 미리보기, 30자를 넘으면 자른다")
+        void previewOf() {
+            assertThat(NotificationEventListener.previewOf(null, "원래 미리보기")).isEqualTo("원래 미리보기");
+            assertThat(NotificationEventListener.previewOf(" ", "원래 미리보기")).isEqualTo("원래 미리보기");
+            assertThat(NotificationEventListener.previewOf("short", "x")).isEqualTo("short");
+            assertThat(NotificationEventListener.previewOf("a".repeat(31), "x"))
+                    .isEqualTo("a".repeat(30) + "...");
+        }
+    }
+
+    @Nested
+    @DisplayName("길드 마스터 자동 승계 알림 (LUT-969)")
+    class GuildMasterSuccessionTest {
+
+        private static final Long GUILD_ID = 77L;
+        private static final String NEW_MASTER_ID = "new-master-400";
+
+        private io.pinkspider.global.event.GuildMasterSucceededEvent succeeded(
+                String nickname, List<String> memberIds) {
+            return new io.pinkspider.global.event.GuildMasterSucceededEvent(
+                    NEW_MASTER_ID,
+                    nickname,
+                    GUILD_MASTER_ID,
+                    GUILD_ID,
+                    "새벽 러닝",
+                    memberIds,
+                    "INACTIVE");
+        }
+
+        @Test
+        @DisplayName("예고: 오래 출석하지 않은 마스터에게 길드 이름(원문)과 남은 일수를 넘겨 알린다")
+        void changeNotice_notifiesMaster() {
+            eventListener.handleGuildMasterChangeNotice(
+                    new io.pinkspider.global.event.GuildMasterChangeNoticeEvent(
+                            GUILD_MASTER_ID, GUILD_ID, "새벽 러닝", 7));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(GUILD_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_CHANGE_NOTICE),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("새벽 러닝"),
+                            eq("7"));
+            // 자기 길드 이름은 번역하지 않는다
+            verify(textTranslator, never()).translateTitle(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("승계: 새 마스터에게 한 건, 나머지 길드원에게 한 건씩 — 길드 이름은 받는 사람 언어로 바꾼다")
+        void succeeded_notifiesNewMasterAndMembers() {
+            // 받는 사람마다 언어를 묻는다 — 한 사람만 영어, 나머지는 정해 두지 않는다(그래서 lenient)
+            lenient()
+                    .when(notificationService.recipientLocale(MEMBER_ID_1))
+                    .thenReturn(java.util.Locale.ENGLISH);
+            lenient()
+                    .when(
+                            textTranslator.translateTitle(
+                                    eq(io.pinkspider.global.translation.enums.ContentType.GUILD),
+                                    eq(GUILD_ID),
+                                    eq("새벽 러닝"),
+                                    eq(java.util.Locale.ENGLISH)))
+                    .thenReturn("Dawn Running");
+
+            // 목록에 새 마스터가 섞여 와도 길드원 알림은 보내지 않는다
+            eventListener.handleGuildMasterSucceeded(
+                    succeeded("밥", List.of(MEMBER_ID_1, NEW_MASTER_ID, MEMBER_ID_2)));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_ASSIGNED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("새벽 러닝"));
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_1),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("밥"),
+                            eq("Dawn Running"));
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_2),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("밥"),
+                            eq("새벽 러닝"));
+            verify(notificationService, never())
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            any(),
+                            any(),
+                            any(),
+                            any());
+        }
+
+        @Test
+        @DisplayName("승계: 새 마스터 닉네임을 못 읽었거나 알릴 길드원 목록이 없으면 새 마스터에게만 알린다")
+        void succeeded_withoutNicknameOrMembers_notifiesNewMasterOnly() {
+            eventListener.handleGuildMasterSucceeded(succeeded(null, List.of(MEMBER_ID_1)));
+            eventListener.handleGuildMasterSucceeded(succeeded(" ", List.of(MEMBER_ID_1)));
+            eventListener.handleGuildMasterSucceeded(succeeded("밥", null));
+
+            verify(notificationService, times(3))
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_ASSIGNED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("새벽 러닝"));
+            verify(notificationService, never())
+                    .sendNotification(
+                            any(),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            any(),
+                            any(),
+                            any(),
+                            any());
+        }
+
+        @Test
+        @DisplayName("승계: 새 마스터 알림이 실패해도 길드원 알림은 보낸다")
+        void succeeded_newMasterFailure_stillNotifiesMembers() {
+            doThrow(new RuntimeException("push down"))
+                    .when(notificationService)
+                    .sendNotification(
+                            eq(NEW_MASTER_ID),
+                            eq(NotificationType.GUILD_MASTER_ASSIGNED),
+                            any(),
+                            any(),
+                            any());
+
+            eventListener.handleGuildMasterSucceeded(succeeded("밥", List.of(MEMBER_ID_1)));
+
+            verify(notificationService)
+                    .sendNotification(
+                            eq(MEMBER_ID_1),
+                            eq(NotificationType.GUILD_MASTER_CHANGED),
+                            eq(GUILD_ID),
+                            isNull(),
+                            eq("밥"),
+                            eq("새벽 러닝"));
         }
     }
 }

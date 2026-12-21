@@ -50,7 +50,7 @@ xxxDataSource ──▶ xxxFlywayMigration (initMethod=migrate, classpath:db/mig
 
 - `application.yml` `spring.flyway.enabled: false`.
 - 래퍼 `global/config/datasource/flyway/FlywayMigration` + 설정 `FlywayMigrationProperties`(`app.flyway.enabled` 기본 false, `app.flyway.baseline-version` 기본 `1.1.3.7`).
-- 9개 `XxxDataSourceConfig`(user·mission·guild·chat·meta·feed·notification·gamification·stats)가 각각 `xxxFlywayMigration` 빈을 등록하고 `xxxEntityManagerFactory` 가 `@DependsOn` 한다. stats 는 같은 날 LUT-598 로 9번째가 됐다.
+- 10개 `XxxDataSourceConfig`(user·mission·guild·chat·meta·feed·notification·gamification·stats·tower)가 각각 `xxxFlywayMigration` 빈을 등록하고 `xxxEntityManagerFactory` 가 `@DependsOn` 한다. stats 는 같은 날 LUT-598 로 9번째가 됐고, tower 는 v1.1.5(LUT-629)에서 10번째가 됐다.
 - `validate` 는 유지한다 — Flyway 뒤의 마지막 안전망.
 
 | Flyway 옵션 | 값 | 이유 |
@@ -61,7 +61,7 @@ xxxDataSource ──▶ xxxFlywayMigration (initMethod=migrate, classpath:db/mig
 | `outOfOrder` | `false` | 적용된 최고 버전보다 낮은 새 파일 거부 |
 | `failOnMissingLocations` | `false` | 아직 파일이 없는 폴더 허용 |
 
-`enabled=false` 면 Flyway 객체를 만들지 않고 DataSource 에도 접속하지 않는다. 9개 DataSourceConfig 는 `@Profile("!test & !push-test")` 라 테스트에는 아예 뜨지 않는다.
+`enabled=false` 면 Flyway 객체를 만들지 않고 DataSource 에도 접속하지 않는다. 10개 DataSourceConfig 는 `@Profile("!test & !push-test")` 라 테스트에는 아예 뜨지 않는다.
 
 ### 파일 규칙
 
@@ -98,9 +98,9 @@ xxxDataSource ──▶ xxxFlywayMigration (initMethod=migrate, classpath:db/mig
 
 ### Negative
 
-- **설정이 9배**: Flyway 빈·폴더·이력 표가 DB 마다 있다. 새 DB 를 추가할 때 손댈 곳이 늘었다(폴더, 네이밍 테스트 목록, Flyway 빈 + `@DependsOn`, 배선 테스트 목록).
+- **설정이 DB 수만큼(지금 10배)**: Flyway 빈·폴더·이력 표가 DB 마다 있다. 새 DB 를 추가할 때 손댈 곳이 늘었다(폴더, 네이밍 테스트 목록, Flyway 빈 + `@DependsOn`, 배선 테스트 목록).
 - **Flyway SQL 은 테스트에서 실행되지 않는다** (테스트는 H2 + create-drop). dev 배포가 첫 실검증이다.
-- **DB 간 순서는 Flyway 가 모른다.** 9개 빈 사이 실행 순서를 보장하지 않으므로 DB 간 의존은 설계로 피해야 한다.
+- **DB 간 순서는 Flyway 가 모른다.** 10개 빈 사이 실행 순서를 보장하지 않으므로 DB 간 의존은 설계로 피해야 한다.
 - **두 갈래 유지**: 큰 데이터 보정은 여전히 SQL 레포 + 수동이다. `admin_db` 도 v1.1.3 까지는 SQL 레포였고, v1.1.4 부터 admin-service 자체 Flyway 다(LUT-676). v1.1.3 은 prod Flyway 가 꺼져 있어 V008~V012 가 두 레포에 같은 내용으로 존재했다.
 - **기동 실패 반경**: 마이그레이션이 실패하면 서버가 뜨지 않는다. 롤링 배포가 EC2 #1 에서 멈추고 #2 는 옛 코드로 남는다.
 
@@ -111,7 +111,7 @@ xxxDataSource ──▶ xxxFlywayMigration (initMethod=migrate, classpath:db/mig
 | 적용된 파일 수정 → checksum 불일치로 기동 실패 | "적용된 파일은 고치지 않는다" 규칙 + `validateOnMigrate` 로 즉시 드러남 |
 | 롤링 배포 중 옛 코드 + 새 스키마 공존 | 추가만 허용. 이름 변경·삭제는 "추가 → 배포 → 다음 릴리스 삭제" (v1.1.3 V005 RENAME 이 롤링 창에서 옛 프로세스 오류 15건을 낸 사례) |
 | baseline 을 낮게 잡아 수동 적용분 재실행 | prod baseline 을 classpath 최고 파일(1.1.3.12)로. 파일은 `IF NOT EXISTS` 등으로 멱등하게 작성 |
-| DataSourceConfig 배선 실수(`@Primary` 유실 등)를 컨텍스트 테스트가 못 잡음 | `DataSourceConfigWiringTest` 리플렉션 가드. ⚠ 2026-10-29 현재 목록에 `StatsDataSourceConfig` 미포함 |
+| DataSourceConfig 배선 실수(`@Primary` 유실 등)를 컨텍스트 테스트가 못 잡음 | `DataSourceConfigWiringTest` 리플렉션 가드. 2026-12-10 현재 목록은 `StatsDataSourceConfig`·`TowerDataSourceConfig` 를 포함한 10개 |
 | local 이 공유 dev DB 에 다른 브랜치 파일을 먼저 적용 | local `enabled: false` — dev DB 는 dev 서버 배포만 적용 |
 | 큰 보정이 기동 시 자동 실행돼 배포를 막음 | 범위 규칙으로 Flyway 에서 제외, 런북 수동 단계 유지 |
 | 캐시되는 엔티티에 컬럼 추가 시 스테일 캐시(LUT-534) | Flyway 범위 밖 — 배포 직후 evict 를 런북 단계로 |

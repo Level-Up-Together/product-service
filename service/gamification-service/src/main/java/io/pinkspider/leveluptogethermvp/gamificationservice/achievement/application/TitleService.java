@@ -399,6 +399,10 @@ public class TitleService {
                             userId,
                             title.getId(),
                             title.getDisplayName(),
+                            title.getNameEn(),
+                            title.getNameAr(),
+                            title.getNameJa(),
+                            title.getNameZh(),
                             title.getRarity().name()));
         }
 

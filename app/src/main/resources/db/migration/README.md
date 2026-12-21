@@ -5,13 +5,13 @@
 
 ## 폴더 = DB
 
-`user` `mission` `guild` `chat` `meta` `feed` `notification` `gamification` `stats`(LUT-598, 지표 집계 전용 신설 DB) — 각 `XxxDataSourceConfig` 의 `xxxFlywayMigration` 빈이 읽는다.
+`user` `mission` `guild` `chat` `meta` `feed` `notification` `gamification` `stats`(LUT-598, 지표 집계 전용 신설 DB) `tower`(LUT-629, 레벨업 탑) — 각 `XxxDataSourceConfig` 의 `xxxFlywayMigration` 빈이 읽는다.
 
 ## 파일 이름
 
 ```
 V<major>_<minor>_<patch>_<seq3>__<ticket>_<desc>.sql
-V1_1_4_001__lut600_add_mission_tag.sql      → 버전 1.1.4.1
+user/V1_2_1_001__lut950_terms_multilingual.sql   → 버전 1.2.1.1
 ```
 
 - 릴리스 번호가 앞이라 번호가 릴리스를 넘어도 계속 커진다 (Flyway 는 되돌아가는 번호를 거부한다)

@@ -88,9 +88,10 @@ class SchedulerLockCoverageTest {
         scanner.addIncludeFilter(new AnnotationTypeFilter(Component.class));
 
         List<Method> result = new ArrayList<>();
-        // 프로젝트의 모든 패키지를 스캔
+        // 프로젝트의 모든 패키지를 스캔 — 서비스 패키지(io.pinkspider.leveluptogethermvp)만 보면
+        // global 아래 스케줄러(TranslationOrphanCleanupScheduler)가 빠진다
         Set<org.springframework.beans.factory.config.BeanDefinition> components =
-                scanner.findCandidateComponents("io.pinkspider.leveluptogethermvp");
+                scanner.findCandidateComponents("io.pinkspider");
 
         for (org.springframework.beans.factory.config.BeanDefinition component : components) {
             String className = component.getBeanClassName();
@@ -112,8 +113,7 @@ class SchedulerLockCoverageTest {
             MetadataReaderFactory metadataReaderFactory = new SimpleMetadataReaderFactory();
             Resource[] resources =
                     ResourcePatternUtils.getResourcePatternResolver(null)
-                            .getResources(
-                                    "classpath*:io/pinkspider/leveluptogethermvp/**/*Scheduler.class");
+                            .getResources("classpath*:io/pinkspider/**/*Scheduler.class");
             for (Resource resource : resources) {
                 try {
                     MetadataReader reader = metadataReaderFactory.getMetadataReader(resource);

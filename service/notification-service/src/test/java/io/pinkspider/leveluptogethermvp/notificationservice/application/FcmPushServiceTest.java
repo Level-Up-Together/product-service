@@ -16,7 +16,10 @@ import com.google.firebase.messaging.BatchResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
+import com.google.firebase.messaging.MessagingErrorCode;
+import com.google.firebase.messaging.SendResponse;
 import com.google.firebase.messaging.TopicManagementResponse;
+import io.pinkspider.global.messaging.PushMetrics;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.dto.PushMessageRequest;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken;
 import io.pinkspider.leveluptogethermvp.notificationservice.domain.entity.DeviceToken.DeviceType;
@@ -42,6 +45,8 @@ class FcmPushServiceTest {
     @Mock private DeviceTokenRepository deviceTokenRepository;
 
     @Mock private NotificationRepository notificationRepository;
+
+    @Mock private PushMetrics pushMetrics;
 
     @InjectMocks private FcmPushService fcmPushService;
 
@@ -108,6 +113,7 @@ class FcmPushServiceTest {
             verify(firebaseMessaging).send(any(Message.class));
             // LUT-891: 카운터 +1 이 아니라 미읽음 수로 맞춘다
             assertThat(testDeviceToken.getBadgeCount()).isEqualTo(3);
+            verify(pushMetrics).fcmSent(1);
         }
 
         @Test
@@ -167,7 +173,8 @@ class FcmPushServiceTest {
         @DisplayName("Firebase 가 없으면 아무것도 하지 않는다 (미읽음도 세지 않음)")
         void sendToUser_firebaseMissing_skips() {
             FcmPushService withoutFirebase =
-                    new FcmPushService(null, deviceTokenRepository, notificationRepository);
+                    new FcmPushService(
+                            null, deviceTokenRepository, notificationRepository, pushMetrics);
 
             withoutFirebase.sendToUser(testUserId, testRequest);
 
@@ -326,6 +333,7 @@ class FcmPushServiceTest {
             // LUT-891: 유저마다 자기 미읽음 수 — 미읽음이 없는 유저(결과에 없음)는 0
             assertThat(testDeviceToken.getBadgeCount()).isEqualTo(4);
             assertThat(secondUserToken.getBadgeCount()).isZero();
+            verify(pushMetrics).fcmSent(2);
         }
 
         @Test
@@ -407,6 +415,7 @@ class FcmPushServiceTest {
             verify(firebaseMessaging).send(captor.capture());
             assertThat(apsBadge(captor.getValue())).isNull();
             verify(notificationRepository, never()).countUnreadByUserId(any());
+            verify(pushMetrics).fcmSent(1);
         }
 
         @Test
@@ -422,6 +431,8 @@ class FcmPushServiceTest {
             // when & then - FirebaseMessagingException is caught internally, not rethrown
             assertThatCode(() -> fcmPushService.sendToTopic(topic, testRequest))
                     .doesNotThrowAnyException();
+            // LUT-931: 오류 코드를 모르면 UNKNOWN 라벨
+            verify(pushMetrics).fcmFailed(PushMetrics.UNKNOWN_CODE);
         }
     }
 
@@ -482,6 +493,115 @@ class FcmPushServiceTest {
 
             // then
             verify(firebaseMessaging).unsubscribeFromTopic(any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("FCM 전송 실패 지표 (LUT-931)")
+    class FcmFailureMetricsTest {
+
+        private FirebaseMessagingException fcmError(MessagingErrorCode code) {
+            FirebaseMessagingException e =
+                    org.mockito.Mockito.mock(FirebaseMessagingException.class);
+            when(e.getMessagingErrorCode()).thenReturn(code);
+            return e;
+        }
+
+        @Test
+        @DisplayName("단일 전송 실패는 오류 코드로 세고, 무효 토큰은 비활성화한다")
+        void sendToUser_invalidToken_countsAndDeactivates() throws Exception {
+            when(deviceTokenRepository.findByUserIdAndIsActiveTrue(testUserId))
+                    .thenReturn(List.of(testDeviceToken));
+            FirebaseMessagingException e = fcmError(MessagingErrorCode.UNREGISTERED);
+            when(firebaseMessaging.send(any(Message.class))).thenThrow(e);
+
+            fcmPushService.sendToUser(testUserId, testRequest);
+
+            verify(pushMetrics).fcmFailed("UNREGISTERED");
+            verify(pushMetrics, never()).fcmSent(1);
+            assertThat(testDeviceToken.getIsActive()).isFalse();
+        }
+
+        @Test
+        @DisplayName("일시 오류는 오류 코드로 세고 토큰은 그대로 둔다")
+        void sendToUser_transientError_countsOnly() throws Exception {
+            when(deviceTokenRepository.findByUserIdAndIsActiveTrue(testUserId))
+                    .thenReturn(List.of(testDeviceToken));
+            FirebaseMessagingException e = fcmError(MessagingErrorCode.INTERNAL);
+            when(firebaseMessaging.send(any(Message.class))).thenThrow(e);
+
+            fcmPushService.sendToUser(testUserId, testRequest);
+
+            verify(pushMetrics).fcmFailed("INTERNAL");
+            assertThat(testDeviceToken.getIsActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("묶음 전송은 성공 건수와 실패 응답의 오류 코드를 센다 (예외 없는 실패는 코드 없음)")
+        void sendToUsers_partialFailure_countsEach() throws Exception {
+            DeviceToken second =
+                    DeviceToken.builder()
+                            .userId("u2")
+                            .fcmToken("t2")
+                            .deviceType(DeviceType.ANDROID)
+                            .isActive(true)
+                            .build();
+            DeviceToken third =
+                    DeviceToken.builder()
+                            .userId("u3")
+                            .fcmToken("t3")
+                            .deviceType(DeviceType.ANDROID)
+                            .isActive(true)
+                            .build();
+            List<String> userIds = List.of(testUserId, "u2", "u3");
+            when(deviceTokenRepository.findActiveTokensByUserIds(userIds))
+                    .thenReturn(List.of(testDeviceToken, second, third));
+            when(notificationRepository.countUnreadByUserIds(any())).thenReturn(List.of());
+
+            SendResponse ok = org.mockito.Mockito.mock(SendResponse.class);
+            when(ok.isSuccessful()).thenReturn(true);
+            SendResponse unavailable = org.mockito.Mockito.mock(SendResponse.class);
+            when(unavailable.isSuccessful()).thenReturn(false);
+            FirebaseMessagingException e = fcmError(MessagingErrorCode.UNAVAILABLE);
+            when(unavailable.getException()).thenReturn(e);
+            SendResponse noException = org.mockito.Mockito.mock(SendResponse.class);
+            when(noException.isSuccessful()).thenReturn(false);
+            when(noException.getException()).thenReturn(null);
+
+            BatchResponse batch = org.mockito.Mockito.mock(BatchResponse.class);
+            when(batch.getSuccessCount()).thenReturn(1);
+            when(batch.getResponses()).thenReturn(List.of(ok, unavailable, noException));
+            when(firebaseMessaging.sendEach(any())).thenReturn(batch);
+
+            fcmPushService.sendToUsers(userIds, testRequest);
+
+            verify(pushMetrics).fcmSent(1);
+            verify(pushMetrics).fcmFailed("UNAVAILABLE");
+            verify(pushMetrics).fcmFailed(null);
+            assertThat(second.getIsActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("묶음 전송 자체가 실패하면 메시지 수만큼 실패로 센다")
+        void sendToUsers_wholeBatchFailure_countsEveryMessage() throws Exception {
+            DeviceToken second =
+                    DeviceToken.builder()
+                            .userId("u2")
+                            .fcmToken("t2")
+                            .deviceType(DeviceType.ANDROID)
+                            .isActive(true)
+                            .build();
+            List<String> userIds = List.of(testUserId, "u2");
+            when(deviceTokenRepository.findActiveTokensByUserIds(userIds))
+                    .thenReturn(List.of(testDeviceToken, second));
+            when(notificationRepository.countUnreadByUserIds(any())).thenReturn(List.of());
+            FirebaseMessagingException e = fcmError(MessagingErrorCode.QUOTA_EXCEEDED);
+            when(firebaseMessaging.sendEach(any())).thenThrow(e);
+
+            fcmPushService.sendToUsers(userIds, testRequest);
+
+            verify(pushMetrics, times(2)).fcmFailed("QUOTA_EXCEEDED");
+            verify(pushMetrics, never()).fcmSent(org.mockito.ArgumentMatchers.anyInt());
         }
     }
 }

@@ -228,10 +228,19 @@ firebase:
 
 # mission.execution 설정은 MissionExecutionProperties.java 기본값 사용
 
+# LUT-969: 테스트에서는 길드 마스터 자동 승계 스케줄러를 돌리지 않는다 — 통합 테스트가 배치를 직접 부른다
+guild:
+  master-succession:
+    enabled: false
+
 app:
   # LUT-924: 테스트에서는 방어권 배치 스케줄러를 돌리지 않는다 — 통합 테스트가 배치를 직접 부르고, 그 사이에 스케줄러가 끼어들면 결과가 흔들린다
   practice-shield:
     batch:
+      enabled: false
+  # LUT-947: 원문 없는 번역문 정리 스케줄러도 끈다 — 통합 테스트가 정리를 직접 부른다
+  translation:
+    orphan-cleanup:
       enabled: false
   admin:
     api-url: http://localhost:8080

@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.guildservice.infrastructure;
 import io.pinkspider.global.translation.dto.SourceTextRow;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildPost;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildPostType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -127,4 +128,10 @@ public interface GuildPostRepository extends JpaRepository<GuildPost, Long> {
             "UPDATE GuildPost p SET p.sourceLocale = :sourceLocale WHERE p.id IN :ids AND"
                     + " p.sourceLocale IS NULL")
     int fillSourceLocale(@Param("sourceLocale") String sourceLocale, @Param("ids") List<Long> ids);
+
+    /** LUT-947: ids 중 지워지지 않은 길드 글 ID — 원문 없는 번역문 정리 */
+    @Query(
+            "SELECT p.id FROM GuildPost p WHERE p.id IN :ids AND (p.isDeleted IS NULL OR"
+                    + " p.isDeleted = false)")
+    List<Long> findLiveIds(@Param("ids") Collection<Long> ids);
 }

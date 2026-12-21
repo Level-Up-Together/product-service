@@ -148,16 +148,27 @@ class UserTermsServiceTest {
             // given
             TermAgreementsByUserResponseDto agreement = createMockTermAgreement("1", "이용약관", true);
 
-            when(termsService.getTermAgreementsByUser(TEST_USER_ID)).thenReturn(List.of(agreement));
+            when(termsService.getTermAgreementsByUser(TEST_USER_ID, "ja"))
+                    .thenReturn(List.of(agreement));
 
             // when
             List<TermAgreementsByUserResponseDto> result =
-                    userTermsService.getTermAgreementsByUser(TEST_USER_ID);
+                    userTermsService.getTermAgreementsByUser(TEST_USER_ID, "ja");
 
             // then
             assertThat(result).hasSize(1);
-            verify(termsService).getTermAgreementsByUser(TEST_USER_ID);
+            verify(termsService).getTermAgreementsByUser(TEST_USER_ID, "ja");
         }
+    }
+
+    @Test
+    @DisplayName("LUT-950: 언어를 넘기면 그 언어로 최근 약관 목록을 조회한다")
+    void getRecentAllTerms_withLocale() {
+        RecentTermsResponseDto term = createMockRecentTerms("1", "이용약관", true);
+        when(termsService.getRecentAllTerms("en")).thenReturn(List.of(term));
+
+        assertThat(userTermsService.getRecentAllTerms("en")).containsExactly(term);
+        verify(termsService).getRecentAllTerms("en");
     }
 
     @Nested
@@ -171,28 +182,29 @@ class UserTermsServiceTest {
             TermAgreementsByUserResponseDto pendingTerm =
                     createMockTermAgreement("1", "이용약관", false);
 
-            when(termsService.getPendingTermsByUser(TEST_USER_ID)).thenReturn(List.of(pendingTerm));
+            when(termsService.getPendingTermsByUser(TEST_USER_ID, "en"))
+                    .thenReturn(List.of(pendingTerm));
 
             // when
             List<TermAgreementsByUserResponseDto> result =
-                    userTermsService.getPendingTermsByUser(TEST_USER_ID);
+                    userTermsService.getPendingTermsByUser(TEST_USER_ID, "en");
 
             // then
             assertThat(result).hasSize(1);
             assertThat(result.get(0).getIsAgreed()).isFalse();
-            verify(termsService).getPendingTermsByUser(TEST_USER_ID);
+            verify(termsService).getPendingTermsByUser(TEST_USER_ID, "en");
         }
 
         @Test
         @DisplayName("모든 약관에 동의했으면 빈 목록을 반환한다")
         void getPendingTermsByUser_allAgreed() {
             // given
-            when(termsService.getPendingTermsByUser(TEST_USER_ID))
+            when(termsService.getPendingTermsByUser(TEST_USER_ID, "ko"))
                     .thenReturn(Collections.emptyList());
 
             // when
             List<TermAgreementsByUserResponseDto> result =
-                    userTermsService.getPendingTermsByUser(TEST_USER_ID);
+                    userTermsService.getPendingTermsByUser(TEST_USER_ID, "ko");
 
             // then
             assertThat(result).isEmpty();
@@ -265,6 +277,72 @@ class UserTermsServiceTest {
             assertThat(savedAgreement.getUsers()).isEqualTo(user);
             assertThat(savedAgreement.getTermVersion()).isEqualTo(termVersion);
             assertThat(savedAgreement.getIsAgreed()).isTrue();
+            // 언어를 보내지 않은 요청(구 웹)은 기록하지 않는다
+            assertThat(savedAgreement.getAgreedLocale()).isNull();
+        }
+
+        @Test
+        @DisplayName("LUT-950: 새 동의에 보여 준 약관 언어를 주 언어로 맞춰 기록한다")
+        void agreementTermsByUser_create_recordsLocale() {
+            Users user = createTestUser(TEST_USER_ID, "테스트유저");
+            TermVersion termVersion = createTestTermVersion(1L, "1.0");
+            AgreementTermsByUserRequestDto requestDto =
+                    AgreementTermsByUserRequestDto.builder()
+                            .AgreementTermsList(
+                                    List.of(
+                                            AgreementTerms.builder()
+                                                    .termVersionId(1L)
+                                                    .isAgreed(true)
+                                                    .locale("ja-JP")
+                                                    .build()))
+                            .build();
+            when(userTermAgreementsService.findAllByUserIdAndTermVersionId(TEST_USER_ID, 1L))
+                    .thenReturn(null);
+            when(userService.findByUserId(TEST_USER_ID)).thenReturn(user);
+            when(termVersionService.findById(1L)).thenReturn(termVersion);
+
+            userTermsService.agreementTermsByUser(TEST_USER_ID, requestDto);
+
+            ArgumentCaptor<UserTermAgreement> captor =
+                    ArgumentCaptor.forClass(UserTermAgreement.class);
+            verify(userTermAgreementsService).save(captor.capture());
+            assertThat(captor.getValue().getAgreedLocale()).isEqualTo("ja");
+        }
+
+        @Test
+        @DisplayName("LUT-950: 기존 동의를 고칠 때 언어가 오면 바꾸고, 안 오면(구 웹) 그대로 둔다")
+        void agreementTermsByUser_update_locale() {
+            Users user = createTestUser(TEST_USER_ID, "테스트유저");
+            TermVersion termVersion = createTestTermVersion(1L, "1.0");
+            UserTermAgreement existing = createTestUserTermAgreement(1L, user, termVersion, false);
+            existing.setAgreedLocale("ko");
+            when(userTermAgreementsService.findAllByUserIdAndTermVersionId(TEST_USER_ID, 1L))
+                    .thenReturn(existing);
+
+            userTermsService.agreementTermsByUser(
+                    TEST_USER_ID,
+                    AgreementTermsByUserRequestDto.builder()
+                            .AgreementTermsList(
+                                    List.of(
+                                            AgreementTerms.builder()
+                                                    .termVersionId(1L)
+                                                    .isAgreed(true)
+                                                    .build()))
+                            .build());
+            assertThat(existing.getAgreedLocale()).isEqualTo("ko");
+
+            userTermsService.agreementTermsByUser(
+                    TEST_USER_ID,
+                    AgreementTermsByUserRequestDto.builder()
+                            .AgreementTermsList(
+                                    List.of(
+                                            AgreementTerms.builder()
+                                                    .termVersionId(1L)
+                                                    .isAgreed(true)
+                                                    .locale("en")
+                                                    .build()))
+                            .build());
+            assertThat(existing.getAgreedLocale()).isEqualTo("en");
         }
 
         @Test

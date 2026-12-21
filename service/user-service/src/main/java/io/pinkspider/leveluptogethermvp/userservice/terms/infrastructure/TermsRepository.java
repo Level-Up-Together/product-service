@@ -15,8 +15,9 @@ public interface TermsRepository extends JpaRepository<Term, Long> {
 
     /**
      * 최근 약관 목록 조회 (Object[] 반환으로 TupleBackedMap 버그 방지) 컬럼 순서: term_id, term_title, code, type,
-     * is_required, version_id, version, created_at, content 게시(PUBLISHED)된 버전만 대상이며, 최신 판정은
-     * published_at 기준으로 통일한다. (LUT-364)
+     * is_required, version_id, version, created_at, content, 그리고 LUT-950 번역 title_en, title_ja,
+     * title_ar, title_zh, content_en, content_ja, content_ar, content_zh (9~16). 게시(PUBLISHED)된 버전만
+     * 대상이며, 최신 판정은 published_at 기준으로 통일한다. (LUT-364)
      */
     @Query(
             value =
@@ -37,7 +38,15 @@ SELECT
     lv.id AS version_id,
     lv.version,
     lv.created_at,
-    lv.content
+    lv.content,
+    t.title_en,
+    t.title_ja,
+    t.title_ar,
+    t.title_zh,
+    lv.content_en,
+    lv.content_ja,
+    lv.content_ar,
+    lv.content_zh
 FROM terms t
 JOIN latest_versions lv ON t.id = lv.term_id AND lv.rn = 1;
 """,
@@ -46,7 +55,8 @@ JOIN latest_versions lv ON t.id = lv.term_id AND lv.rn = 1;
 
     /**
      * 사용자의 약관 동의 상태 조회 (Object[] 반환으로 TupleBackedMap 버그 방지) 컬럼 순서: term_id, term_title,
-     * is_required, latest_version_id, version, is_agreed, agreed_at
+     * is_required, latest_version_id, version, is_agreed, agreed_at, 그리고 LUT-950 제목 번역 title_en,
+     * title_ja, title_ar, title_zh (7~10)
      */
     @Query(
             value =
@@ -61,7 +71,11 @@ SELECT t.id    AS term_id,
        ltv.id  AS latest_version_id,
        ltv.version,
        uta.is_agreed,
-       uta.agreed_at
+       uta.agreed_at,
+       t.title_en,
+       t.title_ja,
+       t.title_ar,
+       t.title_zh
 FROM terms t
          JOIN latest_term_versions ltv ON t.id = ltv.term_id AND ltv.rn = 1
          LEFT JOIN user_term_agreements uta
@@ -72,7 +86,8 @@ FROM terms t
 
     /**
      * 사용자가 아직 동의하지 않은 최신 버전 약관 조회 (Object[] 반환으로 TupleBackedMap 버그 방지) 컬럼 순서: term_id, term_title,
-     * is_required, latest_version_id, version, is_agreed, agreed_at
+     * is_required, latest_version_id, version, is_agreed, agreed_at, 그리고 LUT-950 제목 번역 title_en,
+     * title_ja, title_ar, title_zh (7~10)
      */
     @Query(
             value =
@@ -89,7 +104,11 @@ SELECT t.id    AS term_id,
        ltv.id  AS latest_version_id,
        ltv.version,
        COALESCE(uta.is_agreed, false) AS is_agreed,
-       uta.agreed_at
+       uta.agreed_at,
+       t.title_en,
+       t.title_ja,
+       t.title_ar,
+       t.title_zh
 FROM terms t
          JOIN latest_term_versions ltv ON t.id = ltv.term_id AND ltv.rn = 1
          LEFT JOIN user_term_agreements uta

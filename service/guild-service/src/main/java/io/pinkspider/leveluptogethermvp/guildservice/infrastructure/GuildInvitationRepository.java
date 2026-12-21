@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.guildservice.infrastructure;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildInvitation;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildInvitationStatus;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -43,4 +44,8 @@ public interface GuildInvitationRepository extends JpaRepository<GuildInvitation
                     + " ORDER BY gi.createdAt DESC")
     List<GuildInvitation> findByGuildIdAndStatus(
             @Param("guildId") Long guildId, @Param("status") GuildInvitationStatus status);
+
+    /** LUT-944: ids 중 있는 초대 ID — 원문 없는 번역문 정리 */
+    @Query("SELECT i.id FROM GuildInvitation i WHERE i.id IN :ids")
+    List<Long> findExistingIds(@Param("ids") Collection<Long> ids);
 }

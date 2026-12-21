@@ -17,6 +17,7 @@ import io.pinkspider.global.event.GuildBulletinCreatedEvent;
 import io.pinkspider.global.translation.ContentLocaleContextHolder;
 import io.pinkspider.global.translation.TranslationService;
 import io.pinkspider.global.translation.enums.ContentType;
+import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildPostCommentUpdateRequest;
@@ -568,6 +569,9 @@ class GuildPostServiceTest {
             assertThat(response).isNotNull();
             assertThat(testPost.getTitle()).isEqualTo("수정된 제목");
             assertThat(testPost.getContent()).isEqualTo("수정된 내용");
+            // LUT-947: 고친 글의 옛 번역문을 지운다
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, 1L));
         }
 
         @Test
@@ -609,6 +613,8 @@ class GuildPostServiceTest {
 
             // then
             assertThat(testPost.getIsDeleted()).isTrue();
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_POST, 1L));
         }
 
         @Test
@@ -859,6 +865,8 @@ class GuildPostServiceTest {
 
             // then
             assertThat(comment.getIsDeleted()).isTrue();
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, 1L));
         }
 
         @Test
@@ -1158,6 +1166,8 @@ class GuildPostServiceTest {
             // then
             assertThat(response).isNotNull();
             assertThat(comment.getContent()).isEqualTo("수정된 내용");
+            verify(eventPublisher)
+                    .publishEvent(TranslationInvalidatedEvent.of(ContentType.GUILD_COMMENT, 1L));
         }
 
         @Test
