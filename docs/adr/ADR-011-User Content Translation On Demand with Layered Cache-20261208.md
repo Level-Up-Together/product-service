@@ -85,7 +85,7 @@
 - 메시지 조회·권한 확인은 종류별 `MessageTranslationSource` 구현이 맡는다. 묶음 API 가 다른 서비스 저장소를 직접 보지 않게 하기 위해서다.
 - **탑 채팅은 금칙어를 가린 문장을 번역한다.** 원문 로그를 번역하면 가린 욕설이 번역문으로 새어 나간다.
 - 탑 메시지 ID 는 UUID 문자열이다. 캐시 `content_id`(BIGINT)에는 ID 의 SHA-256 앞 8바이트(양수 63비트)를 쓴다(`TowerChatTranslationSource.cacheIdOf`).
-- **운영 스위치 `app.translation.messages.enabled`**: 이 레포 `application-prod.yml` 에서 false 다. 개인정보 처리방침의 번역 위탁 항목을 확인하기 전까지 운영에서는 끈다. 꺼져 있어도 권한 확인은 하고 모든 항목을 "번역 안 됨"으로 돌려준다.
+- **운영 스위치 `app.translation.messages.enabled`**: 이 레포 `application-prod.yml` 에서 false 다. 개인정보 처리방침의 번역 위탁 항목을 확인하기 전까지 운영에서는 끄기로 했다. 꺼져 있어도 권한 확인은 하고 모든 항목을 "번역 안 됨"으로 돌려준다. **2026-12-22 운영에서 켰다** — config-repository `product-service-prod.yml` 의 `true` 가 이 레포 값을 덮는다(운영에서 채팅 번역이 안 된다는 신고 LUT-1004 의 원인이 이 스위치였다).
 
 ### 6. 화면 언어와 번역 언어를 나눈다 (LUT-895)
 
