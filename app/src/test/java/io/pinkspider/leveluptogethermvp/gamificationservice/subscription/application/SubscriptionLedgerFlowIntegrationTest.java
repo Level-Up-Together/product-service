@@ -5,12 +5,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondRefundService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.GoogleOrder;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.GoogleSubscriptionState;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.SubscriptionEntitlementResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.entity.SubscriptionPaymentHistory;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.entity.UserSubscription;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.PriceSource;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentEventType;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentIssue;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPlan;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.infrastructure.SubscriptionPaymentHistoryRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.infrastructure.UserSubscriptionRepository;
 import java.math.BigDecimal;
@@ -54,6 +59,9 @@ class SubscriptionLedgerFlowIntegrationTest {
     @Autowired private SubscriptionPriceResolver priceResolver;
     @Autowired private RtdnMetrics metrics;
     @Autowired private UserSubscriptionRepository userSubscriptionRepository;
+    @Autowired private SubscriptionGrantTxService grantTxService;
+    @Autowired private SubscriptionRefundAmountResolver refundAmountResolver;
+    @Autowired private DiamondRefundService diamondRefundService;
 
     @Autowired
     @Qualifier("gamificationTransactionManager")
@@ -377,7 +385,116 @@ class SubscriptionLedgerFlowIntegrationTest {
         assertThat(filled.getExpiresAt()).isEqualTo(T0.plusMinutes(10));
     }
 
+    // LUT-1013: 결제 보류 칸(user_subscription.payment_hold)이 실제 DB 에 저장·조회되는지 — 운영에서 본 순서(체험 뒤 첫 결제 거절
+    // →
+    // 유예 → 계정 보류 → 결제 복구)로 확인한다. Mockito 단위 테스트는 엔티티 객체만 본다. Play 조회만 가짜이고, 웹훅 적용 서비스는
+    // 실제 빈들로 직접 조립해 트랜잭션 템플릿 안에서 부른다(스프링 컨텍스트를 새로 만들지 않는다)
+    @Test
+    @DisplayName("유예 → 계정 보류 → 결제 복구: 결제 보류 표시가 DB 에 저장되고, 복구되면 꺼지며 첫 유료 갱신(..0)만 원장에 적힌다")
+    void paymentHoldIsPersistedAcrossGraceHoldAndRecovery() {
+        SubscriptionWebhookTxService webhook =
+                new SubscriptionWebhookTxService(
+                        userSubscriptionRepository,
+                        recorder,
+                        grantTxService,
+                        sync,
+                        refundAmountResolver,
+                        diamondRefundService);
+        String token = "token-" + userId;
+        String firstRenewal = baseOrderId + "..0";
+        LocalDateTime graceEnd = TRIAL_END.plusDays(14);
+        UserSubscription sub = subscribe(TRIAL_END);
+        tx.executeWithoutResult(
+                s ->
+                        recorder.record(
+                                sub,
+                                SubscriptionPaymentEventType.PURCHASE,
+                                true,
+                                null,
+                                null,
+                                baseOrderId,
+                                TRIAL_END,
+                                T0.plusSeconds(5)));
+        // 새 행은 결제 보류가 꺼진 채 저장된다
+        assertThat(reload().getPaymentHold()).isFalse();
+
+        // 1. 유예 기간 — 첫 결제가 거절됐다. Google 이 만료를 유예 끝으로 밀고, 최신 주문 ..0 은 결제 대기다
+        when(play.fetchGoogleOrder(firstRenewal))
+                .thenReturn(Optional.of(order(firstRenewal, "PENDING", TRIAL_END, null)));
+        tx.executeWithoutResult(
+                s ->
+                        webhook.applyGoogleState(
+                                token,
+                                googleState(
+                                        "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+                                        graceEnd,
+                                        firstRenewal)));
+        UserSubscription inGrace = reload();
+        LocalDateTime duringGrace = TRIAL_END.plusDays(3);
+        assertThat(inGrace.getPaymentHold()).isFalse();
+        assertThat(inGrace.getExpiresAt()).isEqualTo(graceEnd);
+        assertThat(inGrace.getGracePeriodExpiresAt()).isEqualTo(graceEnd);
+        // Android 유예는 상태가 ACTIVE 로 나간다 — 유예 여부는 결제 밀림으로만 알 수 있다
+        assertThat(inGrace.resolveStatus(duringGrace)).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(inGrace.resolvePaymentIssue(duringGrace))
+                .isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+
+        // 2. 계정 보류 — 유예가 끝나도 결제가 안 됐다. 혜택이 멈추고 Google 이 결제를 기다린다
+        tx.executeWithoutResult(
+                s ->
+                        webhook.applyGoogleState(
+                                token,
+                                googleState("SUBSCRIPTION_STATE_ON_HOLD", graceEnd, firstRenewal)));
+        UserSubscription onHold = reload();
+        LocalDateTime duringHold = graceEnd.plusDays(5);
+        assertThat(onHold.getPaymentHold()).isTrue();
+        assertThat(onHold.getGracePeriodExpiresAt()).isNull();
+        SubscriptionEntitlementResponse held =
+                SubscriptionEntitlementResponse.of(onHold, duringHold);
+        assertThat(held.status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(held.isEntitled()).isFalse();
+        assertThat(held.paymentIssue()).isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+        assertThat(held.platform()).isEqualTo("android");
+        // 만료 뒤 60일이 지나면 표시가 남아 있어도 안내는 끝난다
+        assertThat(onHold.resolvePaymentIssue(graceEnd.plusDays(60))).isNull();
+        // 유예·보류 동안 결제는 없었다 — 원장은 체험 구매 1행 그대로
+        assertThat(ledger()).hasSize(1);
+
+        // 3. 결제 복구 — 사용자가 결제 수단을 고쳤다. ..0 이 처리됨으로 바뀌고 만료가 1년 뒤가 된다
+        LocalDateTime paidAt = graceEnd.plusDays(6);
+        LocalDateTime paidUntil = paidAt.plusYears(1);
+        reset(play);
+        when(play.fetchGoogleOrder(firstRenewal))
+                .thenReturn(Optional.of(order(firstRenewal, "PROCESSED", paidAt, paidUntil)));
+        tx.executeWithoutResult(
+                s ->
+                        webhook.applyGoogleState(
+                                token,
+                                googleState("SUBSCRIPTION_STATE_ACTIVE", paidUntil, firstRenewal)));
+        UserSubscription recovered = reload();
+        assertThat(recovered.getPaymentHold()).isFalse();
+        assertThat(recovered.getExpiresAt()).isEqualTo(paidUntil);
+        assertThat(recovered.resolveStatus(paidAt.plusDays(1)))
+                .isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(recovered.resolvePaymentIssue(paidAt.plusDays(1))).isNull();
+        assertThat(ledger())
+                .extracting(SubscriptionPaymentHistory::getTransactionId)
+                .containsExactly(baseOrderId, firstRenewal);
+    }
+
     // ---------- helpers ----------
+
+    /** 다른 트랜잭션에서 다시 읽은 이 유저의 구독 행 */
+    private UserSubscription reload() {
+        return tx.execute(s -> userSubscriptionRepository.findByUserId(userId).orElseThrow());
+    }
+
+    /** 연간 플랜의 Play 재조회 상태 — 자동갱신 켜짐, 체험 아님(갱신 주문) */
+    private GoogleSubscriptionState googleState(
+            String state, LocalDateTime expiresAt, String latestOrderId) {
+        return new GoogleSubscriptionState(
+                "membership", "1y", T0, expiresAt, true, false, state, null, latestOrderId);
+    }
 
     private UserSubscription subscribe(LocalDateTime expiresAt) {
         return tx.execute(

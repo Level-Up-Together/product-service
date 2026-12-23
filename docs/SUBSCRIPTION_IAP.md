@@ -2,7 +2,7 @@
 
 앱 안 결제 두 종류를 다룬다. 핑크다이아 묶음(소모성, `gamificationservice/diamond`)과 멤버십 구독(자동갱신, `gamificationservice/subscription`)이다.
 서버 검증, 원장, 스토어 서버 알림, 운영 점검을 정리한다. 상점 아이템 구매·잠금은 CLAUDE.md "상점 · 다이아 경제" 절을 본다.
-코드 기준일은 2026-12-10(`epic/v1.2.1`)이다. 시크릿 값은 적지 않는다.
+코드 기준일은 2026-12-10(`epic/v1.2.1`)이다(§3.1 결제가 밀린 상태 안내와 그에 딸린 줄은 2026-12-23 `epic/v1.2.2`). 시크릿 값은 적지 않는다.
 
 ## 0. 한눈에 보기
 
@@ -76,9 +76,44 @@
 - 유니크 3개: `user_id`, `original_transaction_id`(iOS 매칭 키), `purchase_token`(Android 매칭 키).
 - 상태 컬럼은 없다. `resolveStatus(now)` 로 그때그때 계산한다. `expires_at > now` 면 `ACTIVE`, 유예 종료가 아직이면 `GRACE_PERIOD`, 그 외는 `EXPIRED`, 행이 없으면 `NONE` 이다. 권한(`is_entitled`)은 `ACTIVE` 와 `GRACE_PERIOD` 에 있다.
 - **상태의 진실은 항상 스토어 재조회 결과다.** 웹훅 payload 와 클라이언트 값은 재조회를 일으키는 트리거일 뿐이다.
-- `/me` 응답 필드는 `status`, `is_entitled`, `plan`, `expires_at`, `grace_period_expires_at`, `auto_renew`, `trial_used`, `trial` 이다.
+- `/me` 응답 필드는 `status`, `is_entitled`, `plan`, `expires_at`, `grace_period_expires_at`, `auto_renew`, `trial_used`, `trial`, `payment_issue`, `platform` 이다(`/verify` 도 같은 모양).
   - `trial_used` 는 유저의 **평생 이력**이다.
   - `trial` 은 **이번 verify 결제 건**이 체험으로 시작했는지를 뜻한다. `/me` 에서는 null 이다(LUT-500). 성공 문구는 반드시 `trial` 로 판정한다.
+  - `payment_issue`·`platform` 은 아래 §3.1.
+
+### 3.1 결제가 밀린 상태 안내 — `payment_issue` · `payment_hold`
+
+갱신 결제가 거절되면 스토어는 한동안 혜택을 유지하며 다시 시도하고(유예 기간), 그래도 안 되면 혜택을 멈춘 채 결제를 기다린다(Google 계정 보류 / iOS 결제 재시도). 화면이 "결제 수단을 확인해 주세요" 를 안내하도록 응답이 이 상태를 알려 준다.
+예전엔 알려 줄 값이 없었다 — 운영 Android 사용자의 체험 뒤 첫 연간 결제가 거절돼 유예 14일 뒤 계정 보류로 넘어갔는데, 앱은 아무 안내도 하지 않았고 사용자는 "구독이 취소됐다"고 느꼈다(LUT-1013).
+
+**응답 필드** (추가만 — 기존 필드의 값·뜻은 그대로다. `status` 에 값을 더하지 않는다: 구 앱 파서)
+
+| 필드 | 값 | 뜻 |
+|---|---|---|
+| `payment_issue` | `"GRACE_PERIOD"` | 유예 기간 — `grace_period_expires_at` 이 있고 아직 안 지났다. 혜택 유지 중(`is_entitled: true`), 기한은 `grace_period_expires_at` |
+| | `"ON_HOLD"` | 결제 보류 — 위가 아니고, 권한이 없고(`is_entitled: false`), `payment_hold` 가 true 이고, **`expires_at` 뒤 60일 안**(`UserSubscription.PAYMENT_HOLD_NOTICE_DAYS`) |
+| | `null` | 밀리지 않음. **키는 늘 있다**(구독 이력 없음 `NONE` 포함) — 웹이 키의 유무로 "이 필드를 아는 서버"인지 가린다. `@JsonInclude(ALWAYS)` 로 고정했으니 NON_NULL 로 빼지 말 것 |
+| `platform` | `"ios"` \| `"android"` \| `null` | 구독한 스토어(`user_subscription.platform` 그대로), 구독 이력이 없으면 null. 웹이 "구독한 스토어"와 "지금 기기"가 다를 때 결제 수단 변경 버튼을 숨기는 데 쓴다 |
+
+판정은 한 곳 `UserSubscription.resolvePaymentIssue(now)` 다(응답 팩토리 `SubscriptionEntitlementResponse.of` 가 부른다).
+
+- ⚠ **Android 유예 기간은 `status` 가 `ACTIVE` 로 나간다**(`GRACE_PERIOD` 가 아니다). Google 은 유예 끝 시각을 만료(`expiryTime`)로 주어 `applyGoogleState` 가 `expires_at` 과 `grace_period_expires_at` 에 **같은 미래 값**을 넣기 때문이다. `status: GRACE_PERIOD` 는 iOS(만료는 지났고 유예 종료가 미래)에서만 나온다. 그래서 유예 여부는 `status` 가 아니라 **`payment_issue`** 로 본다.
+- 60일 상한: Google 계정 보류와 Apple 결제 재시도 모두 길어야 60일이다. 스토어의 "끝났다" 알림을 놓쳐 `payment_hold` 가 true 로 남아도 안내가 끝없이 뜨지 않는다.
+
+**`user_subscription.payment_hold`** (BOOLEAN NOT NULL DEFAULT FALSE, Flyway gamification `V1_2_2_001`) — "스토어가 결제 실패로 혜택을 멈춘 채 결제를 기다리는 중". **안내용 표시일 뿐이다** — 권한(`isEntitled`)·원장·KPI·스티펜드는 이 값을 보지 않는다. 스토어 상태를 반영하는 길이 맞춘다.
+
+| 길 | `payment_hold` |
+|---|---|
+| Google `applyGoogleState`(RTDN·자가 치유) | 계정 보류(`SUBSCRIPTION_STATE_ON_HOLD`)면 true, 그 밖의 모든 상태(복구 `ACTIVE`·유예·해지·만료)는 false. `PENDING` 은 지금처럼 아무것도 안 바꾼다 |
+| Apple `DID_FAIL_TO_RENEW`, `GRACE_PERIOD_EXPIRED` | 갱신 정보의 `isInBillingRetryPeriod`, 값이 없으면 true — 두 알림 모두 "결제 재시도가 이어진다"는 뜻이다. 유예 중에는 true 여도 `GRACE_PERIOD` 로 보이고, 유예가 끝나면 `GRACE_PERIOD_EXPIRED` 알림 없이도 시각만으로 `ON_HOLD` 가 된다 |
+| Apple 거래 동기화(`SUBSCRIBED`·`DID_RENEW`·`OFFER_REDEEMED`·`DID_CHANGE_RENEWAL_PREF`·자가 치유 스냅샷), `DID_CHANGE_RENEWAL_STATUS` | 갱신 정보에 `isInBillingRetryPeriod` 가 있으면 그 값, 없으면 만료가 늘었을 때만 false(갱신 성공), 아니면 그대로 |
+| Apple `EXPIRED`, 환불·회수(양쪽 스토어) | false |
+| 구매·복원 `upsert` | 새 행 false. 더 늦은 만료로 갱신되면 false. 멱등 재전송(만료가 늦지 않음)은 그대로. 소유권 이전 때 옛 주인 행도 false |
+
+- **배포 때 모든 행이 false 다(백필 없음).** 이미 보류 중인 사용자는 앱을 열 때 자가 치유(§10 — 만료 지남 + `auto_renew=true` → 스토어 재조회)가 true 로 맞춘다. `auto_renew` 가 false 인 만료 행은 스토어를 다시 읽지 않으므로 다음 스토어 알림이 올 때까지 false 로 남는다.
+- iOS `GRACE_PERIOD_EXPIRED` 는 지금처럼 `auto_renew=false` 로 둔다 → 그 뒤로는 자가 치유가 돌지 않는다. 복구(`DID_RENEW`)·종료(`EXPIRED`) 알림을 놓치면 `payment_hold` 는 true 로 남고, 60일 상한이 안내를 끝낸다.
+- 일일 원장 정합(§8.2)은 Play 를 다시 읽지만 `payment_hold`·유예를 맞추지 않는다(구독 행은 테스트 결제 여부만). 안내는 앱을 열 때만 보이고 그때 자가 치유가 돌기 때문이다.
+- 테스트: 판정 `UserSubscriptionTest`·`SubscriptionEntitlementResponseTest`(JSON 모양), 알림별 규칙 `SubscriptionWebhookTxServiceTest`, 조회 → 자가 치유 → 응답 `SubscriptionPaymentHoldSelfHealTest`, 실제 DB 저장·조회 app `SubscriptionLedgerFlowIntegrationTest`(유예 → 계정 보류 → 결제 복구).
 
 **`subscription_payment_history`** — CS·매출용 append-only 원장이다(LUT-486).
 
@@ -120,7 +155,7 @@
 - 먼저 `resolveOwnership`(§5)을 돈다.
 - 행이 없으면 insert 하고 `PURCHASE` 를 기록한다.
 - 행이 있으면 `trial_used` 를 승격만 한다. 만료가 기존보다 늦지 않으면 아무것도 바꾸지 않는다. 오래된 Restore 가 상태를 되감지 못하게 하기 위해서다.
-- 만료가 늦으면 플랜·상품·토큰·`auto_renew` 를 갱신하고 `RENEWAL` 을 기록한다.
+- 만료가 늦으면 플랜·상품·토큰·`auto_renew` 를 갱신하고 `RENEWAL` 을 기록한다. 결제 보류 표시(`payment_hold`, §3.1)는 끈다.
 - 같은 유저의 동시 insert 로 `DataIntegrityViolationException` 이 나면 1회 재시도한다(그때는 갱신 경로를 탄다).
 - verify 는 **최신 주문 1건만** 원장에 쓴다. 주문 연번 백필(§8)은 RTDN, 자가 치유, reconcile 만 한다.
 - 같은 주문을 더 늦은 만료로 다시 검증해도(Android 체험 종료 뒤의 재검증) 행은 늘지 않는다. 기록기가 거래 ID 로 거른다.
@@ -173,10 +208,10 @@
 | 타입 | 처리 (`SubscriptionWebhookTxService.applyAppleNotification`) |
 |---|---|
 | `SUBSCRIBED`, `DID_RENEW`, `OFFER_REDEEMED`, `DID_CHANGE_RENEWAL_PREF` | `syncFromTransaction`: 상품·플랜·만료·`auto_renew`·trial 을 맞춘다. 만료가 늘면 `RENEWAL` 을 기록한다(`occurred_at=purchaseDate`, 없으면 now. 금액은 JWS `price`·`currency` → §9 규칙). 앞의 세 타입은 소유권 이전을 먼저 검토하고, 이전했으면 여기서 끝난다 |
-| `DID_CHANGE_RENEWAL_STATUS` | `auto_renew` 만 반영한다. 해지는 `AUTO_RENEW_DISABLED` 이고, 만료까지 권한은 남는다 |
-| `DID_FAIL_TO_RENEW` | `gracePeriodExpiresDate` 가 있으면 유예에 들어간다(권한 유지) |
-| `GRACE_PERIOD_EXPIRED` / `EXPIRED` | 유예를 해제하고 `auto_renew=false` 로 둔다. `EXPIRED` 는 만료도 트랜잭션 값으로 맞춘다 |
-| `REFUND`, `REVOKE` | 만료를 `revocationDate`(없으면 now)로 당기고(이미 더 이르면 그대로) 유예를 지우고 `auto_renew=false` 로 둔다. 그다음 `REFUND` 를 기록한다(금액은 §9) |
+| `DID_CHANGE_RENEWAL_STATUS` | `auto_renew` 를 반영한다(갱신 정보에 `isInBillingRetryPeriod` 가 있으면 `payment_hold` 도). 해지는 `AUTO_RENEW_DISABLED` 이고, 만료까지 권한은 남는다 |
+| `DID_FAIL_TO_RENEW` | `gracePeriodExpiresDate` 가 있으면 유예에 들어간다(권한 유지). 결제 재시도가 시작되므로 `payment_hold` 를 켠다(§3.1) |
+| `GRACE_PERIOD_EXPIRED` / `EXPIRED` | 유예를 해제하고 `auto_renew=false` 로 둔다. `EXPIRED` 는 만료도 트랜잭션 값으로 맞춘다. `payment_hold` 는 `GRACE_PERIOD_EXPIRED` 에서 켜고(재시도가 이어진다) `EXPIRED` 에서 끈다 |
+| `REFUND`, `REVOKE` | 만료를 `revocationDate`(없으면 now)로 당기고(이미 더 이르면 그대로) 유예를 지우고 `auto_renew=false`·`payment_hold=false` 로 둔다. 그다음 `REFUND` 를 기록한다(금액은 §9) |
 | `PRICE_INCREASE` / 그 외 | 로그만 남긴다(`ASSN 가격 변경 알림` / `ASSN 미처리 타입 — 스킵`) |
 
 - 등록 위치는 ASC 앱 정보 > App Store Server Notifications 의 Production/Sandbox URL 이다. dev 는 2026-09-16 에 등록했다(LUT-499). prod 등록 상태는 ❓ — ASC 에서 확인한다.
@@ -196,7 +231,7 @@ Play Console 수익 창출 설정(RTDN 토픽, 콘텐츠 "정기 결제·무효�
   2. PENDING 이면 스킵한다.
   3. 소유권 이전을 시도한다.
   4. 연속성 키로 찾은 행이면 토큰을 교체한다.
-  5. 상품·플랜·**만료(단축도 그대로)**·`auto_renew` 를 반영한다. `IN_GRACE_PERIOD` 면 유예 종료를 `expiryTime` 으로 둔다.
+  5. 상품·플랜·**만료(단축도 그대로)**·`auto_renew` 를 반영한다. `IN_GRACE_PERIOD` 면 유예 종료를 `expiryTime` 으로 둔다(만료와 같은 값 — 그래서 Android 유예는 `status` 가 `ACTIVE` 다, §3.1). `ON_HOLD`(계정 보류)면 `payment_hold` 를 켜고 그 밖의 상태면 끈다.
   6. 만료가 늘었으면 `GoogleOrderLedgerSync.syncRenewals(full=false)` 를 부른다(§8).
 - ⚠ **push 구독 생성 규칙** (LUT-617)
   - **반드시 `--expiration-period=never` 로 만든다.** 기본 정책은 "31일 비활성이면 삭제"이고, 삭제될 때 알림도 감사 로그도 없다. 2026-09-16 에 만든 dev 구독이 10월 중순에 사라졌고, 10/26 테스트 갱신 RTDN 9건이 구독 없는 토픽으로 발행돼 전부 폐기됐다.
@@ -317,6 +352,7 @@ RTDN 전달이 끊기면(2026-10-17 dev Pub/Sub 구독 만료) 앱을 열거나 
   - iOS: "Get All Subscription Statuses"(`fetchAppleLatestSubscription`, prod→sandbox)를 호출하고 `applyAppleSnapshot` 을 부른다. revocation 이 있으면 revoke 후 `REFUND`, 아니면 `syncFromTransaction` 이다.
 - 반영한 뒤 행을 다시 읽어 응답한다. 실패하면 warn 로그만 남기고 DB 값으로 응답한다.
 - 스토어가 해지를 알려주면 `auto_renew=false` 로 수렴하고, 다음 호출부터는 재조회하지 않는다.
+- 결제 보류(§3.1)도 이 길로 맞춰진다 — Google 계정 보류 행은 `auto_renew=true` 로 남는 동안 조회마다 Play 를 다시 읽으므로 보류(`payment_hold=true`)·복구(false)가 알림 없이도 반영된다. iOS 는 결제 재시도 중 스냅샷의 `isInBillingRetryPeriod` 로 맞춘다.
 - `iap.verification.enabled` 는 보지 않는다. 자격증명이 없는 환경이면 warn 로그만 남는다.
 
 ## 11. 에러 코드
@@ -369,3 +405,7 @@ CustomException 은 플랫폼 `RestExceptionHandler` 에서 HTTP 500 + `code` �
 4. **금액 미상 점검**: `SELECT platform, plan, price_currency, count(*) FROM subscription_payment_history WHERE price_source IS NULL GROUP BY 1,2,3;` 로 본다. 정가 미등록 조합이면 `plan_list_price` 행을 추가하고, 기존 행은 수동 SQL 로 백필한다.
 5. **다이아 미지급 CS**: `diamond_bundle_purchase.store_transaction_id` 로 기록이 있는지 본다. 없으면 클라이언트 pending 상태이므로 앱을 재시작하도록 안내한다(`restorePendingPurchases` 가 멱등하게 재처리한다).
 6. **자가 치유**: 로그 `구독 자가 치유 수행` / `구독 자가 치유 실패 — DB 값으로 응답` 을 본다. 실패가 반복되면 스토어 자격증명이나 `iap.*` config 를 점검한다.
+7. **"구독이 취소됐다"는 문의(결제가 밀림)**: `SELECT platform, expires_at, grace_period_expires_at, auto_renew, payment_hold FROM user_subscription WHERE user_id = '<user-uuid>';` 로 본다(§3.1).
+   - `grace_period_expires_at` 이 미래 = 유예 기간(혜택 유지). `payment_hold = true` + 만료 지남 = 결제 보류(혜택 중단, 결제 수단을 고치면 복구) — 앱은 `payment_issue` 로 안내한다.
+   - 스토어는 보류 중인데 `payment_hold = false` 이면: `auto_renew = true` 인 행은 그 사용자가 앱을 열 때(`/me`) 맞춰진다. 로그 `RTDN 구독 동기화 … paymentHold=` / `ASSN 유예기간 만료 … paymentHold=` 로 반영 시점을 본다.
+   - `auto_renew = false` 인 만료 행은 스토어를 다시 읽지 않는다. 다음 스토어 알림(복구·만료)이 올 때 맞춰진다.

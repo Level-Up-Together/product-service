@@ -22,7 +22,9 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.GoogleSubscriptionState;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.entity.UserSubscription;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentEventType;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentIssue;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPlan;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -1880,6 +1882,438 @@ class SubscriptionWebhookTxServiceTest {
 
             assertThat(sub.getAutoRenew()).isFalse();
             verify(diamondRefundService, never()).refundByStoreTransactionId(any(), any(), any());
+        }
+    }
+
+    // LUT-1013: 결제 보류 표시(payment_hold) — 스토어가 혜택을 멈춘 채 결제를 기다리는 상태. 예전엔 이 상태가 그냥 만료와
+    // 구분되지 않아 결제가 거절된 사용자에게 안내할 수 없었다. 안내용 표시라 권한·원장 동작은 그대로여야 한다
+    @Nested
+    @DisplayName("결제 보류 표시 (LUT-1013)")
+    class PaymentHoldTest {
+
+        private UserSubscription androidRow(LocalDateTime expiresAt) {
+            UserSubscription sub = row(expiresAt);
+            sub.setPlatform("android");
+            sub.setProductId("membership");
+            sub.setBasePlanId("1y");
+            sub.setOriginalTransactionId(null);
+            sub.setPurchaseToken("token-001");
+            return sub;
+        }
+
+        private GoogleSubscriptionState googleState(String state, LocalDateTime expiresAt) {
+            return new GoogleSubscriptionState(
+                    "membership",
+                    "1y",
+                    null,
+                    expiresAt,
+                    !"SUBSCRIPTION_STATE_CANCELED".equals(state)
+                            && !"SUBSCRIPTION_STATE_EXPIRED".equals(state),
+                    false,
+                    state);
+        }
+
+        private AppleSubscriptionNotification apple(
+                String type,
+                String subtype,
+                LocalDateTime transactionExpiresAt,
+                JWSRenewalInfoDecodedPayload renewalInfo) {
+            return new AppleSubscriptionNotification(
+                    type, subtype, transaction("membership_1m", transactionExpiresAt), renewalInfo);
+        }
+
+        // ---------- Google ----------
+
+        @Test
+        @DisplayName("Google 계정 보류(ON_HOLD) — 결제 보류를 켠다. 권한은 없고(만료 지남) 유예는 지운다")
+        void googleOnHoldSetsPaymentHold() {
+            UserSubscription sub = androidRow(NOW.plusDays(2));
+            sub.enterGracePeriod(NOW.plusDays(2)); // 유예 기간이던 행
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyGoogleState(
+                    "token-001", googleState("SUBSCRIPTION_STATE_ON_HOLD", NOW.minusMinutes(5)));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            assertThat(sub.isEntitled(NOW)).isFalse();
+            assertThat(sub.resolvePaymentIssue(NOW)).isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+        }
+
+        @Test
+        @DisplayName("Google 보류 뒤 복구(ACTIVE) — 결제 보류를 끄고 만료를 연장한다")
+        void googleRecoveredClearsPaymentHold() {
+            UserSubscription sub = androidRow(NOW.minusDays(3));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyGoogleState(
+                    "token-001", googleState("SUBSCRIPTION_STATE_ACTIVE", NOW.plusYears(1)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+            assertThat(sub.isEntitled(NOW)).isTrue();
+            assertThat(sub.resolvePaymentIssue(NOW)).isNull();
+        }
+
+        @Test
+        @DisplayName("Google 보류 뒤 해지(CANCELED)·만료(EXPIRED) — 결제 보류를 끈다 (그냥 끝난 구독)")
+        void googleCanceledOrExpiredClearsPaymentHold() {
+            for (String state :
+                    new String[] {"SUBSCRIPTION_STATE_CANCELED", "SUBSCRIPTION_STATE_EXPIRED"}) {
+                UserSubscription sub = androidRow(NOW.minusDays(3));
+                sub.setPaymentHold(true);
+                when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                        .thenReturn(Optional.of(sub));
+
+                webhookTxService.applyGoogleState(
+                        "token-001", googleState(state, NOW.minusDays(3)));
+
+                assertThat(sub.getPaymentHold()).as(state).isFalse();
+                assertThat(sub.getAutoRenew()).as(state).isFalse();
+                assertThat(sub.resolvePaymentIssue(NOW)).as(state).isNull();
+            }
+        }
+
+        @Test
+        @DisplayName(
+                "Google 유예(IN_GRACE_PERIOD) — 결제 보류는 끄고(혜택 유지 중), 만료·유예 종료가 같은 값이라 상태는 ACTIVE·결제"
+                        + " 밀림은 유예")
+        void googleGraceIsNotPaymentHold() {
+            UserSubscription sub = androidRow(NOW.minusMinutes(1));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyGoogleState(
+                    "token-001",
+                    googleState("SUBSCRIPTION_STATE_IN_GRACE_PERIOD", NOW.plusDays(14)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+            assertThat(sub.getExpiresAt()).isEqualTo(NOW.plusDays(14));
+            assertThat(sub.getGracePeriodExpiresAt()).isEqualTo(NOW.plusDays(14));
+            assertThat(sub.resolveStatus(NOW)).isEqualTo(SubscriptionStatus.ACTIVE);
+            assertThat(sub.resolvePaymentIssue(NOW))
+                    .isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+        }
+
+        @Test
+        @DisplayName("Google 결제 대기(PENDING)는 지금처럼 아무것도 바꾸지 않는다 — 결제 보류도 그대로")
+        void googlePendingKeepsPaymentHold() {
+            UserSubscription sub = androidRow(NOW.minusDays(3));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyGoogleState(
+                    "token-001", googleState("SUBSCRIPTION_STATE_PENDING", NOW.plusDays(1)));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+            assertThat(sub.getExpiresAt()).isEqualTo(NOW.minusDays(3));
+        }
+
+        @Test
+        @DisplayName("Google 환불·회수 — 결제 보류를 끈다")
+        void googleRevokeClearsPaymentHold() {
+            UserSubscription sub = androidRow(NOW.minusDays(3));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByPurchaseToken("token-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.revokeByPurchaseToken("token-001", "GPA.1111");
+
+            assertThat(sub.getPaymentHold()).isFalse();
+        }
+
+        // ---------- Apple ----------
+
+        @Test
+        @DisplayName(
+                "Apple DID_FAIL_TO_RENEW(유예 있음) — 결제 보류를 켜 두지만 유예 중에는 유예로 보이고, 유예가 끝나면 알림 없이도 보류가"
+                        + " 된다")
+        void appleFailToRenewWithGrace() {
+            UserSubscription sub = row(NOW.minusHours(1));
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+            LocalDateTime graceUntil = NOW.plusDays(16).withNano(0);
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "DID_FAIL_TO_RENEW",
+                            "GRACE_PERIOD",
+                            NOW.minusHours(1),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .isInBillingRetryPeriod(true)
+                                    .gracePeriodExpiresDate(millis(graceUntil))));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+            assertThat(sub.getGracePeriodExpiresAt()).isEqualTo(graceUntil);
+            assertThat(sub.isEntitled(NOW)).isTrue();
+            assertThat(sub.resolvePaymentIssue(NOW))
+                    .isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+            // 유예 종료 뒤 — GRACE_PERIOD_EXPIRED 알림을 놓쳐도 시각만으로 보류로 넘어간다
+            assertThat(sub.resolvePaymentIssue(graceUntil.plusMinutes(1)))
+                    .isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+        }
+
+        @Test
+        @DisplayName("Apple DID_FAIL_TO_RENEW(유예 없음·갱신 정보 없음) — 알림의 뜻(결제 재시도 시작)으로 결제 보류를 켠다")
+        void appleFailToRenewWithoutRenewalInfo() {
+            UserSubscription sub = row(NOW.minusHours(1));
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple("DID_FAIL_TO_RENEW", null, NOW.minusHours(1), null));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            assertThat(sub.isEntitled(NOW)).isFalse();
+            assertThat(sub.resolvePaymentIssue(NOW)).isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+        }
+
+        @Test
+        @DisplayName("Apple DID_FAIL_TO_RENEW — 갱신 정보가 결제 재시도 중이 아니라고 알려 주면 그 값을 따른다")
+        void appleFailToRenewExplicitNotRetrying() {
+            UserSubscription sub = row(NOW.minusHours(1));
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "DID_FAIL_TO_RENEW",
+                            null,
+                            NOW.minusHours(1),
+                            new JWSRenewalInfoDecodedPayload().isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Apple GRACE_PERIOD_EXPIRED — 유예·자동갱신은 지금처럼 끄고, 결제 재시도가 이어지므로 결제 보류를 켠다")
+        void appleGracePeriodExpiredSetsPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(16));
+            sub.enterGracePeriod(NOW.minusMinutes(1));
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple("GRACE_PERIOD_EXPIRED", null, NOW.minusDays(16), null));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            assertThat(sub.getAutoRenew()).isFalse();
+            assertThat(sub.resolvePaymentIssue(NOW)).isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+        }
+
+        @Test
+        @DisplayName("Apple GRACE_PERIOD_EXPIRED — 갱신 정보가 결제 재시도 중이 아니라고 알려 주면 결제 보류를 끈다")
+        void appleGracePeriodExpiredExplicitNotRetrying() {
+            UserSubscription sub = row(NOW.minusDays(16));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "GRACE_PERIOD_EXPIRED",
+                            null,
+                            NOW.minusDays(16),
+                            new JWSRenewalInfoDecodedPayload().isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Apple EXPIRED(결제 재시도 종료·자발적 해지) — 결제 보류를 끈다")
+        void appleExpiredClearsPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(60));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "EXPIRED",
+                            "BILLING_RETRY",
+                            NOW.minusDays(60),
+                            new JWSRenewalInfoDecodedPayload().isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+            assertThat(sub.resolvePaymentIssue(NOW)).isNull();
+        }
+
+        @Test
+        @DisplayName("Apple DID_RENEW(BILLING_RECOVERY) — 만료가 늘면 갱신 정보에 값이 없어도 결제 보류를 끈다")
+        void appleRecoveryClearsPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(5));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "DID_RENEW",
+                            "BILLING_RECOVERY",
+                            NOW.plusMonths(1),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+            assertThat(sub.isEntitled(NOW)).isTrue();
+        }
+
+        @Test
+        @DisplayName("Apple 거래 동기화 — 만료가 늘지 않고 갱신 정보에 값도 없으면 결제 보류를 그대로 둔다")
+        void appleSyncWithoutExtensionKeepsPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(5));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_CHANGE_RENEWAL_PREF",
+                            null,
+                            new JWSTransactionDecodedPayload().originalTransactionId("orig-tx-001"),
+                            null));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+        }
+
+        @Test
+        @DisplayName("Apple DID_CHANGE_RENEWAL_STATUS — 갱신 정보의 결제 재시도 값을 따르고, 값이 없으면 그대로 둔다")
+        void appleRenewalStatusFollowsRenewalInfo() {
+            UserSubscription kept = row(NOW.minusDays(5));
+            kept.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(kept));
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "DID_CHANGE_RENEWAL_STATUS",
+                            "AUTO_RENEW_DISABLED",
+                            NOW.minusDays(5),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.OFF)));
+
+            assertThat(kept.getPaymentHold()).isTrue();
+            assertThat(kept.getAutoRenew()).isFalse();
+
+            UserSubscription cleared = row(NOW.minusDays(5));
+            cleared.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(cleared));
+
+            webhookTxService.applyAppleNotification(
+                    apple(
+                            "DID_CHANGE_RENEWAL_STATUS",
+                            "AUTO_RENEW_DISABLED",
+                            NOW.minusDays(5),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.OFF)
+                                    .isInBillingRetryPeriod(false)));
+
+            assertThat(cleared.getPaymentHold()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Apple REFUND — 결제 보류를 끈다")
+        void appleRefundClearsPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(5));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(apple("REFUND", null, NOW.minusDays(5), null));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Apple PRICE_INCREASE 등 상태를 바꾸지 않는 알림은 결제 보류도 그대로 둔다")
+        void appleNoopTypesKeepPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(5));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleNotification(
+                    apple("PRICE_INCREASE", "ACCEPTED", NOW.minusDays(5), null));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+        }
+
+        // ---------- Apple 자가 치유 스냅샷 ----------
+
+        @Test
+        @DisplayName("자가 치유 스냅샷 — 결제 재시도 중이면(만료는 그대로) 결제 보류를 켠다: 알림을 놓친 행이 앱을 열 때 맞춰진다")
+        void snapshotInBillingRetrySetsPaymentHold() {
+            LocalDateTime expired =
+                    NOW.minusDays(3).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            UserSubscription sub = row(expired);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleSnapshot(
+                    "orig-tx-001",
+                    new io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto
+                            .AppleSubscriptionSnapshot(
+                            transaction("membership_1m", expired),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)
+                                    .isInBillingRetryPeriod(true)));
+
+            assertThat(sub.getPaymentHold()).isTrue();
+            assertThat(sub.getExpiresAt()).isEqualTo(expired);
+            assertThat(sub.resolvePaymentIssue(NOW)).isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+            // 결제가 없으니 원장에는 아무것도 적지 않는다
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("자가 치유 스냅샷 — 결제가 복구돼 만료가 늘었으면 결제 보류를 끈다")
+        void snapshotRecoveredClearsPaymentHold() {
+            LocalDateTime renewed =
+                    NOW.plusMonths(1).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            UserSubscription sub = row(NOW.minusDays(3));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleSnapshot(
+                    "orig-tx-001",
+                    new io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto
+                            .AppleSubscriptionSnapshot(
+                            transaction("membership_1m", renewed),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)
+                                    .isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getPaymentHold()).isFalse();
+            assertThat(sub.isEntitled(NOW)).isTrue();
+        }
+
+        @Test
+        @DisplayName("자가 치유 스냅샷 — 환불된 거래면 결제 보류를 끈다")
+        void snapshotRevokedClearsPaymentHold() {
+            UserSubscription sub = row(NOW.minusDays(3));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleSnapshot(
+                    "orig-tx-001",
+                    new io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto
+                            .AppleSubscriptionSnapshot(
+                            transaction("membership_1m", NOW.minusDays(3))
+                                    .transactionId("tx-777")
+                                    .revocationDate(millis(NOW.minusDays(4))),
+                            null));
+
+            assertThat(sub.getPaymentHold()).isFalse();
         }
     }
 }
