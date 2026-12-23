@@ -71,4 +71,31 @@ class GuildExceptionHandlerTest {
             LocaleContextHolder.resetLocaleContext();
         }
     }
+
+    @Test
+    @DisplayName("정원 초과(040104)는 400 — 요청 언어의 문구로 나가고 value 는 없다")
+    void guildFullInRequestLanguage() throws Exception {
+        StaticMessageSource ms = new StaticMessageSource();
+        ms.addMessage("error.guild.full", Locale.KOREAN, "길드 인원이 가득 찼습니다.");
+        ms.addMessage("error.guild.full", Locale.ENGLISH, "Guild is full.");
+        GuildExceptionHandler handler = new GuildExceptionHandler(ms);
+        try {
+            LocaleContextHolder.setLocale(Locale.ENGLISH);
+            ResponseEntity<Object> english = handler.handle(GuildCapacityException.guildFull());
+
+            assertThat(english.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            ApiResult<?> englishBody = (ApiResult<?>) english.getBody();
+            assertThat(englishBody.getCode()).isEqualTo("040104");
+            assertThat(englishBody.getMessage()).isEqualTo("Guild is full.");
+            assertThat(englishBody.getValue()).isNull();
+
+            LocaleContextHolder.setLocale(Locale.KOREAN);
+            ResponseEntity<Object> korean = handler.handle(GuildCapacityException.guildFull());
+
+            // 한국어 문구는 예전(IllegalStateException 문구 그대로)과 같다
+            assertThat(((ApiResult<?>) korean.getBody()).getMessage()).isEqualTo("길드 인원이 가득 찼습니다.");
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
+    }
 }

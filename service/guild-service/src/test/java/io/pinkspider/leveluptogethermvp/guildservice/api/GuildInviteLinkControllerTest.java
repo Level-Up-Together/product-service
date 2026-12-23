@@ -20,6 +20,7 @@ import com.epages.restdocs.apispec.SimpleType;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildInviteLinkService;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteJoinResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteLinkResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitePreviewResponse;
@@ -51,7 +52,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
             HibernateJpaAutoConfiguration.class,
             DataSourceTransactionManagerAutoConfiguration.class
         })
-@Import(ControllerTestConfig.class)
+@Import({ControllerTestConfig.class, GuildErrorMessageTestConfig.class})
 @AutoConfigureRestDocs
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -306,7 +307,9 @@ class GuildInviteLinkControllerTest {
                                                         .tag("GuildInviteLink")
                                                         .description(
                                                                 "초대 링크로 길드에 합류합니다(멱등). 비공개 길드도 승인"
-                                                                        + " 없이 즉시 합류.")
+                                                                    + " 없이 즉시 합류. 길드 인원이 정원에 차 있으면"
+                                                                    + " 400 040104 — message 는 요청"
+                                                                    + " 언어(Accept-Language) 문구")
                                                         .pathParameters(
                                                                 parameterWithName("code")
                                                                         .type(SimpleType.STRING)
@@ -330,5 +333,23 @@ class GuildInviteLinkControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/guild-invite-links/{code}/join : 정원이 차면 400 040104 — 문구는 요청 언어")
+    void join_guildFull() throws Exception {
+        // 정원 검사는 GuildMemberService.addActiveMember 가 하고, 그 예외가 초대 링크 서비스를 거쳐 그대로 올라온다
+        when(guildInviteLinkService.join(anyString(), anyString()))
+                .thenThrow(GuildCapacityException.guildFull());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/guild-invite-links/{code}/join", "ABC23XYZ90")
+                                .with(user(MOCK_USER_ID))
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpectAll(
+                        GuildErrorMessageTestConfig.guildFull(
+                                GuildErrorMessageTestConfig.GUILD_FULL_KO));
     }
 }

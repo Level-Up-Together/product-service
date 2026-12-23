@@ -16,6 +16,7 @@ import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.translation.TitleNameUtils;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestDto;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
@@ -94,7 +95,7 @@ public class GuildMemberService {
 
         int currentMembers = (int) guildMemberRepository.countActiveMembers(guildId);
         if (currentMembers >= guild.getMaxMembers()) {
-            throw new IllegalStateException("길드 인원이 가득 찼습니다.");
+            throw GuildCapacityException.guildFull();
         }
 
         // OPEN 길드는 바로 가입 처리
@@ -208,7 +209,7 @@ public class GuildMemberService {
 
         int currentMembers = (int) guildMemberRepository.countActiveMembers(guild.getId());
         if (currentMembers >= guild.getMaxMembers()) {
-            throw new IllegalStateException("길드 인원이 가득 찼습니다.");
+            throw GuildCapacityException.guildFull();
         }
 
         request.approve(operatorId);
@@ -294,7 +295,7 @@ public class GuildMemberService {
 
         int currentMembers = (int) guildMemberRepository.countActiveMembers(guildId);
         if (currentMembers >= guild.getMaxMembers()) {
-            throw new IllegalStateException("길드 인원이 가득 찼습니다.");
+            throw GuildCapacityException.guildFull();
         }
 
         // 이전에 탈퇴/추방된 멤버인지 확인하여 재가입 처리
@@ -617,7 +618,7 @@ public class GuildMemberService {
 
         int currentMembers = (int) guildMemberRepository.countActiveMembers(guild.getId());
         if (currentMembers >= guild.getMaxMembers()) {
-            throw new IllegalStateException("길드 인원이 가득 찼습니다.");
+            throw GuildCapacityException.guildFull();
         }
 
         Optional<GuildMember> existingMember =

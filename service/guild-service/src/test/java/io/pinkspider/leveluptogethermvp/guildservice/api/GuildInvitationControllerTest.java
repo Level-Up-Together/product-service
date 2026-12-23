@@ -21,6 +21,7 @@ import io.pinkspider.global.component.LmObjectMapper;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildInvitationService;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationResponse;
 import io.pinkspider.util.MockUtil;
@@ -35,6 +36,7 @@ import org.springframework.boot.test.autoconfigure.restdocs.AutoConfigureRestDoc
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders;
 import org.springframework.restdocs.payload.JsonFieldType;
@@ -51,7 +53,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
             HibernateJpaAutoConfiguration.class,
             DataSourceTransactionManagerAutoConfiguration.class
         })
-@Import(ControllerTestConfig.class)
+@Import({ControllerTestConfig.class, GuildErrorMessageTestConfig.class})
 @AutoConfigureRestDocs
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -175,7 +177,10 @@ class GuildInvitationControllerTest {
                                                 ResourceSnippetParameters.builder()
                                                         .tag("GuildInvitation")
                                                         .description(
-                                                                "비공개 길드에서 마스터/부마스터가 다른 유저를 초대합니다.")
+                                                                "비공개 길드에서 마스터/부마스터가 다른 유저를 초대합니다."
+                                                                    + " 길드 인원이 정원에 차 있으면 400 040104"
+                                                                    + " — message 는 요청"
+                                                                    + " 언어(Accept-Language) 문구")
                                                         .pathParameters(
                                                                 parameterWithName("guildId")
                                                                         .type(SimpleType.NUMBER)
@@ -513,7 +518,11 @@ class GuildInvitationControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("GuildInvitation")
-                                                        .description("받은 길드 초대를 수락하고 길드에 가입합니다.")
+                                                        .description(
+                                                                "받은 길드 초대를 수락하고 길드에 가입합니다. 길드 인원이"
+                                                                        + " 정원에 차 있으면 400 040104 —"
+                                                                        + " message 는 요청"
+                                                                        + " 언어(Accept-Language) 문구")
                                                         .pathParameters(
                                                                 parameterWithName("invitationId")
                                                                         .type(SimpleType.NUMBER)
@@ -641,5 +650,46 @@ class GuildInvitationControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    // =========================================================================
+    // 정원 초과 — 400 040104, 문구는 요청 언어 (GuildExceptionHandler)
+    // =========================================================================
+
+    @Test
+    @DisplayName("POST /api/v1/guilds/{guildId}/invitations : 정원이 차면 400 040104 — 문구는 요청 언어")
+    void sendInvitation_guildFull() throws Exception {
+        GuildInvitationRequest request = new GuildInvitationRequest("invitee-user-456", null);
+        when(guildInvitationService.sendInvitation(anyLong(), anyString(), anyString(), any()))
+                .thenThrow(GuildCapacityException.guildFull());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/guilds/{guildId}/invitations", 10L)
+                                .with(user(MOCK_USER_ID))
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpectAll(
+                        GuildErrorMessageTestConfig.guildFull(
+                                GuildErrorMessageTestConfig.GUILD_FULL_EN));
+    }
+
+    @Test
+    @DisplayName(
+            "POST /api/v1/guild-invitations/{invitationId}/accept : 정원이 차면 400 040104 — 문구는 요청 언어")
+    void acceptInvitation_guildFull() throws Exception {
+        when(guildInvitationService.acceptInvitation(anyLong(), anyString()))
+                .thenThrow(GuildCapacityException.guildFull());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/guild-invitations/{invitationId}/accept", 1L)
+                                .with(user(MOCK_USER_ID))
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "zh")
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpectAll(
+                        GuildErrorMessageTestConfig.guildFull(
+                                GuildErrorMessageTestConfig.GUILD_FULL_ZH));
     }
 }

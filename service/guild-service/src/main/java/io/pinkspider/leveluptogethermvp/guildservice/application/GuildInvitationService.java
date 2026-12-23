@@ -9,6 +9,7 @@ import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.message.UserMessageTranslator;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildInvitation;
@@ -93,7 +94,7 @@ public class GuildInvitationService {
         // 길드 정원 확인
         int currentMembers = (int) guildMemberRepository.countActiveMembers(guildId);
         if (currentMembers >= guild.getMaxMembers()) {
-            throw new IllegalStateException("길드 인원이 가득 찼습니다.");
+            throw GuildCapacityException.guildFull();
         }
 
         // 초대 생성
@@ -171,7 +172,7 @@ public class GuildInvitationService {
         // 정원 확인
         int currentMembers = (int) guildMemberRepository.countActiveMembers(guild.getId());
         if (currentMembers >= guild.getMaxMembers()) {
-            throw new IllegalStateException("길드 인원이 가득 찼습니다.");
+            throw GuildCapacityException.guildFull();
         }
 
         // 초대 상태 업데이트
