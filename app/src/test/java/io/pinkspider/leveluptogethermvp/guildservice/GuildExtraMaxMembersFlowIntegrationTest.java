@@ -19,10 +19,12 @@ import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildReposit
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.LocalDateTime;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -96,6 +98,17 @@ class GuildExtraMaxMembersFlowIntegrationTest {
         guildMemberService.requestJoin(guild.getId(), PREFIX + suffix, null);
     }
 
+    /** 정원이 차서 가입이 막힌다 — 400 040104 (예전엔 한국어 문구를 박은 {@code IllegalStateException} 이었다) */
+    private static void assertGuildFull(ThrowingCallable join) {
+        assertThatThrownBy(join)
+                .isInstanceOfSatisfying(
+                        GuildCapacityException.class,
+                        e -> {
+                            assertThat(e.getCode()).isEqualTo(GuildCapacityException.GUILD_FULL);
+                            assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                        });
+    }
+
     @Test
     @DisplayName("새 길드는 추가 정원 0 으로 저장된다 — 정원은 레벨 정원 그대로")
     void newGuildHasNoExtra() {
@@ -112,8 +125,7 @@ class GuildExtraMaxMembersFlowIntegrationTest {
     void extraMaxMembersOpensJoin() {
         Guild guild = guildWithMembers("crew", 10); // 레벨 1 정원 10 — 가득 참
         Long guildId = guild.getId();
-        assertThatThrownBy(() -> join(guild, "crew-joiner-0"))
-                .isInstanceOf(IllegalStateException.class);
+        assertGuildFull(() -> join(guild, "crew-joiner-0"));
 
         GuildAdminResponse response = guildAdminInternalService.updateExtraMaxMembers(guildId, 2);
 
@@ -129,8 +141,7 @@ class GuildExtraMaxMembersFlowIntegrationTest {
         join(guild, "crew-joiner-2");
         flushAndClear();
         assertThat(guildMemberRepository.countActiveMembers(guildId)).isEqualTo(12);
-        assertThatThrownBy(() -> join(guild, "crew-joiner-3"))
-                .isInstanceOf(IllegalStateException.class);
+        assertGuildFull(() -> join(guild, "crew-joiner-3"));
         assertThat(guildMemberRepository.countActiveMembers(guildId)).isEqualTo(12);
     }
 

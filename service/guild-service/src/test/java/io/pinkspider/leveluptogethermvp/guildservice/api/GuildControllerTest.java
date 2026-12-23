@@ -29,6 +29,7 @@ import io.pinkspider.leveluptogethermvp.guildservice.application.GuildHeadquarte
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildMemberService;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildQueryService;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildService;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildCreateRequest;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildExperienceResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildHeadquartersInfoResponse;
@@ -45,8 +46,12 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.JoinRequestSta
 import io.pinkspider.leveluptogethermvp.metaservice.guildlevelconfig.domain.entity.GuildLevelConfig;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
@@ -59,6 +64,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders;
@@ -67,6 +73,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 @WebMvcTest(
@@ -76,7 +83,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
             HibernateJpaAutoConfiguration.class,
             DataSourceTransactionManagerAutoConfiguration.class
         })
-@Import(ControllerTestConfig.class)
+@Import({ControllerTestConfig.class, GuildErrorMessageTestConfig.class})
 @AutoConfigureRestDocs
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -979,7 +986,11 @@ class GuildControllerTest {
                                         resource(
                                                 ResourceSnippetParameters.builder()
                                                         .tag("Guild")
-                                                        .description("공개 길드 가입 신청 (JWT 토큰 인증 필요)")
+                                                        .description(
+                                                                "공개 길드 가입 신청 (JWT 토큰 인증 필요). 길드 인원이"
+                                                                        + " 정원에 차 있으면 400 040104 —"
+                                                                        + " message 는 요청"
+                                                                        + " 언어(Accept-Language) 문구")
                                                         .pathParameters(
                                                                 parameterWithName("guildId")
                                                                         .type(SimpleType.NUMBER)
@@ -2197,7 +2208,9 @@ class GuildControllerTest {
                                                         .tag("Guild")
                                                         .description(
                                                                 "비공개 길드 멤버 직접 초대 (마스터 또는 부마스터만 가능,"
-                                                                        + " JWT 토큰 인증 필요)")
+                                                                    + " JWT 토큰 인증 필요). 길드 인원이 정원에 차"
+                                                                    + " 있으면 400 040104 — message 는"
+                                                                    + " 요청 언어(Accept-Language) 문구")
                                                         .pathParameters(
                                                                 parameterWithName("guildId")
                                                                         .type(SimpleType.NUMBER)
@@ -2311,5 +2324,79 @@ class GuildControllerTest {
 
         // then
         resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+    }
+
+    // =========================================================================
+    // 정원 초과 — 400 040104, 문구는 요청 언어 (GuildExceptionHandler)
+    // 예전엔 한국어 문구를 박은 IllegalStateException 이라 다른 언어 화면에도 한국어가 보였다
+    // =========================================================================
+
+    private static Stream<Arguments> guildFullMessageByAcceptLanguage() {
+        return Stream.of(
+                Arguments.of("ko", GuildErrorMessageTestConfig.GUILD_FULL_KO),
+                Arguments.of("en", GuildErrorMessageTestConfig.GUILD_FULL_EN),
+                Arguments.of("ja", GuildErrorMessageTestConfig.GUILD_FULL_JA),
+                Arguments.of("ar", GuildErrorMessageTestConfig.GUILD_FULL_AR),
+                Arguments.of("zh", GuildErrorMessageTestConfig.GUILD_FULL_ZH),
+                // 브라우저가 보내는 목록 형식 — 첫 언어를 쓴다
+                Arguments.of("ko-KR,ko;q=0.9,en;q=0.8", GuildErrorMessageTestConfig.GUILD_FULL_KO),
+                // 기본 언어 밖·헤더 없음 = 영어
+                Arguments.of("fr", GuildErrorMessageTestConfig.GUILD_FULL_EN),
+                Arguments.of(null, GuildErrorMessageTestConfig.GUILD_FULL_EN));
+    }
+
+    @ParameterizedTest(name = "Accept-Language {0} → {1}")
+    @MethodSource("guildFullMessageByAcceptLanguage")
+    @DisplayName("POST /api/v1/guilds/{guildId}/join-requests : 정원이 차면 400 040104 — 문구는 요청 언어")
+    void requestJoin_guildFull(String acceptLanguage, String expectedMessage) throws Exception {
+        when(guildMemberService.requestJoin(anyLong(), anyString(), any()))
+                .thenThrow(GuildCapacityException.guildFull());
+
+        MockHttpServletRequestBuilder request =
+                RestDocumentationRequestBuilders.post("/api/v1/guilds/{guildId}/join-requests", 1L)
+                        .with(user(MOCK_USER_ID))
+                        .contentType(MediaType.APPLICATION_JSON);
+        if (acceptLanguage != null) {
+            request.header(HttpHeaders.ACCEPT_LANGUAGE, acceptLanguage);
+        }
+
+        mockMvc.perform(request)
+                .andExpectAll(GuildErrorMessageTestConfig.guildFull(expectedMessage));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/guilds/join-requests/{requestId}/approve : 정원이 차면 400 040104")
+    void approveJoinRequest_guildFull() throws Exception {
+        when(guildMemberService.approveJoinRequest(anyLong(), anyString()))
+                .thenThrow(GuildCapacityException.guildFull());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/guilds/join-requests/{requestId}/approve", 1L)
+                                .with(user(MOCK_USER_ID))
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "ja")
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpectAll(
+                        GuildErrorMessageTestConfig.guildFull(
+                                GuildErrorMessageTestConfig.GUILD_FULL_JA));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/guilds/{guildId}/members/{inviteeId} : 정원이 차면 400 040104")
+    void inviteMember_guildFull() throws Exception {
+        when(guildMemberService.inviteMember(anyLong(), anyString(), anyString()))
+                .thenThrow(GuildCapacityException.guildFull());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/guilds/{guildId}/members/{inviteeId}",
+                                        1L,
+                                        "invitee-789")
+                                .with(user(MOCK_USER_ID))
+                                .header(HttpHeaders.ACCEPT_LANGUAGE, "ar")
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpectAll(
+                        GuildErrorMessageTestConfig.guildFull(
+                                GuildErrorMessageTestConfig.GUILD_FULL_AR));
     }
 }

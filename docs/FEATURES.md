@@ -438,7 +438,7 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 - 초대 상태: `PENDING`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `EXPIRED`. 만료 7일(`GuildInvitation.DEFAULT_EXPIRATION_DAYS`) — 받은 목록은
   조회 시점에 만료분을 걸러내고, 수락 시 만료면 거부
 - 발송·취소·길드별 대기 목록은 **마스터/부마스터**(`validateMasterOrSubMaster`). **공개·비공개 길드 모두** 초대 가능(LUT-519 — 예전엔 비공개 전용)
-- 발송 거부: 대상 없음 · **양방향 차단 관계**(`isBlockedBetween`, LUT-519) · 이미 멤버 · 같은 길드 PENDING 초대 존재 · 정원 초과
+- 발송 거부: 대상 없음 · **양방향 차단 관계**(`isBlockedBetween`, LUT-519) · 이미 멤버 · 같은 길드 PENDING 초대 존재 · 정원 초과(400 `040104` — 수락 때도 같다, 아래 "Guild 창설 · 정원")
 - **카테고리당 1길드 가입 제한은 폐지**(LUT-523) — 초대 발송·수락·가입 어디서도 카테고리 중복을 보지 않는다
 - 수락 시 탈퇴 이력 멤버는 `rejoin()`, `GuildJoinedEvent`(→ 고정 미션 자동 참가) + 채팅방 가입 알림 발행
 - 받은 초대 응답(`GuildInvitationResponse.fromReceived`)은 카드용 `guild_current_member_count`·`guild_current_level` 을 추가로 채운다(그 외 응답은 생략, LUT-519)
@@ -463,7 +463,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 |---|---|---|
 | `GET /api/v1/guilds/{guildId}/invite-link` | 길드원 | 코드 조회, 없으면 지연 발급. `invite_path` = `/guild/invite/{code}` |
 | `GET /api/v1/guild-invite-links/{code}` | **비로그인 허용** | 미리보기. 잘못된·비활성 길드 코드는 예외가 아니라 `valid=false`. 정원 초과면 `joinable=false`·`reason=FULL`(이미 멤버면 joinable). 길드 이름·소개 번역은 `guild.translation`(읽는 사람 언어, 비로그인 포함 — 내가 마스터인 길드와 번역 실패는 원문) |
-| `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.addActiveMember` — 이미 멤버면 멱등 성공, 정원 초과 거부, 탈퇴 이력은 `rejoin()` |
+| `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.addActiveMember` — 이미 멤버면 멱등 성공, 정원 초과 거부(400 `040104`), 탈퇴 이력은 `rejoin()` |
 
 초대 링크로 들어온 신규 가입은 가입 완료 요청의 `invite_code` 로 유입 채널 `invite` 가 기록된다(LUT-599, 아래 "Signup Token Flow").
 
@@ -476,6 +476,9 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
   창설 시 10, 이후 `GuildExperienceService.processLevelUp` 이 레벨 재판정 때마다, 어드민이 추가 정원을 바꿀 때마다 `guild.max_members` 를 공식값으로 갱신한다(`Guild.recalculateMaxMembers`) — 길드 레벨이 올라도 추가 정원은 유지된다.
   가입·초대·초대 링크의 정원 검사와 사용자 응답 `max_members` 는 이 `max_members` 를 읽는다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching").
   추가 정원 설정(어드민 내부 API·거절 코드)은 CLAUDE.md "길드 정원" 절과 `docs/INTERNAL_API.md` guild-service 절
+- **정원이 차 있으면 400 `040104`**(`error.guild.full`, `value` 없음 — `GuildCapacityException.guildFull()` → `GuildExceptionHandler`). `message` 는 요청 언어(`Accept-Language`: ko·en·ja·ar·zh, 없거나 그 밖이면 en) 문구이고 웹은 그대로 전역 오류 모달에 띄운다.
+  내는 곳 여섯: 가입 신청 `POST /guilds/{guildId}/join-requests` · 가입 승인 `POST /guilds/join-requests/{requestId}/approve` · 멤버 직접 초대 `POST /guilds/{guildId}/members/{inviteeId}` · 초대 발송 `POST /guilds/{guildId}/invitations` · 초대 수락 `POST /guild-invitations/{id}/accept` · 초대 링크 합류 `POST /guild-invite-links/{code}/join`.
+  예전엔 같은 400 이지만 `code` 가 `000710` 이고 문구가 언어와 상관없이 한국어였다(LUT-1005). 길드 가입·초대의 다른 거절(이미 멤버·비공개 길드·대기 중인 초대 등)은 지금도 400 `000710` + 한국어 고정 문구다.
 
 ## Guild 마스터 자동 승계 — `GuildMasterSuccessionService`
 
