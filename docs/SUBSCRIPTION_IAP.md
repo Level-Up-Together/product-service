@@ -113,6 +113,8 @@
 - **배포 때 모든 행이 false 다(백필 없음).** 이미 보류 중인 사용자는 앱을 열 때 자가 치유(§10 — 만료 지남 + `auto_renew=true` → 스토어 재조회)가 true 로 맞춘다. `auto_renew` 가 false 인 만료 행은 스토어를 다시 읽지 않으므로 다음 스토어 알림이 올 때까지 false 로 남는다.
 - iOS `GRACE_PERIOD_EXPIRED` 는 지금처럼 `auto_renew=false` 로 둔다 → 그 뒤로는 자가 치유가 돌지 않는다. 복구(`DID_RENEW`)·종료(`EXPIRED`) 알림을 놓치면 `payment_hold` 는 true 로 남고, 60일 상한이 안내를 끝낸다.
 - 일일 원장 정합(§8.2)은 Play 를 다시 읽지만 `payment_hold`·유예를 맞추지 않는다(구독 행은 테스트 결제 여부만). 안내는 앱을 열 때만 보이고 그때 자가 치유가 돌기 때문이다.
+- ⚠ **App Store Connect 의 청구 유예 기간을 켜기 전에 고칠 것이 있다.** 운영 앱은 청구 유예 기간을 설정하지 않았다(2026-12-23 ASC 앱 > 구독 화면 확인 — "청구 유예 기간 설정" 버튼만 있다). 그래서 지금 iOS 에는 유예 기간이 없고, 결제가 실패하면 바로 결제 재시도(`ON_HOLD`)로 간다 — `payment_issue: GRACE_PERIOD` 와 `status: GRACE_PERIOD` 는 iOS 에서 나오지 않는다.
+  켜면 드러나는 결함: 유예 중에 플랜 변경 알림(`DID_CHANGE_RENEWAL_PREF`)이 오면 `syncFromTransaction` 이 `renew()` 를 불러 유예 종료 시각을 지운다(만료는 늘지 않았는데도). 유예 중인데 권한이 끊기고, 안내도 유예 대신 `ON_HOLD` 로 보인다. 자가 치유는 권한이 있는 동안 돌지 않아 이 길을 타지 않는다. **만료가 늘지 않은 동기화에서는 유예를 지우지 않게 고친 뒤에 켠다.**
 - 테스트: 판정 `UserSubscriptionTest`·`SubscriptionEntitlementResponseTest`(JSON 모양), 알림별 규칙 `SubscriptionWebhookTxServiceTest`, 조회 → 자가 치유 → 응답 `SubscriptionPaymentHoldSelfHealTest`, 실제 DB 저장·조회 app `SubscriptionLedgerFlowIntegrationTest`(유예 → 계정 보류 → 결제 복구).
 
 **`subscription_payment_history`** — CS·매출용 append-only 원장이다(LUT-486).
