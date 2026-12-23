@@ -109,6 +109,7 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/rankings/level",
                 "/api/v1/tower/floors", // LUT-629
                 "/api/v1/tower/instances/1/presence", // LUT-631
+                "/api/v1/tower/instances/1/mission-translations", // LUT-1006
                 "/api/v1/tower/instances/1/chat", // LUT-633
                 "/api/v1/tower/chat/reactions", // LUT-633
                 "/api/v1/tower/queue/t-1", // LUT-701

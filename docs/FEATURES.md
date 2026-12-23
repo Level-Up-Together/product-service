@@ -512,8 +512,8 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 /api/v1/rankings, /rankings/{missions,streaks,achievements,realtime}, /rankings/level, /rankings/level/** (LUT-297)
 /api/v1/shop-items (LUT-350), /api/v1/diamond-bundles (LUT-356)
 /api/v1/bff/season/current, /api/v1/bff/season/{seasonId} (LUT-804)
-/api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/chat, /tower/chat/reactions,
-/tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
+/api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/mission-translations,
+/tower/instances/*/chat, /tower/chat/reactions, /tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
 /api/v1/support/inquiries/types (비로그인 문의 접수 폼)
 ```
 

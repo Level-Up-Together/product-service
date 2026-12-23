@@ -288,9 +288,11 @@ public class SecurityConfig {
                                         .requestMatchers(HttpMethod.GET, "/api/v1/tower/floors")
                                         .permitAll()
                                         // LUT-631: 입장 스냅샷 — 방문객은 visitor_key 로 점유자 확인(서비스 403)
+                                        // LUT-1006: '미션 중' 카드의 미션 이름 번역 조회 — 스냅샷과 같은 권한(그 방 점유자만)
                                         .requestMatchers(
                                                 HttpMethod.GET,
-                                                "/api/v1/tower/instances/*/presence")
+                                                "/api/v1/tower/instances/*/presence",
+                                                "/api/v1/tower/instances/*/mission-translations")
                                         .permitAll()
                                         // LUT-630: 탑 입장·퇴장 — 방문객(비로그인)도 허용 층에 들어온다.
                                         // 허용 층 판정은 TowerEntryService 가 한다(비허용 층은 150202)

@@ -16,6 +16,7 @@ import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserItemDto;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerInstanceEvent;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerMissionInfo;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerFloor;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerOccupant;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.enums.TowerOccupantKind;
@@ -70,6 +71,19 @@ class TowerPresenceServiceTest {
         when(floorRepository.findByFloorNumber(1)).thenReturn(Optional.of(f1));
         when(maskCache.get(f1)).thenReturn(Optional.of(mask));
         when(store.find(any(), any())).thenReturn(Optional.empty());
+    }
+
+    /** LUT-1006: 공개 미션(이름·카테고리·미션 ID 가 presence 에 남는다) / 비공개 미션(아무것도 남지 않는다) */
+    private static final TowerMissionInfo PUBLIC_MISSION =
+            new TowerMissionInfo(41L, 900L, "REGULAR", "영어 단어 30개", 2L, "PUBLIC");
+
+    private static final TowerMissionInfo PRIVATE_MISSION =
+            new TowerMissionInfo(42L, 901L, "PINNED", "비밀 미션", 4L, "PRIVATE");
+
+    private TowerPresence lastSaved() {
+        ArgumentCaptor<TowerPresence> saved = ArgumentCaptor.forClass(TowerPresence.class);
+        verify(store, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        return saved.getAllValues().get(saved.getAllValues().size() - 1);
     }
 
     private TowerInstanceEvent published(Long instanceId, int index) {
@@ -361,16 +375,16 @@ class TowerPresenceServiceTest {
         assertThat(service.levelChanged("nobody", 2)).isFalse();
         assertThat(service.isConnected("nobody")).isFalse();
 
-        // LUT-749: 상태와 함께 공개 미션 정보 — 휴식이면 미션 정보는 늘 비운다
+        // LUT-749: 상태와 함께 공개 미션 정보 — 휴식이면 미션 정보는 늘 비운다. LUT-1006: 미션 ID(서버만 본다)도 같이
         TowerInstanceEvent.MissionInfo info = new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L);
-        service.updateState(o, TowerPresence.STATE_MISSION, info);
-        verify(store).save(p.withState(TowerPresence.STATE_MISSION, info));
-        assertThat(p.withState(TowerPresence.STATE_MISSION, info).toView().mission())
+        service.updateState(o, TowerPresence.STATE_MISSION, PUBLIC_MISSION);
+        verify(store).save(p.withState(TowerPresence.STATE_MISSION, info, 41L));
+        assertThat(p.withState(TowerPresence.STATE_MISSION, info, 41L).toView().mission())
                 .isEqualTo(info);
-        assertThat(p.withState(TowerPresence.STATE_REST, info).mission()).isNull();
+        assertThat(p.withState(TowerPresence.STATE_REST, info, 41L).mission()).isNull();
         assertThat(
-                        p.withState(TowerPresence.STATE_MISSION, info)
-                                .withState(TowerPresence.STATE_REST, null)
+                        p.withState(TowerPresence.STATE_MISSION, info, 41L)
+                                .withState(TowerPresence.STATE_REST, null, null)
                                 .toView()
                                 .mission())
                 .isNull();
@@ -695,5 +709,175 @@ class TowerPresenceServiceTest {
         assertThat(published(9L, 0).type()).isEqualTo(TowerInstanceEvent.TYPE_ENTER);
         when(occupantRepository.findByUserId("nobody")).thenReturn(Optional.empty());
         assertThat(service.avatarChanged("nobody")).isFalse();
+    }
+
+    // LUT-1006: presence 의 미션 ID — 서버만 본다. 다른 사람의 '미션 중' 카드 이름을 읽는 사람 언어로 번역할 때 미션을 찾는 값이라,
+    // 미션 정보를 채우는 모든 곳에서 같이 채우고 다시 쓰는 길에서 떨어뜨리지 않아야 한다(떨어지면 번역이 조용히 사라진다)
+
+    @Test
+    @DisplayName(
+            "LUT-1006 등록(미션 중 입장·자동 착석): 공개 미션이면 이름·카테고리와 함께 미션 ID 를 presence 에 두고, ENTER 에는"
+                    + " 미션 ID 를 싣지 않는다")
+    void registerWithPublicMissionKeepsMissionId() throws Exception {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.AUTO_SEATED, true);
+
+        TowerPresence p = service.register(o, false, PUBLIC_MISSION);
+
+        assertThat(p.mission()).isEqualTo(new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L));
+        assertThat(p.missionId()).isEqualTo(41L);
+        verify(store).save(p);
+        TowerInstanceEvent enter = published(9L, 0);
+        assertThat(enter.occupant().mission())
+                .isEqualTo(new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L));
+        // 방 전체에 나가는 JSON 에 미션 ID 가 없다
+        String json = new io.pinkspider.global.component.LmObjectMapper().writeValueAsString(enter);
+        assertThat(json).contains("\"title\":\"영어 단어 30개\"").doesNotContain("mission_id");
+    }
+
+    @Test
+    @DisplayName("LUT-1006 비공개 미션: 등록·상태 변경 모두 이름·카테고리·미션 ID 를 남기지 않는다 — 앞 미션이 공개였어도 지운다")
+    void privateMissionLeavesNoTrace() {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, true);
+
+        TowerPresence registered = service.register(o, false, PRIVATE_MISSION);
+
+        assertThat(registered.state()).isEqualTo(TowerPresence.STATE_MISSION);
+        assertThat(registered.mission()).isNull();
+        assertThat(registered.missionId()).isNull();
+
+        // 공개 미션 중이던 presence — 비공개 미션을 시작하면 앞 미션의 이름·ID 가 지워진다
+        TowerPresence onPublic =
+                registered.withState(
+                        TowerPresence.STATE_MISSION,
+                        new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L),
+                        41L);
+        when(store.find(9L, 7L)).thenReturn(Optional.of(onPublic));
+        service.updateState(o, TowerPresence.STATE_MISSION, PRIVATE_MISSION);
+
+        TowerPresence saved = lastSaved();
+        assertThat(saved.state()).isEqualTo(TowerPresence.STATE_MISSION);
+        assertThat(saved.mission()).isNull();
+        assertThat(saved.missionId()).isNull();
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-1006 미션 중이 아닌 점유자로 등록하면(휴식 입장) 미션 정보를 넘겨도 이름·미션 ID 를 두지 않는다 · 미션 정보 없이 등록하면"
+                    + " 둘 다 없다")
+    void registerRestingKeepsNoMission() {
+        TowerOccupant resting = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, false);
+        TowerPresence p = service.register(resting, false, PUBLIC_MISSION);
+        assertThat(p.state()).isEqualTo(TowerPresence.STATE_REST);
+        assertThat(p.mission()).isNull();
+        assertThat(p.missionId()).isNull();
+
+        TowerOccupant onMission = occupant(8L, 9L, 1, "u2", TowerOccupantKind.DIRECT, true);
+        TowerPresence unknown = service.register(onMission, false);
+        assertThat(unknown.state()).isEqualTo(TowerPresence.STATE_MISSION);
+        assertThat(unknown.mission()).isNull();
+        assertThat(unknown.missionId()).isNull();
+    }
+
+    @Test
+    @DisplayName("LUT-1006 상태 변경: 미션 시작·미션 중 복귀는 미션 ID 를 지금 미션으로 바꾸고, 휴식으로 바뀌면 이름과 함께 비운다")
+    void updateStateSetsAndClearsMissionId() {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, true);
+        TowerPresence resting =
+                new TowerPresence(
+                        7L,
+                        9L,
+                        1,
+                        "u1",
+                        "DIRECT",
+                        null,
+                        "닉",
+                        null,
+                        3,
+                        List.of(),
+                        100,
+                        200,
+                        "REST",
+                        true,
+                        false,
+                        LocalDateTime.now(),
+                        null,
+                        null);
+        when(store.find(9L, 7L)).thenReturn(Optional.of(resting));
+
+        service.updateState(o, TowerPresence.STATE_MISSION, PUBLIC_MISSION);
+        TowerPresence started = lastSaved();
+        assertThat(started.state()).isEqualTo(TowerPresence.STATE_MISSION);
+        assertThat(started.mission())
+                .isEqualTo(new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L));
+        assertThat(started.missionId()).isEqualTo(41L);
+
+        // 다른 공개 미션으로 복귀 — 이름과 ID 가 함께 바뀐다
+        when(store.find(9L, 7L)).thenReturn(Optional.of(started));
+        service.updateState(
+                o,
+                TowerPresence.STATE_MISSION,
+                new TowerMissionInfo(77L, null, null, "달리기", 3L, "PUBLIC"));
+        TowerPresence switched = lastSaved();
+        assertThat(switched.mission()).isEqualTo(new TowerInstanceEvent.MissionInfo("달리기", 3L));
+        assertThat(switched.missionId()).isEqualTo(77L);
+
+        when(store.find(9L, 7L)).thenReturn(Optional.of(switched));
+        service.updateState(o, TowerPresence.STATE_REST, null);
+        TowerPresence rested = lastSaved();
+        assertThat(rested.state()).isEqualTo(TowerPresence.STATE_REST);
+        assertThat(rested.mission()).isNull();
+        assertThat(rested.missionId()).isNull();
+    }
+
+    @Test
+    @DisplayName("LUT-1006 presence 를 읽고 다시 쓰는 길(이동·재접속·끊김·레벨·아바타 재조회·방 이동)은 미션 ID 를 보존한다")
+    void rewritesPreserveMissionId() {
+        TowerOccupant o = occupant(7L, 9L, 1, "u1", TowerOccupantKind.DIRECT, true);
+        when(occupantRepository.findByUserId("u1")).thenReturn(Optional.of(o));
+        TowerPresence onMission =
+                new TowerPresence(
+                        7L,
+                        9L,
+                        1,
+                        "u1",
+                        "DIRECT",
+                        null,
+                        "닉",
+                        null,
+                        3,
+                        List.of(),
+                        100,
+                        200,
+                        "MISSION",
+                        true,
+                        false,
+                        LocalDateTime.now(),
+                        null,
+                        new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L),
+                        null,
+                        41L);
+        when(store.find(9L, 7L)).thenReturn(Optional.of(onMission));
+
+        assertThat(service.move(9L, 7L, 120, 220)).isPresent();
+        assertThat(lastSaved().missionId()).isEqualTo(41L);
+
+        assertThat(service.join(o).missionId()).isEqualTo(41L);
+        assertThat(lastSaved().missionId()).isEqualTo(41L);
+
+        service.markDisconnected(9L, 7L);
+        assertThat(lastSaved().missionId()).isEqualTo(41L);
+
+        service.levelChanged("u1", 13);
+        assertThat(lastSaved().missionId()).isEqualTo(41L);
+
+        assertThat(service.refreshAvatar(o).missionId()).isEqualTo(41L);
+        assertThat(lastSaved().missionId()).isEqualTo(41L);
+        assertThat(lastSaved().mission())
+                .isEqualTo(new TowerInstanceEvent.MissionInfo("영어 단어 30개", 2L));
+
+        service.moveInstance(o, 9L, 11L);
+        TowerPresence moved = lastSaved();
+        assertThat(moved.instanceId()).isEqualTo(11L);
+        assertThat(moved.missionId()).isEqualTo(41L);
     }
 }

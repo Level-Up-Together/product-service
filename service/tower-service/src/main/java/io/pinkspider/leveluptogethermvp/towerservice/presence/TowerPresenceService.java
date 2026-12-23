@@ -7,6 +7,7 @@ import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.leveluptogethermvp.towerservice.application.TowerPresenceGateway;
 import io.pinkspider.leveluptogethermvp.towerservice.application.visitor.TowerVisitorTag;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerInstanceEvent;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerMissionInfo;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerFloor;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerOccupant;
 import io.pinkspider.leveluptogethermvp.towerservice.infrastructure.TowerFloorRepository;
@@ -68,11 +69,13 @@ public class TowerPresenceService implements TowerPresenceGateway {
         return register(occupant, connected, null);
     }
 
-    /** LUT-749: 미션 중으로 들어오면(입장·자동 착석) 공개 미션 정보도 함께 둔다 — 스냅샷이 늦게 들어온 사람에게 미션명을 보여 준다 */
+    /**
+     * LUT-749: 미션 중으로 들어오면(입장·자동 착석) 공개 미션 정보도 함께 둔다 — 스냅샷이 늦게 들어온 사람에게 미션명을 보여 준다. LUT-1006: 미션
+     * 정보를 통째로({@link TowerMissionInfo}) 받아 화면에 내보낼 이름·카테고리와 서버만 보는 미션 ID 를 <b>여기 한 곳에서</b> 함께 고른다 —
+     * 비공개 미션이면 둘 다 남기지 않는다.
+     */
     public TowerPresence register(
-            TowerOccupant occupant,
-            boolean connected,
-            @Nullable TowerInstanceEvent.MissionInfo mission) {
+            TowerOccupant occupant, boolean connected, @Nullable TowerMissionInfo mission) {
         LocalDateTime now = LocalDateTime.now();
         TowerPresence presence = build(occupant, connected, now, mission);
         store.save(presence);
@@ -159,13 +162,22 @@ public class TowerPresenceService implements TowerPresenceGateway {
         return true;
     }
 
-    /** LUT-749: 상태와 미션 정보(공개 미션만, 비공개·휴식이면 null)를 함께 바꾼다 */
+    /**
+     * LUT-749: 상태와 미션 정보(공개 미션만, 비공개·휴식이면 null)를 함께 바꾼다. LUT-1006: 그 미션의 ID(서버만 본다)도 같이 바꾼다 — 휴식이면
+     * 같이 비운다.
+     */
     public void updateState(
-            TowerOccupant occupant,
-            String state,
-            @Nullable TowerInstanceEvent.MissionInfo mission) {
+            TowerOccupant occupant, String state, @Nullable TowerMissionInfo mission) {
         store.find(occupant.getInstanceId(), occupant.getId())
-                .ifPresent(p -> store.save(p.withState(state, mission)));
+                .ifPresent(
+                        p ->
+                                store.save(
+                                        p.withState(
+                                                state,
+                                                mission != null ? mission.toBroadcast() : null,
+                                                mission != null
+                                                        ? mission.broadcastMissionId()
+                                                        : null)));
     }
 
     /**
@@ -343,7 +355,7 @@ public class TowerPresenceService implements TowerPresenceGateway {
             TowerOccupant occupant,
             boolean connected,
             LocalDateTime now,
-            @Nullable TowerInstanceEvent.MissionInfo mission) {
+            @Nullable TowerMissionInfo mission) {
         return build(occupant, connected, now, mission, loadAvatar(occupant.getUserId()));
     }
 
@@ -351,8 +363,10 @@ public class TowerPresenceService implements TowerPresenceGateway {
             TowerOccupant occupant,
             boolean connected,
             LocalDateTime now,
-            @Nullable TowerInstanceEvent.MissionInfo mission,
+            @Nullable TowerMissionInfo mission,
             Avatar avatar) {
+        // 미션 중일 때만, 공개 미션만 — 이름·카테고리(화면용)와 미션 ID(서버만)를 같은 조건으로 고른다
+        boolean onMission = occupant.isMissionActive() && mission != null;
         String nickname = avatar.nickname();
         String picture = avatar.picture();
         Integer level = avatar.level();
@@ -375,8 +389,9 @@ public class TowerPresenceService implements TowerPresenceGateway {
                 occupant.isAutoSeated(),
                 now,
                 TowerVisitorTag.of(occupant.getVisitorKey()),
-                occupant.isMissionActive() ? mission : null,
-                avatar.countryCode());
+                onMission ? mission.toBroadcast() : null,
+                avatar.countryCode(),
+                onMission ? mission.broadcastMissionId() : null);
     }
 
     private WalkableMask.Point restorePosition(int floorNumber, Integer x, Integer y) {

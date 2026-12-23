@@ -76,6 +76,36 @@ public class MissionTranslator {
         return translate(missions, viewerId, acceptLanguage, true);
     }
 
+    /**
+     * LUT-1006: 미션 ID → 제목 번역 — 화면이 <b>대표 제목(현지화 전)을 그대로 보여 주고 있는 곳</b>(탑의 '미션 중' 카드: 한 값이 방 전체에
+     * 브로드캐스트돼 독자별로 현지화하지 못한다). {@link #translateTitles} 와 다른 점은 하나다 — 어드민이 읽는 사람 언어의 제목을 채운 미션은
+     * "원문"이 아니라 <b>그 제목</b>을 돌려준다({@code is_translated: true}, Google 을 부르지 않는다). {@code
+     * translateTitles} 가 그런 미션을 원문으로 두는 까닭은 응답의 제목이 이미 그 언어이기 때문인데, 여기서는 화면에 대표 제목(한국어)이 보이고 있다.
+     *
+     * <p>읽는 사람이 만든 미션은 여기서도 원문이다(내 미션은 원문). 그 밖(Google 번역·같은 언어 건너뛰기·캐시)은 {@code translateTitles}
+     * 그대로.
+     */
+    public Map<Long, TranslationInfo> translateRepresentativeTitles(
+            Collection<Mission> missions, String viewerId, String acceptLanguage) {
+        Map<Long, TranslationInfo> result =
+                new HashMap<>(translate(missions, viewerId, acceptLanguage, true));
+        String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
+        for (Mission mission : missions) {
+            boolean mine = viewerId != null && viewerId.equals(mission.getCreatorId());
+            if (!mine && mission.hasLocalizedTitle(targetLocale)) {
+                result.put(
+                        mission.getId(),
+                        TranslationInfo.builder()
+                                .title(mission.getLocalizedTitle(targetLocale))
+                                .sourceLocale(mission.getSourceLocale())
+                                .targetLocale(targetLocale)
+                                .isTranslated(true)
+                                .build());
+            }
+        }
+        return result;
+    }
+
     private Map<Long, TranslationInfo> translate(
             Collection<Mission> missions,
             String viewerId,

@@ -19,9 +19,13 @@ class TowerInstanceEventTest {
         assertThat(info.executionKind()).isEqualTo("PINNED");
         assertThat(info.isPublic()).isFalse();
         assertThat(info.toBroadcast()).isNull();
+        // LUT-1006: 이름을 내보내지 않는 미션은 ID 도 presence 에 남기지 않는다
+        assertThat(info.missionId()).isEqualTo(10L);
+        assertThat(info.broadcastMissionId()).isNull();
 
         TowerMissionInfo pub = new TowerMissionInfo(1L, 2L, "REGULAR", "달리기", 3L, "PUBLIC");
         assertThat(pub.toBroadcast()).isEqualTo(new TowerInstanceEvent.MissionInfo("달리기", 3L));
+        assertThat(pub.broadcastMissionId()).isEqualTo(1L);
     }
 
     @Test

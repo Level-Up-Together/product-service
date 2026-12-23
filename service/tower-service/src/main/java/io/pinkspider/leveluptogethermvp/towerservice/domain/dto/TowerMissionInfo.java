@@ -41,4 +41,13 @@ public record TowerMissionInfo(
     public TowerInstanceEvent.MissionInfo toBroadcast() {
         return isPublic() ? new TowerInstanceEvent.MissionInfo(title, categoryId) : null;
     }
+
+    /**
+     * LUT-1006: presence 에 <b>서버만 보게</b> 둘 미션 ID — 다른 사람의 '미션 중' 카드 이름을 읽는 사람 언어로 번역할 때 미션을 찾는다. 공개
+     * 미션만이고 비공개 미션은 null(이름을 내보내지 않는 미션의 ID 도 남기지 않는다). 화면으로 나가는 값에는 싣지 않는다.
+     */
+    @Nullable
+    public Long broadcastMissionId() {
+        return isPublic() ? missionId : null;
+    }
 }

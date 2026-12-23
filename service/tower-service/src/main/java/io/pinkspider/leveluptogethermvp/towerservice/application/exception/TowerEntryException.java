@@ -21,6 +21,9 @@ public class TowerEntryException extends TowerException {
     public static final String ROOM_OTHER_FLOOR = "150209";
     public static final String ROOM_NOT_FOUND = "150210";
 
+    /** LUT-1006: 미션 이름 번역 조회의 점유자 ID 목록이 비었거나, 숫자가 아니거나, 상한을 넘는다 */
+    public static final String INVALID_OCCUPANT_IDS = "150211";
+
     private TowerEntryException(String code, String messageKey, HttpStatus status) {
         super(code, messageKey, status);
     }
@@ -81,6 +84,16 @@ public class TowerEntryException extends TowerException {
     public static TowerEntryException notInInstance() {
         return new TowerEntryException(
                 NOT_IN_INSTANCE, "error.tower.presence.not_in_instance", HttpStatus.FORBIDDEN);
+    }
+
+    /** LUT-1006: {@code occupant_ids} 형식 오류 — 문구 {0} = 한 번에 보낼 수 있는 상한(문자열) */
+    public static TowerEntryException invalidOccupantIds(int max) {
+        return new TowerEntryException(
+                INVALID_OCCUPANT_IDS,
+                "error.tower.presence.invalid_occupant_ids",
+                HttpStatus.BAD_REQUEST,
+                new Object[] {String.valueOf(max)},
+                java.util.Map.of("max_occupant_ids", max));
     }
 
     public static TowerEntryException visitorKeyRequired() {

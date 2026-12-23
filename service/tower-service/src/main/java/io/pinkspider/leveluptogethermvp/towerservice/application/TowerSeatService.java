@@ -105,10 +105,8 @@ public class TowerSeatService {
             TowerOccupant current = existing.get();
             current.startMission(now);
             openSeatRecord(current, mission, false, now);
-            presenceService.updateState(
-                    current,
-                    TowerInstanceEvent.STATE_MISSION,
-                    mission != null ? mission.toBroadcast() : null); // LUT-631·749
+            // LUT-631·749 · LUT-1006: 미션 정보를 통째로 넘긴다 — 공개 미션만 이름·카테고리·미션 ID 를 고르는 것은 presence 쪽
+            presenceService.updateState(current, TowerInstanceEvent.STATE_MISSION, mission);
             if (!current.isAutoSeated()) {
                 realtimePublisher.publishToInstance(
                         current.getInstanceId(),
@@ -153,7 +151,7 @@ public class TowerSeatService {
                                 now));
         openSeatRecord(seated, mission, true, now);
         // LUT-631: 아바타 데이터와 함께 같은 방에 ENTER · LUT-749: 공개 미션이면 미션명도
-        presenceService.register(seated, false, mission != null ? mission.toBroadcast() : null);
+        presenceService.register(seated, false, mission);
         log.info(
                 "[tower] 자동 착석: userId={} floor={} instanceId={} seat=({},{}) designated={}",
                 userId,
