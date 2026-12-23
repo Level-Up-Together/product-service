@@ -2,6 +2,8 @@ package io.pinkspider.leveluptogethermvp.towerservice.api;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath;
 import static org.springframework.restdocs.payload.PayloadDocumentation.responseFields;
@@ -13,11 +15,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.towerservice.TowerTestFixtures;
+import io.pinkspider.leveluptogethermvp.towerservice.application.TowerMissionTranslationService;
 import io.pinkspider.leveluptogethermvp.towerservice.application.TowerPresenceQueryService;
 import io.pinkspider.leveluptogethermvp.towerservice.application.exception.TowerEntryException;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerInstanceEvent;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerMissionTranslationResponse;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcCardDto;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcFormView;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerNpcView;
@@ -59,6 +64,8 @@ class TowerPresenceControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private TowerPresenceQueryService queryService;
+
+    @MockitoBean private TowerMissionTranslationService missionTranslationService;
 
     @Test
     @DisplayName("GET /api/v1/tower/instances/{instanceId}/presence : 입장 스냅샷 (방문객은 visitor_key)")
@@ -504,6 +511,154 @@ class TowerPresenceControllerTest {
         mockMvc.perform(
                         RestDocumentationRequestBuilders.get(
                                 "/api/v1/tower/instances/{instanceId}/presence", 10L))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("150205"));
+    }
+
+    // LUT-1006: '미션 중' 카드의 미션 이름 번역 조회 — 스냅샷·브로드캐스트의 이름은 방 전체에 같은 값이 나가, 받는 쪽이 자기 언어의 이름을 따로 조회한다
+
+    @Test
+    @DisplayName(
+            "GET /api/v1/tower/instances/{instanceId}/mission-translations : '미션 중' 카드의 미션 이름 번역"
+                    + " (방문객은 visitor_key)")
+    void missionTranslations() throws Exception {
+        when(missionTranslationService.translate(eq(9L), any(), eq("k-1"), eq("7,12,15"), eq("en")))
+                .thenReturn(
+                        new TowerMissionTranslationResponse(
+                                List.of(
+                                        new TowerMissionTranslationResponse.Item(
+                                                7L,
+                                                TranslationInfo.builder()
+                                                        .title("30 English words")
+                                                        .sourceLocale("ko")
+                                                        .targetLocale("en")
+                                                        .isTranslated(true)
+                                                        .build()),
+                                        new TowerMissionTranslationResponse.Item(
+                                                15L, TranslationInfo.notTranslated("en")))));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get(
+                                        "/api/v1/tower/instances/{instanceId}/mission-translations",
+                                        9L)
+                                .queryParam("occupant_ids", "7,12,15")
+                                .queryParam("visitor_key", "k-1")
+                                .header("Accept-Language", "en"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.value.items.length()").value(2))
+                .andExpect(jsonPath("$.value.items[0].occupant_id").value(7))
+                .andExpect(jsonPath("$.value.items[0].translation.title").value("30 English words"))
+                .andExpect(jsonPath("$.value.items[0].translation.source_locale").value("ko"))
+                .andExpect(jsonPath("$.value.items[0].translation.target_locale").value("en"))
+                .andExpect(jsonPath("$.value.items[0].translation.is_translated").value(true))
+                // 미션 이름만 번역한다 — content 는 없다
+                .andExpect(jsonPath("$.value.items[0].translation.content").doesNotExist())
+                .andExpect(jsonPath("$.value.items[1].occupant_id").value(15))
+                .andExpect(jsonPath("$.value.items[1].translation.is_translated").value(false))
+                .andExpect(jsonPath("$.value.items[1].translation.title").doesNotExist())
+                .andDo(
+                        MockMvcRestDocumentationWrapper.document(
+                                "tower-instance-mission-translations",
+                                ResourceSnippetParameters.builder()
+                                        .tag("Tower")
+                                        .description(
+                                                "'미션 중' 카드의 미션 이름을 읽는 사람 언어로 — 스냅샷·ENTER·USER_STATE"
+                                                    + " 의 mission.title 은 방 전체에 같은 값이 나가므로, 화면에 보이는"
+                                                    + " 점유자의 번역만 따로 조회한다. 언어는 Accept-Language (기본"
+                                                    + " 언어 밖 기기 언어는 X-Content-Language). 그 방"
+                                                    + " 점유자만(방문객은 visitor_key), 아니면 403 150205."
+                                                    + " occupant_ids 가 비었거나 숫자 목록이 아니거나 50개를 넘으면"
+                                                    + " 400 150211. 번역할 것이 없는 점유자는 그 항목만 빠진다(그 방에"
+                                                    + " 없음·미션 중 아님·비공개 미션·요청한 사람 자신·수행 중 이름이 바뀐"
+                                                    + " 미션). 번역이 실패하면 빈 items 로 200"),
+                                pathParameters(
+                                        parameterWithName("instanceId")
+                                                .description("인스턴스(방) ID — 입장 응답 instance_id")),
+                                queryParameters(
+                                        parameterWithName("occupant_ids")
+                                                .description(
+                                                        "번역을 볼 점유자 ID — 쉼표로 구분한 숫자 1~50개 (스냅샷·ENTER"
+                                                                + " 의 occupant_id)"),
+                                        parameterWithName("visitor_key")
+                                                .description("방문객 키 (비로그인만)")
+                                                .optional()),
+                                responseFields(
+                                        fieldWithPath("code").description("응답 코드"),
+                                        fieldWithPath("message").description("응답 메시지"),
+                                        fieldWithPath("value.items[].occupant_id")
+                                                .description("점유자 ID (요청한 순서)"),
+                                        fieldWithPath("value.items[].translation.title")
+                                                .type(JsonFieldType.STRING)
+                                                .description(
+                                                        "읽는 사람 언어의 미션 이름 — is_translated 가 true 일"
+                                                                + " 때만")
+                                                .optional(),
+                                        fieldWithPath("value.items[].translation.source_locale")
+                                                .type(JsonFieldType.STRING)
+                                                .description("원문 언어 (모르면 없음)")
+                                                .optional(),
+                                        fieldWithPath("value.items[].translation.target_locale")
+                                                .type(JsonFieldType.STRING)
+                                                .description("번역한 언어 — is_translated 가 true 일 때만")
+                                                .optional(),
+                                        fieldWithPath("value.items[].translation.is_translated")
+                                                .description(
+                                                        "번역했는가 — false 면 원문 이름을 그대로 쓴다(읽는 사람이"
+                                                                + " 만든 미션·원문이 이미 읽는 사람 언어)"))));
+    }
+
+    @Test
+    @DisplayName("미션 이름 번역: 번역할 점유자가 없으면 빈 items 로 200 · Accept-Language·visitor_key 없이도 받는다")
+    void missionTranslationsEmpty() throws Exception {
+        when(missionTranslationService.translate(eq(9L), any(), isNull(), eq("7"), isNull()))
+                .thenReturn(TowerMissionTranslationResponse.empty());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get(
+                                        "/api/v1/tower/instances/{instanceId}/mission-translations",
+                                        9L)
+                                .queryParam("occupant_ids", "7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.value.items").isArray())
+                .andExpect(jsonPath("$.value.items.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("미션 이름 번역: occupant_ids 가 없거나 형식이 틀리면 400 150211 — 값은 문자열 그대로 서비스에 넘겨 거기서 읽는다")
+    void missionTranslationsInvalidOccupantIds() throws Exception {
+        when(missionTranslationService.translate(eq(9L), any(), any(), isNull(), any()))
+                .thenThrow(TowerEntryException.invalidOccupantIds(50));
+        when(missionTranslationService.translate(eq(9L), any(), any(), eq("7,abc"), any()))
+                .thenThrow(TowerEntryException.invalidOccupantIds(50));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get(
+                                "/api/v1/tower/instances/{instanceId}/mission-translations", 9L))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("150211"))
+                .andExpect(jsonPath("$.value.max_occupant_ids").value(50));
+        // 숫자가 아닌 값도 스프링의 값 변환 오류(플랫폼 500)가 아니라 서비스의 400 으로 간다
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get(
+                                        "/api/v1/tower/instances/{instanceId}/mission-translations",
+                                        9L)
+                                .queryParam("occupant_ids", "7,abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("150211"));
+        verify(missionTranslationService).translate(eq(9L), any(), any(), eq("7,abc"), any());
+    }
+
+    @Test
+    @DisplayName("미션 이름 번역: 그 방의 점유자가 아니면 403 150205")
+    void missionTranslationsNotInInstance() throws Exception {
+        when(missionTranslationService.translate(eq(10L), any(), any(), any(), any()))
+                .thenThrow(TowerEntryException.notInInstance());
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get(
+                                        "/api/v1/tower/instances/{instanceId}/mission-translations",
+                                        10L)
+                                .queryParam("occupant_ids", "7"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("150205"));
     }

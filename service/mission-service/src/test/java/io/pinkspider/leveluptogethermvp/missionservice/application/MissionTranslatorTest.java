@@ -192,4 +192,97 @@ class MissionTranslatorTest {
         assertThat(result.get(3L).getTitle()).isEqualTo("Correr por la mañana");
         assertThat(result.get(3L).getContent()).isNull();
     }
+
+    // LUT-1006: 화면이 대표 제목(현지화 전)을 그대로 보여 주는 곳 — 탑의 '미션 중' 카드. 이름이 방 전체에 한 번 브로드캐스트돼
+    // 독자별로 현지화하지 못하므로, 어드민이 채운 그 언어 제목도 "번역"으로 돌려줘야 화면이 그 언어로 바뀐다
+
+    @Test
+    @DisplayName(
+            "LUT-1006: 대표 제목 번역 — 어드민이 읽는 사람 언어의 제목을 채운 미션은 그 제목을 돌려주고(Google 을 부르지 않는다), 내가 만든"
+                    + " 미션은 원문, 나머지는 제목만 번역")
+    @SuppressWarnings("unchecked")
+    void translateRepresentativeTitlesUsesAdminLocalizedTitle() {
+        Mission others = mission(1L, "master", "ko");
+        Mission mine = mission(2L, "me", "ko");
+        Mission localizedTitle = mission(3L, "admin", "ko");
+        localizedTitle.setTitleEn("Morning run (official)");
+        // 내가 만든 미션은 그 언어 제목이 있어도 원문
+        Mission mineLocalized = mission(4L, "me", "ko");
+        mineLocalized.setTitleEn("My run");
+        TranslationInfo translated = TranslationInfo.translated("Morning run", null, "ko", "en");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("en")))
+                .thenReturn(Map.of(1L, translated));
+
+        Map<Long, TranslationInfo> result =
+                missionTranslator.translateRepresentativeTitles(
+                        List.of(others, mine, localizedTitle, mineLocalized), "me", "en");
+
+        // Google 로 가는 것은 그 언어 제목이 없는 남의 미션뿐 — 설명은 보내지 않는다
+        ArgumentCaptor<List<BatchItem>> items = ArgumentCaptor.forClass(List.class);
+        verify(translationService)
+                .translateContents(eq(ContentType.MISSION), items.capture(), eq("en"));
+        assertThat(items.getValue()).containsExactly(new BatchItem(1L, "아침 달리기", null, "ko"));
+        assertThat(result.get(1L)).isSameAs(translated);
+        assertThat(result.get(2L).isTranslated()).isFalse();
+        assertThat(result.get(4L).isTranslated()).isFalse();
+        TranslationInfo official = result.get(3L);
+        assertThat(official.isTranslated()).isTrue();
+        assertThat(official.getTitle()).isEqualTo("Morning run (official)");
+        assertThat(official.getContent()).isNull();
+        assertThat(official.getSourceLocale()).isEqualTo("ko");
+        assertThat(official.getTargetLocale()).isEqualTo("en");
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-1006: 대표 제목 번역 — 읽는 사람 언어의 제목이 없으면(일본어 독자에게 영어 제목만 있음) 번역하고, 간체 중국어 독자는 zh 칸의"
+                    + " 제목을 받는다")
+    void translateRepresentativeTitlesByTargetLanguage() {
+        Mission enOnly = mission(3L, "admin", "ko");
+        enOnly.setTitleEn("Morning run");
+        TranslationInfo japanese = TranslationInfo.translated("朝のランニング", null, "ko", "ja");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("ja")))
+                .thenReturn(Map.of(3L, japanese));
+
+        assertThat(
+                        missionTranslator
+                                .translateRepresentativeTitles(List.of(enOnly), "reader", "ja")
+                                .get(3L))
+                .isSameAs(japanese);
+
+        Mission zh = mission(5L, "admin", "ko");
+        zh.setTitleZh("晨跑");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("zh-CN")))
+                .thenReturn(Map.of());
+        TranslationInfo simplified =
+                missionTranslator
+                        .translateRepresentativeTitles(List.of(zh), "reader", "zh")
+                        .get(5L);
+        assertThat(simplified.isTranslated()).isTrue();
+        assertThat(simplified.getTitle()).isEqualTo("晨跑");
+        // 번역 대상 코드는 zh-CN — 화면 언어 zh 가 그대로 나가지 않는다
+        assertThat(simplified.getTargetLocale()).isEqualTo("zh-CN");
+    }
+
+    @Test
+    @DisplayName("LUT-1006: 대표 제목 번역도 기기·브라우저 언어(es)를 따른다 — 영어 제목이 있어도 스페인어 독자에게는 번역한다")
+    void translateRepresentativeTitlesFollowsContentLanguage() {
+        Mission localized = mission(3L, "admin", "ko");
+        localized.setTitleEn("Morning run");
+        TranslationInfo spanish =
+                TranslationInfo.translated("Correr por la mañana", null, "ko", "es");
+        when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("es")))
+                .thenReturn(Map.of(3L, spanish));
+
+        ContentLocaleContextHolder.setFromHeader("es-MX");
+        Map<Long, TranslationInfo> result;
+        try {
+            result =
+                    missionTranslator.translateRepresentativeTitles(List.of(localized), null, "en");
+        } finally {
+            ContentLocaleContextHolder.reset();
+        }
+
+        assertThat(result.get(3L)).isSameAs(spanish);
+    }
 }

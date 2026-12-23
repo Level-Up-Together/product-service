@@ -21,6 +21,7 @@ import io.pinkspider.leveluptogethermvp.towerservice.application.exception.Tower
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerEnterResponse;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerInstanceEvent;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerLeaveResponse;
+import io.pinkspider.leveluptogethermvp.towerservice.domain.dto.TowerMissionInfo;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerFloor;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerOccupant;
 import io.pinkspider.leveluptogethermvp.towerservice.domain.entity.TowerUserState;
@@ -347,9 +348,13 @@ class TowerEntryServiceTest {
         ArgumentCaptor<TowerOccupant> captor = ArgumentCaptor.forClass(TowerOccupant.class);
         verify(occupantRepository).save(captor.capture());
         assertThat(captor.getValue().isMissionActive()).isTrue();
-        // LUT-749: 공개 미션이면 presence 에 미션명·카테고리 — 나중에 들어온 사람의 스냅샷에도 보인다
+        // LUT-749: 공개 미션이면 presence 에 미션명·카테고리 — 나중에 들어온 사람의 스냅샷에도 보인다.
+        // LUT-1006: 미션 ID 까지 통째로 넘긴다(실행 ID·종류는 입장 때 모른다)
         verify(presenceService)
-                .register(captor.getValue(), false, new TowerInstanceEvent.MissionInfo("달리기", 3L));
+                .register(
+                        captor.getValue(),
+                        false,
+                        new TowerMissionInfo(10L, null, null, "달리기", 3L, "PUBLIC"));
 
         when(missionQueryFacade.findInProgressMission(USER))
                 .thenThrow(new RuntimeException("down"));
@@ -376,7 +381,13 @@ class TowerEntryServiceTest {
         service.enter(USER, 2);
         ArgumentCaptor<TowerOccupant> captor = ArgumentCaptor.forClass(TowerOccupant.class);
         verify(occupantRepository).save(captor.capture());
-        verify(presenceService).register(captor.getValue(), false, null);
+        // LUT-1006: 비공개 미션 정보도 그대로 넘긴다 — 이름·카테고리·미션 ID 를 남기지 않는 것은 presence
+        // 쪽(TowerPresenceServiceTest)
+        verify(presenceService)
+                .register(
+                        captor.getValue(),
+                        false,
+                        new TowerMissionInfo(11L, null, null, "비밀 미션", 4L, "PRIVATE"));
 
         // 미션 중 자리 유지 → 같은 층 복귀: 공개 미션 정보로 presence 를 고친 뒤 아바타를 다시 채운다(ENTER)
         TowerOccupant held = occupant(5L, 9L, 2, USER, TowerOccupantKind.DIRECT, true);
@@ -398,7 +409,7 @@ class TowerEntryServiceTest {
                 .updateState(
                         held,
                         TowerInstanceEvent.STATE_MISSION,
-                        new TowerInstanceEvent.MissionInfo("달리기", 3L));
+                        new TowerMissionInfo(10L, null, null, "달리기", 3L, "PUBLIC"));
         order.verify(presenceService).refreshAvatar(held);
     }
 
