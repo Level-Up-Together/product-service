@@ -113,8 +113,10 @@
 - **배포 때 모든 행이 false 다(백필 없음).** 이미 보류 중인 사용자는 앱을 열 때 자가 치유(§10 — 만료 지남 + `auto_renew=true` → 스토어 재조회)가 true 로 맞춘다. `auto_renew` 가 false 인 만료 행은 스토어를 다시 읽지 않으므로 다음 스토어 알림이 올 때까지 false 로 남는다.
 - iOS `GRACE_PERIOD_EXPIRED` 는 지금처럼 `auto_renew=false` 로 둔다 → 그 뒤로는 자가 치유가 돌지 않는다. 복구(`DID_RENEW`)·종료(`EXPIRED`) 알림을 놓치면 `payment_hold` 는 true 로 남고, 60일 상한이 안내를 끝낸다.
 - 일일 원장 정합(§8.2)은 Play 를 다시 읽지만 `payment_hold`·유예를 맞추지 않는다(구독 행은 테스트 결제 여부만). 안내는 앱을 열 때만 보이고 그때 자가 치유가 돌기 때문이다.
-- ⚠ **App Store Connect 의 청구 유예 기간을 켜기 전에 고칠 것이 있다.** 운영 앱은 청구 유예 기간을 설정하지 않았다(2026-12-23 ASC 앱 > 구독 화면 확인 — "청구 유예 기간 설정" 버튼만 있다). 그래서 지금 iOS 에는 유예 기간이 없고, 결제가 실패하면 바로 결제 재시도(`ON_HOLD`)로 간다 — `payment_issue: GRACE_PERIOD` 와 `status: GRACE_PERIOD` 는 iOS 에서 나오지 않는다.
-  켜면 드러나는 결함: 유예 중에 플랜 변경 알림(`DID_CHANGE_RENEWAL_PREF`)이 오면 `syncFromTransaction` 이 `renew()` 를 불러 유예 종료 시각을 지운다(만료는 늘지 않았는데도). 유예 중인데 권한이 끊기고, 안내도 유예 대신 `ON_HOLD` 로 보인다. 자가 치유는 권한이 있는 동안 돌지 않아 이 길을 타지 않는다. **만료가 늘지 않은 동기화에서는 유예를 지우지 않게 고친 뒤에 켠다.**
+- **iOS 청구 유예 기간은 지금 꺼져 있다.** 운영 앱은 청구 유예 기간을 설정하지 않았다(2026-12-23 ASC 앱 > 구독 화면 확인 — "청구 유예 기간 설정" 버튼만 있다). 그래서 지금 iOS 에는 유예 기간이 없고, 결제가 실패하면 바로 결제 재시도(`ON_HOLD`)로 간다 — `payment_issue: GRACE_PERIOD` 와 `status: GRACE_PERIOD` 는 iOS 에서 나오지 않는다.
+  설정을 켜도 되게 고쳐 뒀다. 예전엔 `syncFromTransaction` 이 거래에 만료가 있으면 늘 `renew()` 를 불러 유예 종료 시각을 지웠다 — 유예 중에 플랜 변경 알림(`DID_CHANGE_RENEWAL_PREF`, 만료 그대로)이나 다시 온 예전 알림(`SUBSCRIBED`·`DID_RENEW`·`OFFER_REDEEMED`)이 오면 결제가 된 것도 아닌데 유예가 사라져, 권한이 끊기고 안내도 유예 대신 `ON_HOLD` 로 보였다(LUT-1020). 지금은 **만료가 늘 때(갱신 성공)만 유예를 지운다** — 만료가 같거나 더 이른 거래는 만료만 스토어 값으로 맞추고(예전과 같다) 유예는 그대로 둔다. 유예를 끝내는 것은 갱신 성공과 `GRACE_PERIOD_EXPIRED`·`EXPIRED`·환불/회수다. 구매·복원(`upsert`)은 원래 더 늦은 만료일 때만 `renew()` 를 불러 그대로다.
+  ⚠ 실제 App Store 알림으로는 확인하지 못했다(단위 테스트 `SubscriptionWebhookTxServiceTest` 의 "iOS 유예 기간 중 거래 동기화"뿐) — 설정을 켠 뒤 샌드박스에서 로그 `ASSN 유예기간 진입` 과 `/me` 의 `payment_issue: GRACE_PERIOD` 를 한 번 확인할 것.
+  남은 한계: 유예에 **들어가는** 길은 `DID_FAIL_TO_RENEW` 알림 하나다. 그 알림을 놓치면 서버는 유예를 모른다 — 자가 치유 스냅샷(`applyAppleSnapshot`)은 갱신 정보의 유예 종료 시각을 채우지 않아, 그 사용자는 App Store 의 유예 기간에도 `ON_HOLD`(권한 없음)로 보인다.
 - 테스트: 판정 `UserSubscriptionTest`·`SubscriptionEntitlementResponseTest`(JSON 모양), 알림별 규칙 `SubscriptionWebhookTxServiceTest`, 조회 → 자가 치유 → 응답 `SubscriptionPaymentHoldSelfHealTest`, 실제 DB 저장·조회 app `SubscriptionLedgerFlowIntegrationTest`(유예 → 계정 보류 → 결제 복구).
 
 **`subscription_payment_history`** — CS·매출용 append-only 원장이다(LUT-486).
@@ -209,7 +211,7 @@
 
 | 타입 | 처리 (`SubscriptionWebhookTxService.applyAppleNotification`) |
 |---|---|
-| `SUBSCRIBED`, `DID_RENEW`, `OFFER_REDEEMED`, `DID_CHANGE_RENEWAL_PREF` | `syncFromTransaction`: 상품·플랜·만료·`auto_renew`·trial 을 맞춘다. 만료가 늘면 `RENEWAL` 을 기록한다(`occurred_at=purchaseDate`, 없으면 now. 금액은 JWS `price`·`currency` → §9 규칙). 앞의 세 타입은 소유권 이전을 먼저 검토하고, 이전했으면 여기서 끝난다 |
+| `SUBSCRIBED`, `DID_RENEW`, `OFFER_REDEEMED`, `DID_CHANGE_RENEWAL_PREF` | `syncFromTransaction`: 상품·플랜·만료·`auto_renew`·trial 을 맞춘다. **유예 종료 시각은 만료가 늘 때(갱신 성공)만 지운다** — 만료가 같거나 더 이른 거래(유예 중 플랜 변경·다시 온 예전 알림)는 만료만 맞추고 유예는 그대로 둔다(§3.1). 만료가 늘면 `RENEWAL` 을 기록한다(`occurred_at=purchaseDate`, 없으면 now. 금액은 JWS `price`·`currency` → §9 규칙). 앞의 세 타입은 소유권 이전을 먼저 검토하고, 이전했으면 여기서 끝난다 |
 | `DID_CHANGE_RENEWAL_STATUS` | `auto_renew` 를 반영한다(갱신 정보에 `isInBillingRetryPeriod` 가 있으면 `payment_hold` 도). 해지는 `AUTO_RENEW_DISABLED` 이고, 만료까지 권한은 남는다 |
 | `DID_FAIL_TO_RENEW` | `gracePeriodExpiresDate` 가 있으면 유예에 들어간다(권한 유지). 결제 재시도가 시작되므로 `payment_hold` 를 켠다(§3.1) |
 | `GRACE_PERIOD_EXPIRED` / `EXPIRED` | 유예를 해제하고 `auto_renew=false` 로 둔다. `EXPIRED` 는 만료도 트랜잭션 값으로 맞춘다. `payment_hold` 는 `GRACE_PERIOD_EXPIRED` 에서 켜고(재시도가 이어진다) `EXPIRED` 에서 끈다 |
