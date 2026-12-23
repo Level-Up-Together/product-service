@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteJoinResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteLinkResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitePreviewResponse;
@@ -18,6 +21,8 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildJoinType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildMemberRepository;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildRepository;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +41,7 @@ class GuildInviteLinkServiceTest {
     @Mock private GuildHelper guildHelper;
     @Mock private GuildMemberService guildMemberService;
     @Mock private GuildInviteCodeGenerator inviteCodeGenerator;
+    @Mock private GuildTranslator guildTranslator;
 
     @InjectMocks private GuildInviteLinkService inviteLinkService;
 
@@ -130,7 +136,8 @@ class GuildInviteLinkServiceTest {
                     .thenReturn(guildResponse);
 
             // when
-            GuildInvitePreviewResponse preview = inviteLinkService.getPreview("CODE", testUserId);
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
 
             // then
             assertThat(preview.valid()).isTrue();
@@ -147,12 +154,14 @@ class GuildInviteLinkServiceTest {
             when(guildRepository.findByInviteCode("BAD")).thenReturn(Optional.empty());
 
             // when
-            GuildInvitePreviewResponse preview = inviteLinkService.getPreview("BAD", testUserId);
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("BAD", testUserId, "en");
 
             // then
             assertThat(preview.valid()).isFalse();
             assertThat(preview.joinable()).isFalse();
             assertThat(preview.reason()).isEqualTo("INVALID");
+            verify(guildTranslator, never()).apply(any(), any(), any(), any());
         }
 
         @Test
@@ -167,7 +176,8 @@ class GuildInviteLinkServiceTest {
                     .thenReturn(GuildResponse.builder().build());
 
             // when
-            GuildInvitePreviewResponse preview = inviteLinkService.getPreview("CODE", testUserId);
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
 
             // then
             assertThat(preview.valid()).isTrue();
@@ -187,7 +197,8 @@ class GuildInviteLinkServiceTest {
                     .thenReturn(GuildResponse.builder().build());
 
             // when
-            GuildInvitePreviewResponse preview = inviteLinkService.getPreview("CODE", testUserId);
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
 
             // then
             assertThat(preview.alreadyMember()).isTrue();
@@ -205,12 +216,85 @@ class GuildInviteLinkServiceTest {
                     .thenReturn(GuildResponse.builder().build());
 
             // when
-            GuildInvitePreviewResponse preview = inviteLinkService.getPreview("CODE", null);
+            GuildInvitePreviewResponse preview = inviteLinkService.getPreview("CODE", null, "en");
 
             // then
             assertThat(preview.alreadyMember()).isFalse();
             assertThat(preview.joinable()).isTrue();
             verify(guildMemberRepository, never()).isActiveMember(any(), any());
+        }
+
+        @Test
+        @DisplayName("길드 이름·소개 번역을 읽는 사람과 요청 언어로 구해 길드 응답에 싣는다")
+        void appliesTranslation() {
+            // given
+            GuildResponse guildResponse = GuildResponse.builder().id(1L).name("테스트 길드").build();
+            TranslationInfo translation =
+                    TranslationInfo.translated("Test Guild", "A guild", "ko", "en");
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(false);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(guildResponse);
+            doAnswer(
+                            invocation -> {
+                                Collection<GuildResponse> responses = invocation.getArgument(1);
+                                responses.forEach(r -> r.setTranslation(translation));
+                                return null;
+                            })
+                    .when(guildTranslator)
+                    .apply(any(), any(), any(), any());
+
+            // when
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "ja");
+
+            // then
+            assertThat(preview.guild().getTranslation()).isSameAs(translation);
+            verify(guildTranslator)
+                    .apply(List.of(testGuild), List.of(guildResponse), testUserId, "ja");
+        }
+
+        @Test
+        @DisplayName("비로그인도 번역한다 — 읽는 사람 없이 요청 언어만 넘긴다")
+        void appliesTranslationForAnonymousViewer() {
+            // given
+            GuildResponse guildResponse = GuildResponse.builder().id(1L).name("테스트 길드").build();
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(guildResponse);
+
+            // when
+            inviteLinkService.getPreview("CODE", null, null);
+
+            // then
+            verify(guildTranslator).apply(List.of(testGuild), List.of(guildResponse), null, null);
+        }
+
+        @Test
+        @DisplayName("번역에 실패해도 미리보기는 원문으로 응답한다")
+        void translationFailureKeepsPreview() {
+            // given
+            GuildResponse guildResponse = GuildResponse.builder().id(1L).name("테스트 길드").build();
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(false);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(guildResponse);
+            doThrow(new IllegalStateException("translation down"))
+                    .when(guildTranslator)
+                    .apply(any(), any(), any(), any());
+
+            // when
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
+
+            // then
+            assertThat(preview.valid()).isTrue();
+            assertThat(preview.joinable()).isTrue();
+            assertThat(preview.guild()).isSameAs(guildResponse);
+            assertThat(preview.guild().getTranslation()).isNull();
         }
     }
 

@@ -462,7 +462,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 | 엔드포인트 | 인증 | 동작 |
 |---|---|---|
 | `GET /api/v1/guilds/{guildId}/invite-link` | 길드원 | 코드 조회, 없으면 지연 발급. `invite_path` = `/guild/invite/{code}` |
-| `GET /api/v1/guild-invite-links/{code}` | **비로그인 허용** | 미리보기. 잘못된·비활성 길드 코드는 예외가 아니라 `valid=false`. 정원 초과면 `joinable=false`·`reason=FULL`(이미 멤버면 joinable) |
+| `GET /api/v1/guild-invite-links/{code}` | **비로그인 허용** | 미리보기. 잘못된·비활성 길드 코드는 예외가 아니라 `valid=false`. 정원 초과면 `joinable=false`·`reason=FULL`(이미 멤버면 joinable). 길드 이름·소개 번역은 `guild.translation`(읽는 사람 언어, 비로그인 포함 — 내가 마스터인 길드와 번역 실패는 원문) |
 | `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.addActiveMember` — 이미 멤버면 멱등 성공, 정원 초과 거부, 탈퇴 이력은 `rejoin()` |
 
 초대 링크로 들어온 신규 가입은 가입 완료 요청의 `invite_code` 로 유입 채널 `invite` 가 기록된다(LUT-599, 아래 "Signup Token Flow").
