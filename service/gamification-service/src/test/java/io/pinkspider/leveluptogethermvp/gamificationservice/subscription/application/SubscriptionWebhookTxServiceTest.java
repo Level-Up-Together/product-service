@@ -2316,4 +2316,322 @@ class SubscriptionWebhookTxServiceTest {
             assertThat(sub.getPaymentHold()).isFalse();
         }
     }
+
+    // LUT-1020: iOS 유예 기간 중의 거래 동기화 — 예전엔 거래 동기화가 늘 renew() 를 불러 유예 종료 시각을 지웠다.
+    // 유예 중에 플랜 변경(DID_CHANGE_RENEWAL_PREF)이나 늦게 온 예전 알림이 오면 결제가 된 것도 아닌데 유예가 사라져,
+    // 권한이 끊기고 안내도 유예(GRACE_PERIOD) 대신 보류(ON_HOLD)가 됐다. 유예는 만료가 늘 때(갱신 성공)만 지운다
+    @Nested
+    @DisplayName("iOS 유예 기간 중 거래 동기화 (LUT-1020)")
+    class AppleGracePeriodSyncTest {
+
+        /** JWS 시각은 ms 단위라 비교 기준도 ms 로 자른다 */
+        private final LocalDateTime periodEnd =
+                NOW.minusDays(2).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+        private final LocalDateTime graceUntil =
+                NOW.plusDays(14).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+        /** 결제가 실패해 유예 기간에 들어간 행 — 만료는 지났고 유예 종료는 아직이다 */
+        private UserSubscription inGrace() {
+            UserSubscription sub = row(periodEnd);
+            sub.enterGracePeriod(graceUntil);
+            sub.setPaymentHold(true); // DID_FAIL_TO_RENEW 가 켜 둔다(유예 중에는 유예로 보인다)
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+            return sub;
+        }
+
+        /** 유예 중인 구독의 갱신 정보 — 자동갱신 켜짐, 결제 재시도 중, 유예 종료 시각 */
+        private JWSRenewalInfoDecodedPayload graceRenewalInfo() {
+            return new JWSRenewalInfoDecodedPayload()
+                    .autoRenewStatus(AutoRenewStatus.ON)
+                    .isInBillingRetryPeriod(true)
+                    .gracePeriodExpiresDate(millis(graceUntil));
+        }
+
+        private void assertStillInGrace(UserSubscription sub) {
+            assertThat(sub.getGracePeriodExpiresAt()).isEqualTo(graceUntil);
+            assertThat(sub.isEntitled(NOW)).isTrue();
+            assertThat(sub.resolveStatus(NOW)).isEqualTo(SubscriptionStatus.GRACE_PERIOD);
+            assertThat(sub.resolvePaymentIssue(NOW))
+                    .isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+            // 결제가 없었다 — 원장에는 아무것도 적지 않는다
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName(
+                "유예 중 DID_CHANGE_RENEWAL_PREF(다음 갱신부터 플랜 변경 — 만료 그대로): 유예를 지우지 않는다 — 권한 유지,"
+                        + " 안내는 GRACE_PERIOD")
+        void renewalPrefDuringGraceKeepsGrace() {
+            UserSubscription sub = inGrace();
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_CHANGE_RENEWAL_PREF",
+                            "DOWNGRADE",
+                            transaction("membership_1m", periodEnd),
+                            graceRenewalInfo()));
+
+            assertStillInGrace(sub);
+            assertThat(sub.getExpiresAt()).isEqualTo(periodEnd);
+            assertThat(sub.getAutoRenew()).isTrue();
+        }
+
+        @Test
+        @DisplayName("유예 중 DID_CHANGE_RENEWAL_PREF — 갱신 정보가 없어도 유예를 지우지 않는다")
+        void renewalPrefDuringGraceWithoutRenewalInfo() {
+            UserSubscription sub = inGrace();
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_CHANGE_RENEWAL_PREF",
+                            null,
+                            transaction("membership_1m", periodEnd),
+                            null));
+
+            assertStillInGrace(sub);
+        }
+
+        @Test
+        @DisplayName("유예 중 OFFER_REDEEMED(다음 갱신부터 적용 — 만료 그대로): 유예를 지우지 않는다")
+        void offerRedeemedDuringGraceKeepsGrace() {
+            UserSubscription sub = inGrace();
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "OFFER_REDEEMED",
+                            null,
+                            transaction("membership_1m", periodEnd),
+                            graceRenewalInfo()));
+
+            assertStillInGrace(sub);
+        }
+
+        @Test
+        @DisplayName("유예 중 다시 온 예전 알림(SUBSCRIBED·DID_RENEW 재전송 — 지금 기간의 거래, 만료 그대로): 유예를 지우지 않는다")
+        void redeliveredCurrentPeriodNotificationKeepsGrace() {
+            for (String type : new String[] {"SUBSCRIBED", "DID_RENEW"}) {
+                UserSubscription sub = inGrace();
+
+                webhookTxService.applyAppleNotification(
+                        new AppleSubscriptionNotification(
+                                type, null, transaction("membership_1m", periodEnd), null));
+
+                assertThat(sub.getGracePeriodExpiresAt()).as(type).isEqualTo(graceUntil);
+                assertThat(sub.isEntitled(NOW)).as(type).isTrue();
+                assertThat(sub.resolvePaymentIssue(NOW))
+                        .as(type)
+                        .isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+            }
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName(
+                "유예 중 늦게 온 더 예전 기간의 알림(만료가 더 이르다): 만료는 지금처럼 스토어 값으로 맞추되 유예는 지우지 않는다 — 권한" + " 유지")
+        void olderTransactionDuringGraceKeepsGrace() {
+            UserSubscription sub = inGrace();
+            LocalDateTime olderPeriodEnd = periodEnd.minusMonths(1);
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_RENEW", null, transaction("membership_1m", olderPeriodEnd), null));
+
+            assertThat(sub.getExpiresAt()).isEqualTo(olderPeriodEnd);
+            assertThat(sub.getGracePeriodExpiresAt()).isEqualTo(graceUntil);
+            assertThat(sub.isEntitled(NOW)).isTrue();
+            assertThat(sub.resolvePaymentIssue(NOW))
+                    .isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName(
+                "유예 중 결제 복구 DID_RENEW(BILLING_RECOVERY — 만료가 늘어난다): 지금처럼 유예를 지우고 ACTIVE, 안내 없음, 갱신"
+                        + " 1행")
+        void billingRecoveryDuringGraceClearsGrace() {
+            UserSubscription sub = inGrace();
+            LocalDateTime renewedUntil =
+                    NOW.plusMonths(1).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_RENEW",
+                            "BILLING_RECOVERY",
+                            transaction("membership_1m", renewedUntil)
+                                    .transactionId("tx-recovered"),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)
+                                    .isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getExpiresAt()).isEqualTo(renewedUntil);
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            assertThat(sub.resolveStatus(NOW)).isEqualTo(SubscriptionStatus.ACTIVE);
+            assertThat(sub.resolvePaymentIssue(NOW)).isNull();
+            assertThat(sub.getPaymentHold()).isFalse();
+            verify(paymentHistoryRecorder)
+                    .record(
+                            eq(sub),
+                            eq(SubscriptionPaymentEventType.RENEWAL),
+                            eq(false),
+                            any(),
+                            any(),
+                            eq("tx-recovered"),
+                            eq(renewedUntil),
+                            any());
+        }
+
+        @Test
+        @DisplayName(
+                "유예 중 즉시 적용되는 플랜 변경(DID_CHANGE_RENEWAL_PREF UPGRADE — 새 기간이 시작돼 만료가 늘어난다): 결제가 됐으니"
+                        + " 유예를 지운다")
+        void upgradeDuringGraceClearsGrace() {
+            UserSubscription sub = inGrace();
+            LocalDateTime upgradedUntil =
+                    NOW.plusYears(1).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_CHANGE_RENEWAL_PREF",
+                            "UPGRADE",
+                            transaction("membership_1y", upgradedUntil),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)
+                                    .isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getPlan()).isEqualTo(SubscriptionPlan.ANNUAL);
+            assertThat(sub.getExpiresAt()).isEqualTo(upgradedUntil);
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            assertThat(sub.resolvePaymentIssue(NOW)).isNull();
+        }
+
+        @Test
+        @DisplayName("유예 중이 아닌 행은 예전 그대로 — 만료가 같은 플랜 변경은 유예를 만들지 않고, 갱신은 만료를 늘린다")
+        void notInGraceUnchanged() {
+            UserSubscription active =
+                    row(NOW.plusDays(20).truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+            LocalDateTime sameExpiry = active.getExpiresAt();
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(active));
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_CHANGE_RENEWAL_PREF",
+                            "DOWNGRADE",
+                            transaction("membership_1m", sameExpiry),
+                            // 갱신 정보에 유예 종료 시각이 실려 와도 여기서 유예를 만들지 않는다(유예 진입은 DID_FAIL_TO_RENEW 만)
+                            graceRenewalInfo().isInBillingRetryPeriod(false)));
+
+            assertThat(active.getExpiresAt()).isEqualTo(sameExpiry);
+            assertThat(active.getGracePeriodExpiresAt()).isNull();
+            assertThat(active.resolveStatus(NOW)).isEqualTo(SubscriptionStatus.ACTIVE);
+            assertThat(active.resolvePaymentIssue(NOW)).isNull();
+            verify(paymentHistoryRecorder, never())
+                    .record(any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+
+            LocalDateTime renewed = sameExpiry.plusMonths(1);
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_RENEW", null, transaction("membership_1m", renewed), null));
+
+            assertThat(active.getExpiresAt()).isEqualTo(renewed);
+            assertThat(active.getGracePeriodExpiresAt()).isNull();
+        }
+
+        @Test
+        @DisplayName(
+                "자가 치유 스냅샷 — 유예 중인 행에 같은 만료의 스냅샷이 와도 유예를 지우지 않는다(조회는 유예 중에 스토어를 다시 읽지 않지만,"
+                        + " 읽더라도 안전하다)")
+        void snapshotDuringGraceKeepsGrace() {
+            UserSubscription sub = inGrace();
+
+            webhookTxService.applyAppleSnapshot(
+                    "orig-tx-001",
+                    new io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto
+                            .AppleSubscriptionSnapshot(
+                            transaction("membership_1m", periodEnd), graceRenewalInfo()));
+
+            assertStillInGrace(sub);
+        }
+
+        @Test
+        @DisplayName(
+                "자가 치유 스냅샷 — 유예가 끝난 뒤(결제 재시도 중, 만료 그대로): 권한 없음·안내는 ON_HOLD. 끝난 유예 종료 시각은 남지만"
+                        + " 판정에 영향이 없다")
+        void snapshotAfterGraceEndedIsOnHold() {
+            UserSubscription sub = row(periodEnd);
+            LocalDateTime endedGrace = NOW.minusHours(3);
+            sub.enterGracePeriod(endedGrace);
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+
+            webhookTxService.applyAppleSnapshot(
+                    "orig-tx-001",
+                    new io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto
+                            .AppleSubscriptionSnapshot(
+                            transaction("membership_1m", periodEnd),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)
+                                    .isInBillingRetryPeriod(true)));
+
+            assertThat(sub.isEntitled(NOW)).isFalse();
+            assertThat(sub.resolveStatus(NOW)).isEqualTo(SubscriptionStatus.EXPIRED);
+            assertThat(sub.resolvePaymentIssue(NOW)).isEqualTo(SubscriptionPaymentIssue.ON_HOLD);
+            assertThat(sub.getGracePeriodExpiresAt()).isEqualTo(endedGrace);
+        }
+
+        @Test
+        @DisplayName("자가 치유 스냅샷 — 결제가 복구돼 만료가 늘었으면 유예를 지우고 ACTIVE")
+        void snapshotRecoveredClearsGrace() {
+            UserSubscription sub = row(periodEnd);
+            sub.enterGracePeriod(NOW.minusHours(3));
+            sub.setPaymentHold(true);
+            when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                    .thenReturn(Optional.of(sub));
+            LocalDateTime renewedUntil =
+                    NOW.plusMonths(1).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+
+            webhookTxService.applyAppleSnapshot(
+                    "orig-tx-001",
+                    new io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto
+                            .AppleSubscriptionSnapshot(
+                            transaction("membership_1m", renewedUntil),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.ON)
+                                    .isInBillingRetryPeriod(false)));
+
+            assertThat(sub.getExpiresAt()).isEqualTo(renewedUntil);
+            assertThat(sub.getGracePeriodExpiresAt()).isNull();
+            assertThat(sub.resolveStatus(NOW)).isEqualTo(SubscriptionStatus.ACTIVE);
+            assertThat(sub.resolvePaymentIssue(NOW)).isNull();
+        }
+
+        @Test
+        @DisplayName("유예 중 DID_CHANGE_RENEWAL_STATUS(자동갱신 끔)·PRICE_INCREASE 는 원래부터 유예를 건드리지 않는다")
+        void nonSyncTypesNeverTouchedGrace() {
+            UserSubscription sub = inGrace();
+
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "DID_CHANGE_RENEWAL_STATUS",
+                            "AUTO_RENEW_DISABLED",
+                            transaction("membership_1m", periodEnd),
+                            new JWSRenewalInfoDecodedPayload()
+                                    .autoRenewStatus(AutoRenewStatus.OFF)));
+            webhookTxService.applyAppleNotification(
+                    new AppleSubscriptionNotification(
+                            "PRICE_INCREASE",
+                            "ACCEPTED",
+                            transaction("membership_1m", periodEnd),
+                            null));
+
+            assertThat(sub.getAutoRenew()).isFalse();
+            assertStillInGrace(sub);
+        }
+    }
 }

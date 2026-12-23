@@ -610,4 +610,46 @@ class SubscriptionGrantTxServiceTest {
         assertThat(expiredOther.resolvePaymentIssue(NOW)).isNull();
         assertThat(created.getPaymentHold()).isFalse();
     }
+
+    // LUT-1020: 구매·복원 경로는 원래 "더 늦은 만료의 결제"가 검증될 때만 renew() 로 유예를 지운다 — 웹훅 거래 동기화를 고치며
+    // 이 경로의 동작이 그대로인지 고정한다
+    @Test
+    @DisplayName("LUT-1020: 유예 중 복원(같은 만료의 거래)은 유예를 지우지 않고, 더 늦은 만료의 결제가 검증되면 지운다")
+    void restoreDuringGraceKeepsGraceUntilNewerPayment() {
+        UserSubscription existing = existingRow(NOW.minusDays(2));
+        existing.enterGracePeriod(NOW.plusDays(14));
+        when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                .thenReturn(Optional.of(existing));
+        when(userSubscriptionRepository.findByUserId(USER_ID)).thenReturn(Optional.of(existing));
+
+        UserSubscription restored =
+                grantTxService.upsert(
+                        USER_ID,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        iosResult(NOW.minusDays(2), false),
+                        NOW.minusDays(2),
+                        NOW);
+
+        assertThat(restored.getGracePeriodExpiresAt()).isEqualTo(NOW.plusDays(14));
+        assertThat(restored.isEntitled(NOW)).isTrue();
+        assertThat(restored.resolvePaymentIssue(NOW))
+                .isEqualTo(
+                        io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain
+                                .enums.SubscriptionPaymentIssue.GRACE_PERIOD);
+
+        // 결제가 복구된 뒤의 검증 — 더 늦은 만료
+        UserSubscription renewed =
+                grantTxService.upsert(
+                        USER_ID,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        iosResult(NOW.plusMonths(1), false),
+                        NOW.plusMonths(1),
+                        NOW);
+
+        assertThat(renewed.getExpiresAt()).isEqualTo(NOW.plusMonths(1));
+        assertThat(renewed.getGracePeriodExpiresAt()).isNull();
+        assertThat(renewed.resolvePaymentIssue(NOW)).isNull();
+    }
 }

@@ -248,7 +248,15 @@ public class SubscriptionWebhookTxService {
         syncFromTransaction(subscription, transaction, snapshot.renewalInfo());
     }
 
-    /** 트랜잭션 payload 기준 동기화 — 갱신은 만료 연장 + 유예 해제, 플랜 변경은 상품/플랜 교체 */
+    /**
+     * 트랜잭션 payload 기준 동기화 — 갱신은 만료 연장 + 유예 해제, 플랜 변경은 상품/플랜 교체.
+     *
+     * <p>LUT-1020: <b>유예 종료 시각은 만료가 늘 때(갱신 성공)만 지운다.</b> 예전엔 거래에 만료가 있으면 늘 {@code renew()} 를 불러,
+     * 결제가 된 것도 아닌데 유예가 사라졌다 — 유예 기간 중에 플랜 변경({@code DID_CHANGE_RENEWAL_PREF}, 만료 그대로)이나 다시 온 예전 알림이
+     * 오면 권한이 끊기고 화면 안내도 유예 대신 보류가 됐다. 만료가 같거나 더 이른 거래는 만료만 스토어 값으로 맞추고(지금까지와 같다) 유예는 그대로 둔다 — 유예 중에
+     * 더 이른 만료가 오는 것은 늦게 온 예전 기간의 알림뿐이다(만료를 당기는 플랜 변경은 결제가 성공해야 하고, 그러면 이미 지난 만료보다 늦다). 유예를 끝내는 것은
+     * 갱신 성공과 {@code GRACE_PERIOD_EXPIRED}·{@code EXPIRED}·환불/회수다.
+     */
     private void syncFromTransaction(
             UserSubscription subscription,
             JWSTransactionDecodedPayload transaction,
@@ -260,8 +268,13 @@ public class SubscriptionWebhookTxService {
                     SubscriptionPlanMapping.resolve("ios", transaction.getProductId(), null));
         }
         if (transaction.getExpiresDate() != null) {
-            subscription.renew(
-                    SubscriptionVerificationService.toLocalDateTime(transaction.getExpiresDate()));
+            LocalDateTime expiresAt =
+                    SubscriptionVerificationService.toLocalDateTime(transaction.getExpiresDate());
+            if (expiresAt.isAfter(previousExpiresAt)) {
+                subscription.renew(expiresAt); // 갱신 성공 — 만료 연장 + 유예 해제
+            } else {
+                subscription.setExpiresAt(expiresAt); // 만료만 스토어 값으로 — 유예는 그대로
+            }
         }
         applyAutoRenewStatus(subscription, renewalInfo);
         // LUT-1013: 갱신 정보가 결제 재시도 여부를 알려 주면 그 값, 없으면 만료가 늘었을 때만(갱신 성공) 보류를 푼다

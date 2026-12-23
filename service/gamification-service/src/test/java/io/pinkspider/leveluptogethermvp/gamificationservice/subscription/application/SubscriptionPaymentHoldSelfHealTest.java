@@ -204,6 +204,24 @@ class SubscriptionPaymentHoldSelfHealTest {
         assertThat(response.expiresAt()).isEqualTo(expiredAt);
     }
 
+    // LUT-1020: 유예 중인 행은 권한이 있어 자가 치유 대상이 아니다 — 스냅샷 동기화가 유예 중에 도는 길은 조회에는 없다
+    @Test
+    @DisplayName("iOS — 유예 중인 행은 조회 때 App Store 를 다시 읽지 않고 GRACE_PERIOD 로 응답한다")
+    void iosGraceRowIsNotRefetched() {
+        UserSubscription row = iosRow(now.minusDays(2), true);
+        row.enterGracePeriod(now.plusDays(14));
+        row.setPaymentHold(true);
+        when(userSubscriptionRepository.findByUserId(USER_ID)).thenReturn(Optional.of(row));
+
+        SubscriptionEntitlementResponse response = subscriptionService.getMyEntitlement(USER_ID);
+
+        assertThat(response.status()).isEqualTo(SubscriptionStatus.GRACE_PERIOD);
+        assertThat(response.isEntitled()).isTrue();
+        assertThat(response.paymentIssue()).isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+        assertThat(response.gracePeriodExpiresAt()).isEqualTo(now.plusDays(14));
+        verify(verificationService, never()).fetchAppleLatestSubscription(any());
+    }
+
     @Test
     @DisplayName("자동갱신이 꺼진 만료 행은 스토어를 다시 읽지 않는다 — 저장된 표시대로 응답한다(자가 치유 대상 아님)")
     void autoRenewOffRowIsNotRefetched() {
