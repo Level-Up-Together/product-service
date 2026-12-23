@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.SubscriptionEntitlementResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.entity.UserSubscription;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentIssue;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPlan;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.infrastructure.UserSubscriptionRepository;
@@ -114,6 +115,9 @@ class SubscriptionServiceTest {
         assertThat(response.gracePeriodExpiresAt()).isNull();
         assertThat(response.autoRenew()).isFalse();
         assertThat(response.trialUsed()).isFalse();
+        // LUT-1013: 구독 이력이 없으면 결제 밀림·구독한 스토어 모두 null
+        assertThat(response.paymentIssue()).isNull();
+        assertThat(response.platform()).isNull();
     }
 
     @Test
@@ -143,6 +147,9 @@ class SubscriptionServiceTest {
         assertThat(response.expiresAt()).isEqualTo(expiresAt);
         assertThat(response.autoRenew()).isTrue();
         assertThat(response.trialUsed()).isTrue();
+        // LUT-1013: 정상 구독은 결제 밀림 없음, 구독한 스토어는 행의 platform 그대로
+        assertThat(response.paymentIssue()).isNull();
+        assertThat(response.platform()).isEqualTo("android");
     }
 
     @Test
@@ -168,6 +175,9 @@ class SubscriptionServiceTest {
         assertThat(response.status()).isEqualTo(SubscriptionStatus.GRACE_PERIOD);
         assertThat(response.isEntitled()).isTrue();
         assertThat(response.gracePeriodExpiresAt()).isNotNull();
+        // LUT-1013: 유예 기간은 결제 밀림 GRACE_PERIOD
+        assertThat(response.paymentIssue()).isEqualTo(SubscriptionPaymentIssue.GRACE_PERIOD);
+        assertThat(response.platform()).isEqualTo("ios");
     }
 
     @Test
@@ -208,6 +218,8 @@ class SubscriptionServiceTest {
         assertThat(response.isEntitled()).isFalse();
         assertThat(response.plan()).isEqualTo(SubscriptionPlan.ANNUAL);
         assertThat(response.autoRenew()).isFalse();
+        // LUT-1013: 그냥 끝난 구독(결제 보류 표시 없음)은 결제 밀림이 아니다
+        assertThat(response.paymentIssue()).isNull();
     }
 
     @Test

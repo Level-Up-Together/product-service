@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.entity;
 
 import io.pinkspider.global.domain.auditentity.LocalDateTimeBaseEntity;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentIssue;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPlan;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionStatus;
 import jakarta.persistence.Column;
@@ -128,6 +129,26 @@ public class UserSubscription extends LocalDateTimeBaseEntity {
     @Builder.Default
     private Boolean testPurchase = false;
 
+    /**
+     * LUT-1013: 결제 보류 — 스토어가 결제 실패로 혜택을 멈춘 채 결제를 기다리는 상태(Google 계정 보류 / iOS 결제 재시도). 예전엔 이 상태가 그냥
+     * 만료({@code EXPIRED})와 구분되지 않아, 결제가 거절된 사용자가 안내 없이 "구독이 취소됐다"고 느꼈다.
+     *
+     * <p><b>안내용 표시일 뿐이다</b> — 권한({@link #isEntitled}), 원장, KPI, 스티펜드는 이 값을 보지 않는다. 화면에 보일지는 {@link
+     * #resolvePaymentIssue(LocalDateTime)} 가 시각과 함께 판정한다(이 값이 true 로 남아도 끝없이 보이지 않게). 값은 스토어 상태를
+     * 반영하는 길(웹훅·자가 치유·구매)이 맞춘다.
+     */
+    @NotNull
+    @Column(name = "payment_hold", nullable = false)
+    @Comment("결제 보류 — 스토어가 결제 실패로 혜택을 멈추고 결제를 기다리는 중 (Google 계정 보류·iOS 결제 재시도, LUT-1013)")
+    @Builder.Default
+    private Boolean paymentHold = false;
+
+    /**
+     * 결제 보류 안내를 보여 주는 상한 — 만료 뒤 이 일수까지. Google 계정 보류와 Apple 결제 재시도 모두 길어야 60일이다. 스토어의 "끝났다" 알림을 놓쳐
+     * {@link #paymentHold} 가 true 로 남아도 안내가 이 기간 뒤에는 사라진다.
+     */
+    public static final int PAYMENT_HOLD_NOTICE_DAYS = 60;
+
     /** 시각 기준 상태 파생 — 만료 전 ACTIVE, 만료 후 유예기간 내 GRACE_PERIOD, 그 외 EXPIRED. */
     public SubscriptionStatus resolveStatus(LocalDateTime now) {
         if (expiresAt.isAfter(now)) {
@@ -142,6 +163,29 @@ public class UserSubscription extends LocalDateTimeBaseEntity {
     /** 구독 권한(entitlement) 보유 여부 — 유예기간에도 권한은 유지된다. */
     public boolean isEntitled(LocalDateTime now) {
         return resolveStatus(now).isEntitled();
+    }
+
+    /**
+     * LUT-1013: 결제가 밀린 상태인지 — 화면의 "결제 수단을 확인해 주세요" 안내용. 밀리지 않았으면 null.
+     *
+     * <ul>
+     *   <li>{@code GRACE_PERIOD}: 유예 종료 시각이 있고 아직 안 지났다(혜택 유지 중). <b>Android 유예 기간은 {@link
+     *       #resolveStatus} 가 {@code ACTIVE} 다</b> — Google 이 유예 끝 시각을 만료로 주어 만료·유예 종료가 같은 미래 값이기
+     *       때문이다. 그래서 상태가 아니라 유예 종료 시각으로 판정한다(iOS 는 만료가 지난 {@code GRACE_PERIOD} 상태).
+     *   <li>{@code ON_HOLD}: 위가 아니고, 권한이 없고, {@link #paymentHold} 이고, 만료 뒤 {@link
+     *       #PAYMENT_HOLD_NOTICE_DAYS}일 안이다.
+     * </ul>
+     */
+    public SubscriptionPaymentIssue resolvePaymentIssue(LocalDateTime now) {
+        if (gracePeriodExpiresAt != null && gracePeriodExpiresAt.isAfter(now)) {
+            return SubscriptionPaymentIssue.GRACE_PERIOD;
+        }
+        if (Boolean.TRUE.equals(paymentHold)
+                && !isEntitled(now)
+                && now.isBefore(expiresAt.plusDays(PAYMENT_HOLD_NOTICE_DAYS))) {
+            return SubscriptionPaymentIssue.ON_HOLD;
+        }
+        return null;
     }
 
     /** 유예기간 진입 (갱신 결제 실패 — LUT-452 웹훅에서 사용) */

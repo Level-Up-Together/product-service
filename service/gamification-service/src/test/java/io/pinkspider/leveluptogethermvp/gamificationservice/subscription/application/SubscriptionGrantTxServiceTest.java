@@ -517,4 +517,97 @@ class SubscriptionGrantTxServiceTest {
                         eq(NOW.plusMonths(1)),
                         eq(NOW));
     }
+
+    // LUT-1013: 결제 보류 표시(payment_hold) — 구매·복원으로 새 권한이 생기면 끈다. 스토어가 결제를 기다리는 상태가 아니다
+    @Test
+    @DisplayName("LUT-1013: 신규 행은 결제 보류가 꺼진 채로 만들어진다")
+    void insertNewRow_paymentHoldFalse() {
+        when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                .thenReturn(Optional.empty());
+        when(userSubscriptionRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+        when(userSubscriptionRepository.saveAndFlush(any(UserSubscription.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        UserSubscription saved =
+                grantTxService.upsert(
+                        USER_ID,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        iosResult(NOW.plusMonths(1), false),
+                        NOW.plusMonths(1),
+                        NOW);
+
+        assertThat(saved.getPaymentHold()).isFalse();
+    }
+
+    @Test
+    @DisplayName("LUT-1013: 보류 중이던 행에 더 늦은 만료의 결제가 검증되면(재구독·복구) 결제 보류를 끈다")
+    void renewal_clearsPaymentHold() {
+        UserSubscription existing = existingRow(NOW.minusDays(5));
+        existing.setPaymentHold(true);
+        when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                .thenReturn(Optional.of(existing));
+        when(userSubscriptionRepository.findByUserId(USER_ID)).thenReturn(Optional.of(existing));
+
+        UserSubscription result =
+                grantTxService.upsert(
+                        USER_ID,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        iosResult(NOW.plusMonths(1), false),
+                        NOW.plusMonths(1),
+                        NOW);
+
+        assertThat(result.getPaymentHold()).isFalse();
+        assertThat(result.isEntitled(NOW)).isTrue();
+        assertThat(result.resolvePaymentIssue(NOW)).isNull();
+    }
+
+    @Test
+    @DisplayName("LUT-1013: 멱등 재전송(만료가 늦지 않음)은 결제 보류도 바꾸지 않는다 — 보류 중 복원이 안내를 지우지 않는다")
+    void staleResubmission_keepsPaymentHold() {
+        UserSubscription existing = existingRow(NOW.minusDays(5));
+        existing.setPaymentHold(true);
+        when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                .thenReturn(Optional.of(existing));
+        when(userSubscriptionRepository.findByUserId(USER_ID)).thenReturn(Optional.of(existing));
+
+        UserSubscription result =
+                grantTxService.upsert(
+                        USER_ID,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        iosResult(NOW.minusDays(5), false),
+                        NOW.minusDays(5),
+                        NOW);
+
+        assertThat(result.getPaymentHold()).isTrue();
+        assertThat(result.getExpiresAt()).isEqualTo(NOW.minusDays(5));
+    }
+
+    @Test
+    @DisplayName("LUT-1013: 소유권 이전 — 옛 주인 행의 결제 보류를 끄고, 새 주인 행은 꺼진 채로 만든다")
+    void ownershipTransfer_clearsPreviousOwnerPaymentHold() {
+        UserSubscription expiredOther = existingRow(NOW.minusDays(3));
+        expiredOther.setUserId("other-user");
+        expiredOther.setPaymentHold(true);
+        when(userSubscriptionRepository.findByOriginalTransactionId("orig-tx-001"))
+                .thenReturn(Optional.of(expiredOther));
+        when(userSubscriptionRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+        when(userSubscriptionRepository.saveAndFlush(any(UserSubscription.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        UserSubscription created =
+                grantTxService.upsert(
+                        USER_ID,
+                        SubscriptionPlan.MONTHLY,
+                        "ios",
+                        iosResult(NOW.plusMonths(1), false),
+                        NOW.plusMonths(1),
+                        NOW);
+
+        assertThat(expiredOther.getPaymentHold()).isFalse();
+        assertThat(expiredOther.resolvePaymentIssue(NOW)).isNull();
+        assertThat(created.getPaymentHold()).isFalse();
+    }
 }
