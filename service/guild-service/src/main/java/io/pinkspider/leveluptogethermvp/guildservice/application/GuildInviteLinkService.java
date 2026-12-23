@@ -7,6 +7,7 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildMemberRepository;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildRepository;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class GuildInviteLinkService {
     private final GuildHelper guildHelper;
     private final GuildMemberService guildMemberService;
     private final GuildInviteCodeGenerator inviteCodeGenerator;
+    private final GuildTranslator guildTranslator;
 
     /** 길드원 전용 — 초대 링크 코드 조회(없으면 지연 발급). 코드는 길드가 삭제될 때까지 불변. */
     @Transactional(transactionManager = "guildTransactionManager")
@@ -52,8 +54,17 @@ public class GuildInviteLinkService {
                 .build();
     }
 
-    /** 비로그인 허용 — 초대 링크 미리보기. 잘못된/삭제된 코드는 예외가 아니라 valid=false 로 응답. */
-    public GuildInvitePreviewResponse getPreview(String code, String userId) {
+    /**
+     * 비로그인 허용 — 초대 링크 미리보기. 잘못된/삭제된 코드는 예외가 아니라 valid=false 로 응답.
+     *
+     * <p>길드 이름·소개는 읽는 사람 언어로 번역해 {@code guild.translation} 에 싣는다(길드 상세와 같은 번역 캐시 행). 비로그인도 번역하고, 내가
+     * 마스터인 길드는 원문이다.
+     *
+     * @param userId 읽는 사람 (비로그인 null)
+     * @param acceptLanguage Accept-Language 헤더 (없으면 기본 언어)
+     */
+    public GuildInvitePreviewResponse getPreview(
+            String code, String userId, String acceptLanguage) {
         Guild guild =
                 guildRepository
                         .findByInviteCode(code)
@@ -72,6 +83,7 @@ public class GuildInviteLinkService {
 
         GuildResponse guildResponse =
                 guildHelper.buildGuildResponseWithCategory(guild, memberCount);
+        applyTranslation(guild, guildResponse, userId, acceptLanguage);
         return GuildInvitePreviewResponse.builder()
                 .valid(true)
                 .joinable(joinable)
@@ -79,6 +91,19 @@ public class GuildInviteLinkService {
                 .reason(reason)
                 .guild(guildResponse)
                 .build();
+    }
+
+    /** 미리보기의 길드 응답에 번역을 싣는다. 초대 링크는 가입 입구라 번역에 실패해도 미리보기는 원문으로 응답한다({@code translation} 없음). */
+    private void applyTranslation(
+            Guild guild, GuildResponse guildResponse, String userId, String acceptLanguage) {
+        try {
+            guildTranslator.apply(List.of(guild), List.of(guildResponse), userId, acceptLanguage);
+        } catch (RuntimeException e) {
+            log.warn(
+                    "길드 초대 링크 미리보기 — 길드 번역 실패(원문으로 응답): guildId={}, {}",
+                    guild.getId(),
+                    e.getMessage());
+        }
     }
 
     /** 인증 — 초대 링크로 합류 (멱등: 이미 멤버면 그대로 성공). 비공개 길드도 승인 없이 즉시 합류. */

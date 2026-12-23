@@ -2,8 +2,10 @@ package io.pinkspider.leveluptogethermvp.guildservice.api;
 
 import static com.epages.restdocs.apispec.ResourceDocumentation.parameterWithName;
 import static com.epages.restdocs.apispec.ResourceDocumentation.resource;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
 import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
@@ -15,6 +17,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.epages.restdocs.apispec.MockMvcRestDocumentationWrapper;
 import com.epages.restdocs.apispec.ResourceSnippetParameters;
 import com.epages.restdocs.apispec.SimpleType;
+import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.leveluptogethermvp.config.ControllerTestConfig;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildInviteLinkService;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteJoinResponse;
@@ -31,6 +34,7 @@ import org.springframework.boot.test.autoconfigure.restdocs.AutoConfigureRestDoc
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders;
 import org.springframework.restdocs.payload.JsonFieldType;
@@ -138,9 +142,20 @@ class GuildInviteLinkControllerTest {
                         .joinable(false)
                         .alreadyMember(false)
                         .reason("FULL")
-                        .guild(GuildResponse.builder().name("테스트 길드").build())
+                        .guild(
+                                GuildResponse.builder()
+                                        .name("테스트 길드")
+                                        .description("함께 달리는 길드")
+                                        .translation(
+                                                TranslationInfo.translated(
+                                                        "Test Guild",
+                                                        "A guild that runs together",
+                                                        "ko",
+                                                        "en"))
+                                        .build())
                         .build();
-        when(guildInviteLinkService.getPreview(anyString(), anyString())).thenReturn(response);
+        when(guildInviteLinkService.getPreview(anyString(), anyString(), any()))
+                .thenReturn(response);
 
         // when
         ResultActions resultActions =
@@ -148,6 +163,7 @@ class GuildInviteLinkControllerTest {
                                 RestDocumentationRequestBuilders.get(
                                                 "/api/v1/guild-invite-links/{code}", "ABC23XYZ90")
                                         .with(user(MOCK_USER_ID))
+                                        .header(HttpHeaders.ACCEPT_LANGUAGE, "en")
                                         .contentType(MediaType.APPLICATION_JSON))
                         .andDo(
                                 MockMvcRestDocumentationWrapper.document(
@@ -159,7 +175,12 @@ class GuildInviteLinkControllerTest {
                                                         .tag("GuildInviteLink")
                                                         .description(
                                                                 "초대 링크 미리보기(비로그인 허용). 잘못된/삭제된 코드는"
-                                                                        + " valid=false 로 응답합니다.")
+                                                                        + " valid=false 로 응답합니다. 길드"
+                                                                        + " 이름·소개 번역은 읽는 사람"
+                                                                        + " 언어(Accept-Language,"
+                                                                        + " X-Content-Language)로"
+                                                                        + " guild.translation 에"
+                                                                        + " 싣습니다.")
                                                         .pathParameters(
                                                                 parameterWithName("code")
                                                                         .type(SimpleType.STRING)
@@ -202,12 +223,58 @@ class GuildInviteLinkControllerTest {
                                                                                 "길드 카드"
                                                                                     + " 정보(GuildResponse)."
                                                                                     + " valid=false"
-                                                                                    + " 면 생략")
+                                                                                    + " 면 생략."
+                                                                                    + " translation{title"
+                                                                                    + " = 이름,"
+                                                                                    + " content ="
+                                                                                    + " 소개, source_locale,"
+                                                                                    + " target_locale,"
+                                                                                    + " is_translated}"
+                                                                                    + " 는 번역이 있을"
+                                                                                    + " 때만")
                                                                         .optional())
                                                         .build())));
 
         // then
-        resultActions.andExpect(MockMvcResultMatchers.status().isOk());
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.guild.translation.title")
+                                .value("Test Guild"))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.guild.translation.is_translated")
+                                .value(true));
+        verify(guildInviteLinkService).getPreview("ABC23XYZ90", MOCK_USER_ID, "en");
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/guild-invite-links/{code} : Accept-Language 가 없어도 미리보기를 준다")
+    void getPreviewWithoutAcceptLanguageTest() throws Exception {
+        // given
+        GuildInvitePreviewResponse response =
+                GuildInvitePreviewResponse.builder()
+                        .valid(true)
+                        .joinable(true)
+                        .alreadyMember(false)
+                        .guild(GuildResponse.builder().name("테스트 길드").build())
+                        .build();
+        when(guildInviteLinkService.getPreview(anyString(), anyString(), any()))
+                .thenReturn(response);
+
+        // when
+        ResultActions resultActions =
+                mockMvc.perform(
+                        RestDocumentationRequestBuilders.get(
+                                        "/api/v1/guild-invite-links/{code}", "ABC23XYZ90")
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON));
+
+        // then
+        resultActions
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.guild.translation").doesNotExist());
+        verify(guildInviteLinkService).getPreview("ABC23XYZ90", MOCK_USER_ID, null);
     }
 
     // =========================================================================
