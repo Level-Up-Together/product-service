@@ -7,10 +7,12 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteJoinR
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteLinkResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitePreviewResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -37,12 +39,20 @@ public class GuildInviteLinkController {
                 ApiResult.<GuildInviteLinkResponse>builder().value(response).build());
     }
 
-    /** 초대 링크 미리보기 (비로그인 허용) GET /api/v1/guild-invite-links/{code} */
+    /**
+     * 초대 링크 미리보기 (비로그인 허용) GET /api/v1/guild-invite-links/{code}
+     *
+     * <p>길드 이름·소개 번역({@code guild.translation})은 읽는 사람 언어로 싣는다 — 비로그인도 같다.
+     */
     @GetMapping("/guild-invite-links/{code}")
     public ResponseEntity<ApiResult<GuildInvitePreviewResponse>> getPreview(
-            @PathVariable String code, @CurrentUser(required = false) String userId) {
+            @PathVariable String code,
+            @CurrentUser(required = false) String userId,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false)
+                    String acceptLanguage) {
 
-        GuildInvitePreviewResponse response = guildInviteLinkService.getPreview(code, userId);
+        GuildInvitePreviewResponse response =
+                guildInviteLinkService.getPreview(code, userId, acceptLanguage);
         return ResponseEntity.ok(
                 ApiResult.<GuildInvitePreviewResponse>builder().value(response).build());
     }
