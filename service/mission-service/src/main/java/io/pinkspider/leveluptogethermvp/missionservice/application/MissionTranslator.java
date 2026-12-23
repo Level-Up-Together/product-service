@@ -82,8 +82,14 @@ public class MissionTranslator {
      * "원문"이 아니라 <b>그 제목</b>을 돌려준다({@code is_translated: true}, Google 을 부르지 않는다). {@code
      * translateTitles} 가 그런 미션을 원문으로 두는 까닭은 응답의 제목이 이미 그 언어이기 때문인데, 여기서는 화면에 대표 제목(한국어)이 보이고 있다.
      *
-     * <p>읽는 사람이 만든 미션은 여기서도 원문이다(내 미션은 원문). 그 밖(Google 번역·같은 언어 건너뛰기·캐시)은 {@code translateTitles}
+     * <p>읽는 사람이 직접 쓴 미션은 여기서도 원문이다(내 미션은 원문). 그 밖(Google 번역·같은 언어 건너뛰기·캐시)은 {@code translateTitles}
      * 그대로.
+     *
+     * <p>LUT-1021: <b>그 언어 제목이 있는 미션은 만든 사람이 읽는 사람이어도 그 제목</b>을 돌려준다. 미션북에서 가져온 미션·추천 미션은 {@code
+     * creator_id} 가 가져온 사람이지만 글은 어드민이 언어별로 쓴 것이고, 다른 화면(미션 목록·시작 시트·프로필·랭킹 — {@link
+     * Mission#getLocalizedTitle})도 만든 사람을 가리지 않고 그 언어 제목을 보여 준다. 사용자가 직접 쓴 미션에는 언어별 제목이 없어(생성·수정
+     * 요청에 그 칸이 없다) 이 규칙에 걸리지 않는다. 만든 사람이면 이 규칙을 건너뛰게 두면, 미션북 미션을 수행 중인 사람은 탑의 자기 카드만 대표 제목(한국어)으로
+     * 남는다 — 같은 방의 다른 사람에게는 그 언어 제목으로 보이는데.
      */
     public Map<Long, TranslationInfo> translateRepresentativeTitles(
             Collection<Mission> missions, String viewerId, String acceptLanguage) {
@@ -91,8 +97,7 @@ public class MissionTranslator {
                 new HashMap<>(translate(missions, viewerId, acceptLanguage, true));
         String targetLocale = ContentLocaleContextHolder.targetLocale(acceptLanguage);
         for (Mission mission : missions) {
-            boolean mine = viewerId != null && viewerId.equals(mission.getCreatorId());
-            if (!mine && mission.hasLocalizedTitle(targetLocale)) {
+            if (mission.hasLocalizedTitle(targetLocale)) {
                 result.put(
                         mission.getId(),
                         TranslationInfo.builder()

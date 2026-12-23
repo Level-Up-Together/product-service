@@ -569,8 +569,11 @@ class TowerPresenceControllerTest {
                                                     + " 점유자만(방문객은 visitor_key), 아니면 403 150205."
                                                     + " occupant_ids 가 비었거나 숫자 목록이 아니거나 50개를 넘으면"
                                                     + " 400 150211. 번역할 것이 없는 점유자는 그 항목만 빠진다(그 방에"
-                                                    + " 없음·미션 중 아님·비공개 미션·요청한 사람 자신·수행 중 이름이 바뀐"
-                                                    + " 미션). 번역이 실패하면 빈 items 로 200"),
+                                                    + " 없음·미션 중 아님·비공개 미션·수행 중 이름이 바뀐 미션). 요청한 사람"
+                                                    + " 자신의 점유자도 요청에 넣으면 같은 기준으로 나온다 — 내가 직접 쓴 미션이면"
+                                                    + " is_translated false(원문), 남이 만든 미션이면 번역 이름,"
+                                                    + " 미션북에서 가져온 미션처럼 언어별 제목이 있으면 그 제목. 번역이 실패하면 빈"
+                                                    + " items 로 200"),
                                 pathParameters(
                                         parameterWithName("instanceId")
                                                 .description("인스턴스(방) ID — 입장 응답 instance_id")),

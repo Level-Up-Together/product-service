@@ -33,6 +33,11 @@ import org.springframework.stereotype.Service;
  * <p>미션은 presence 의 {@code missionId}(서버만 본다)로 찾고, 번역은 미션 서비스의 {@link
  * MissionTitleTranslationSource} 가 한다(탑은 미션 저장소를 직접 보지 않는다). 번역 규칙은 그쪽 것 그대로다.
  *
+ * <p>LUT-1021: <b>요청한 사람 자신의 점유자도 돌려준다</b>(요청에 들어 있으면). 예전엔 "내 미션은 원문"이라며 내 점유자를 통째로 뺐는데, 내가 수행하는
+ * 미션이 내가 쓴 미션은 아니다 — 길드 마스터가 만든 길드 미션이나 어드민이 언어별 제목을 넣은 미션북·추천·시스템 미션을 하고 있으면 같은 미션이 미션 시작 시트에서는 그
+ * 언어 이름으로, 내 카드에서는 원문으로 보였다. 기준은 다른 화면(프로필·랭킹·시작 시트)과 같다 — <b>내가 직접 쓴 미션은 원문({@code is_translated:
+ * false}), 남이 만든 미션은 번역 이름, 언어별 제목이 있는 미션은 그 제목</b>. 판정은 미션 서비스가 읽는 사람으로 한다. 여기서는 누구의 카드인지 가리지 않는다.
+ *
  * <p><b>트랜잭션을 걸지 않는다</b> — 번역은 Google 호출일 수 있어 탑 DB 연결을 붙든 채 기다리지 않는다(점유자 조회는 저장소가 자기 트랜잭션으로 끝낸다).
  * <b>다른 스레드로 넘기지도 않는다</b> — 읽는 사람 언어({@code ContentLocaleContextHolder})가 요청 스레드에 묶여 있다.
  */
@@ -63,9 +68,9 @@ public class TowerMissionTranslationService {
             @Nullable String occupantIds,
             @Nullable String acceptLanguage) {
         Set<Long> requested = parseOccupantIds(occupantIds);
-        TowerOccupant me = requireOccupant(instanceId, userId, visitorKey);
+        requireOccupant(instanceId, userId, visitorKey);
 
-        Map<Long, ShownMissionTitle> shown = shownTitles(instanceId, requested, me.getId());
+        Map<Long, ShownMissionTitle> shown = shownTitles(instanceId, requested);
         if (shown.isEmpty()) {
             return TowerMissionTranslationResponse.empty();
         }
@@ -119,7 +124,7 @@ public class TowerMissionTranslationService {
     }
 
     /** 스냅샷과 같은 권한 — 그 방의 점유자(로그인 유저 또는 방문객 키)만 */
-    private TowerOccupant requireOccupant(
+    private void requireOccupant(
             Long instanceId, @Nullable String userId, @Nullable String visitorKey) {
         Optional<TowerOccupant> me =
                 userId != null
@@ -130,17 +135,15 @@ public class TowerMissionTranslationService {
         if (me.isEmpty() || !me.get().getInstanceId().equals(instanceId)) {
             throw TowerEntryException.notInInstance();
         }
-        return me.get();
     }
 
     /**
      * 요청한 점유자 중 번역할 이름이 있는 사람 — 점유자 ID → (미션 ID, 화면에 보이는 제목), 요청한 순서.
      *
-     * <p>뺀다: 그 방에 없는 ID · 요청한 사람 자신(내 미션은 원문) · 미션 중이 아니거나 미션 정보가 없는 사람(휴식·비공개 미션) · 미션 ID 를 모르는
-     * presence(배포 전에 쓰인 것, 롤링 배포 중 옛 서버가 다시 쓴 것, Redis 유실 뒤 다시 만든 것).
+     * <p>뺀다: 그 방에 없는 ID · 미션 중이 아니거나 미션 정보가 없는 사람(휴식·비공개 미션) · 미션 ID 를 모르는 presence(배포 전에 쓰인 것, 롤링
+     * 배포 중 옛 서버가 다시 쓴 것, Redis 유실 뒤 다시 만든 것). 요청한 사람 자신의 점유자도 같은 기준으로 본다(LUT-1021 — 따로 빼지 않는다).
      */
-    private Map<Long, ShownMissionTitle> shownTitles(
-            Long instanceId, Set<Long> requested, Long myOccupantId) {
+    private Map<Long, ShownMissionTitle> shownTitles(Long instanceId, Set<Long> requested) {
         Map<Long, TowerPresence> inRoom = new HashMap<>();
         for (TowerPresence presence : presenceService.listRaw(instanceId)) {
             if (presence.occupantId() != null) {
@@ -151,7 +154,6 @@ public class TowerMissionTranslationService {
         for (Long occupantId : requested) {
             TowerPresence presence = inRoom.get(occupantId);
             if (presence == null
-                    || occupantId.equals(myOccupantId)
                     || !TowerPresence.STATE_MISSION.equals(presence.state())
                     || presence.mission() == null
                     || presence.mission().title() == null

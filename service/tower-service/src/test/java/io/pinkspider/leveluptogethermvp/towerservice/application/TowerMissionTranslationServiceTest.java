@@ -139,7 +139,8 @@ class TowerMissionTranslationServiceTest {
                 .containsExactly(12L, 7L); // 요청한 순서, 같은 ID 는 한 번
         assertThat(response.items().get(0).translation().getTitle()).isEqualTo("Morning run");
         assertThat(response.items().get(1).translation().getTitle()).isEqualTo("30 English words");
-        // 미션 서비스에는 presence 의 미션 ID 와 화면에 보이는 제목을 넘긴다 — 제목이 바뀌었는지는 그쪽이 견준다
+        // 미션 서비스에는 presence 의 미션 ID 와 화면에 보이는 제목을 넘긴다 — 제목이 바뀌었는지는 그쪽이 견준다.
+        // 요청에 없는 점유자(여기서는 미션 중인 나)는 넘기지 않는다 — 내 ID 를 보내지 않는 구 웹에는 달라지는 것이 없다
         Map<Long, ShownMissionTitle> shown = shownPassedToSource(ME, "en");
         assertThat(shown)
                 .containsExactly(
@@ -147,13 +148,78 @@ class TowerMissionTranslationServiceTest {
                         Map.entry(7L, new ShownMissionTitle(41L, "영어 단어 30개")));
     }
 
+    // LUT-1021: 요청한 사람 자신의 점유자 — 예전엔 "내 미션은 원문"이라며 늘 뺐다. 내가 수행하는 미션이 내가 쓴 미션은 아니라서
+    // (길드 마스터가 만든 길드 미션, 어드민이 언어별 제목을 넣은 미션북·시스템 미션), 같은 미션이 시작 시트에서는 그 언어 이름으로,
+    // 내 카드에서는 원문으로 보였다. 어떤 미션이 원문인지는 미션 서비스가 정한다 — 여기서는 준 대로 싣는지만 본다
+
     @Test
-    @DisplayName("번역할 것이 없는 점유자는 그 항목만 뺀다 — 내 점유자·휴식 중·비공개 미션·그 방에 없는 ID·미션 ID 가 없는 옛 presence")
+    @DisplayName("LUT-1021: 내 점유자도 요청에 넣으면 미션 서비스에 넘기고 결과에 싣는다 — 남이 만든 미션을 수행 중이면 내 카드도 번역 이름")
+    void includesMyOwnOccupantWhenRequested() {
+        when(presenceService.listRaw(ROOM))
+                .thenReturn(
+                        List.of(
+                                onMission(MY_OCCUPANT, "길드 아침 달리기", 40L),
+                                onMission(7L, "영어 단어 30개", 41L)));
+        Map<Long, TranslationInfo> translations = new LinkedHashMap<>();
+        translations.put(MY_OCCUPANT, translated("Guild morning run"));
+        translations.put(7L, translated("30 English words"));
+        when(translationSource.<Long>translateShownTitles(any(), eq(ME), eq("en")))
+                .thenReturn(translations);
+
+        TowerMissionTranslationResponse response = service.translate(ROOM, ME, null, "1,7", "en");
+
+        assertThat(response.items())
+                .extracting(TowerMissionTranslationResponse.Item::occupantId)
+                .containsExactly(MY_OCCUPANT, 7L);
+        assertThat(response.items().get(0).translation().isTranslated()).isTrue();
+        assertThat(response.items().get(0).translation().getTitle()).isEqualTo("Guild morning run");
+        // 읽는 사람(나)을 그대로 넘긴다 — "내가 쓴 미션인가"는 미션 서비스가 이 값으로 판정한다
+        assertThat(shownPassedToSource(ME, "en"))
+                .containsExactly(
+                        Map.entry(MY_OCCUPANT, new ShownMissionTitle(40L, "길드 아침 달리기")),
+                        Map.entry(7L, new ShownMissionTitle(41L, "영어 단어 30개")));
+    }
+
+    @Test
+    @DisplayName(
+            "LUT-1021: 내가 직접 쓴 미션을 내가 수행 중이면 내 카드는 원문 — 미션 서비스가 준 is_translated: false 를 그대로 싣는다")
+    void myOwnCreatedMissionStaysOriginal() {
+        when(presenceService.listRaw(ROOM))
+                .thenReturn(List.of(onMission(MY_OCCUPANT, "내가 만든 미션", 40L)));
+        when(translationSource.<Long>translateShownTitles(any(), eq(ME), eq("en")))
+                .thenReturn(Map.of(MY_OCCUPANT, TranslationInfo.notTranslated("ko")));
+
+        TowerMissionTranslationResponse response = service.translate(ROOM, ME, null, "1", "en");
+
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.items().get(0).occupantId()).isEqualTo(MY_OCCUPANT);
+        assertThat(response.items().get(0).translation().isTranslated()).isFalse();
+        assertThat(response.items().get(0).translation().getTitle()).isNull();
+        assertThat(response.items().get(0).translation().getSourceLocale()).isEqualTo("ko");
+    }
+
+    @Test
+    @DisplayName("LUT-1021: 내 점유자도 남과 같은 기준으로 빠진다 — 휴식 중·비공개 미션(이름 없음)·미션 ID 를 모르는 presence")
+    void myOwnOccupantSkippedLikeOthers() {
+        for (TowerPresence mine :
+                List.of(
+                        presence(MY_OCCUPANT, ME, "REST", null, null),
+                        presence(MY_OCCUPANT, ME, "MISSION", null, null),
+                        presence(MY_OCCUPANT, ME, "MISSION", "옛 서버가 쓴 내 미션", null))) {
+            when(presenceService.listRaw(ROOM)).thenReturn(List.of(mine));
+
+            assertThat(service.translate(ROOM, ME, null, "1", "en").items()).isEmpty();
+        }
+        verifyNoInteractions(translationSource);
+    }
+
+    @Test
+    @DisplayName("번역할 것이 없는 점유자는 그 항목만 뺀다 — 휴식 중·비공개 미션·그 방에 없는 ID·미션 ID 가 없는 옛 presence")
     void skipsOccupantsWithoutTranslatableMission() {
         when(presenceService.listRaw(ROOM))
                 .thenReturn(
                         List.of(
-                                onMission(MY_OCCUPANT, "내 미션", 40L), // 나 — 내 미션은 원문
+                                presence(MY_OCCUPANT, ME, "REST", null, null), // 나 — 휴식 중
                                 presence(2L, "u2", "REST", null, null), // 휴식 중
                                 presence(3L, "u3", "MISSION", null, null), // 비공개 미션(이름 없음)
                                 onMission(4L, "옛 서버가 쓴 미션", null), // 미션 ID 없는 옛 presence
@@ -281,7 +347,9 @@ class TowerMissionTranslationServiceTest {
     }
 
     @Test
-    @DisplayName("방문객은 visitor_key 로 그 방 점유자인지 확인하고, 읽는 사람 없이(null) 번역한다 — 방문객 자신의 점유자도 뺀다")
+    @DisplayName(
+            "방문객은 visitor_key 로 그 방 점유자인지 확인하고, 읽는 사람 없이(null) 번역한다 — 방문객 자신은 미션을 할 수 없어(늘 휴식 중)"
+                    + " 요청에 넣어도 빠진다")
     void visitorAllowedWithVisitorKey() {
         TowerOccupant visitor = occupant(30L, ROOM, 1, null, TowerOccupantKind.VISITOR, false);
         when(occupantRepository.findByVisitorKey("k-1")).thenReturn(Optional.of(visitor));
@@ -397,7 +465,8 @@ class TowerMissionTranslationServiceTest {
                                 onMission(MY_OCCUPANT, "내 미션", 40L),
                                 presence(2L, "u2", "REST", null, null)));
 
-        assertThat(service.translate(ROOM, ME, null, "1,2,99", "en").items()).isEmpty();
+        // 미션 중인 내 점유자(1)는 요청하지 않았다 — 요청한 2(휴식 중)·99(그 방에 없음)는 번역할 것이 없다
+        assertThat(service.translate(ROOM, ME, null, "2,99", "en").items()).isEmpty();
 
         verifyNoInteractions(translationSource);
     }

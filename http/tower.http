@@ -52,6 +52,8 @@ Accept: application/json
 ### '미션 중' 카드의 미션 이름 번역 — 화면에 보이는 점유자만 모아 조회 (occupant_ids = 쉼표로 구분한 숫자 1~50개)
 ### 스냅샷·ENTER·USER_STATE 의 mission.title 은 방 전체에 같은 값이 나간다 → 읽는 사람 언어의 이름은 여기서 받는다
 ### 응답 items[{occupant_id, translation{title, source_locale, target_locale, is_translated}}] — 번역할 것이 없는 점유자는 빠진다
+### 내 점유자 ID 도 넣을 수 있다 — 내가 직접 쓴 미션이면 is_translated: false(원문), 남이 만든 미션(길드 미션 등)이면 번역 이름,
+### 미션북에서 가져온 미션처럼 언어별 제목이 있으면 그 제목
 ### 그 방 점유자만(아니면 403 150205), occupant_ids 형식 오류 400 150211. 방문객은 visitor_key 쿼리
 GET {{baseUrl}}/api/v1/tower/instances/1/mission-translations?occupant_ids=1,2,3
 Authorization: Bearer {{accessToken}}

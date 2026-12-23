@@ -198,17 +198,18 @@ class MissionTranslatorTest {
 
     @Test
     @DisplayName(
-            "LUT-1006: 대표 제목 번역 — 어드민이 읽는 사람 언어의 제목을 채운 미션은 그 제목을 돌려주고(Google 을 부르지 않는다), 내가 만든"
-                    + " 미션은 원문, 나머지는 제목만 번역")
+            "LUT-1006: 대표 제목 번역 — 어드민이 읽는 사람 언어의 제목을 채운 미션은 그 제목을 돌려주고(Google 을 부르지 않는다), 내가 직접"
+                    + " 쓴 미션은 원문, 나머지는 제목만 번역 · LUT-1021: 미션북에서 가져온 미션(만든 사람 = 나)도 그 언어 제목")
     @SuppressWarnings("unchecked")
     void translateRepresentativeTitlesUsesAdminLocalizedTitle() {
         Mission others = mission(1L, "master", "ko");
         Mission mine = mission(2L, "me", "ko");
         Mission localizedTitle = mission(3L, "admin", "ko");
         localizedTitle.setTitleEn("Morning run (official)");
-        // 내가 만든 미션은 그 언어 제목이 있어도 원문
+        // LUT-1021: 미션북에서 가져온 미션 — 만든 사람은 가져온 나로 적히지만 글은 어드민이 언어별로 썼다.
+        // 다른 화면(getLocalizedTitle)처럼 만든 사람을 가리지 않고 그 언어 제목을 돌려준다
         Mission mineLocalized = mission(4L, "me", "ko");
-        mineLocalized.setTitleEn("My run");
+        mineLocalized.setTitleEn("Morning run (book)");
         TranslationInfo translated = TranslationInfo.translated("Morning run", null, "ko", "en");
         when(translationService.translateContents(eq(ContentType.MISSION), anyList(), eq("en")))
                 .thenReturn(Map.of(1L, translated));
@@ -224,7 +225,10 @@ class MissionTranslatorTest {
         assertThat(items.getValue()).containsExactly(new BatchItem(1L, "아침 달리기", null, "ko"));
         assertThat(result.get(1L)).isSameAs(translated);
         assertThat(result.get(2L).isTranslated()).isFalse();
-        assertThat(result.get(4L).isTranslated()).isFalse();
+        assertThat(result.get(2L).getTitle()).isNull();
+        assertThat(result.get(4L).isTranslated()).isTrue();
+        assertThat(result.get(4L).getTitle()).isEqualTo("Morning run (book)");
+        assertThat(result.get(4L).getTargetLocale()).isEqualTo("en");
         TranslationInfo official = result.get(3L);
         assertThat(official.isTranslated()).isTrue();
         assertThat(official.getTitle()).isEqualTo("Morning run (official)");
