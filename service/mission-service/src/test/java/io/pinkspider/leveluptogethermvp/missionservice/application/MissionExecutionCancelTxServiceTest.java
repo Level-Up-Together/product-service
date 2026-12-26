@@ -232,7 +232,7 @@ class MissionExecutionCancelTxServiceTest {
 
     private void givenExpCancelled(int expDebt) {
         when(gamificationQueryFacade.cancelExperience(
-                        anyString(), anyInt(), any(), anyLong(), anyString(), any(), any()))
+                        anyString(), anyInt(), any(), anyLong(), anyString(), any(), any(), any()))
                 .thenReturn(expAfterCancel(expDebt));
     }
 
@@ -293,6 +293,7 @@ class MissionExecutionCancelTxServiceTest {
 
             // 커밋 뒤 처리에 넘길 값 — 되돌리기 전에 떠 둔 값이어야 한다
             assertThat(result.recordId()).isEqualTo(EXECUTION_ID);
+            assertThat(result.pinned()).isFalse();
             assertThat(result.missionId()).isEqualTo(MISSION_ID);
             assertThat(result.missionTitle()).isEqualTo("아침 스트레칭");
             assertThat(result.guildId()).isNull();
@@ -315,7 +316,8 @@ class MissionExecutionCancelTxServiceTest {
                             MISSION_ID,
                             "미션 취소: 아침 스트레칭",
                             7L,
-                            "운동");
+                            "운동",
+                            "MISSION_COMPLETE:E30");
             // 고정 미션 쪽 저장소·피드 이벤트는 건드리지 않는다
             verify(instanceRepository, never()).delete(any());
             verifyNoInteractions(eventPublisher);
@@ -698,6 +700,7 @@ class MissionExecutionCancelTxServiceTest {
             assertThat(next.getStatus()).isEqualTo(ExecutionStatus.IN_PROGRESS);
             // 지운 회차의 경험치도 되돌린다
             assertThat(result.recordId()).isEqualTo(INSTANCE_ID);
+            assertThat(result.pinned()).isTrue();
             assertThat(result.expEarned()).isEqualTo(25);
             verify(gamificationQueryFacade)
                     .cancelExperience(
@@ -707,7 +710,8 @@ class MissionExecutionCancelTxServiceTest {
                             MISSION_ID,
                             "미션 취소: 아침 스트레칭",
                             7L,
-                            "운동");
+                            "운동",
+                            "MISSION_COMPLETE:P40");
         }
 
         @Test
@@ -897,7 +901,8 @@ class MissionExecutionCancelTxServiceTest {
                             MISSION_ID,
                             "미션 취소: 예전 제목",
                             99L,
-                            "독서");
+                            "독서",
+                            "MISSION_COMPLETE:P40");
         }
 
         @Test
@@ -1320,7 +1325,14 @@ class MissionExecutionCancelTxServiceTest {
             givenParticipant(participant);
             givenExecution(first);
             when(gamificationQueryFacade.cancelExperience(
-                            anyString(), anyInt(), any(), anyLong(), anyString(), any(), any()))
+                            anyString(),
+                            anyInt(),
+                            any(),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            any(),
+                            any()))
                     .thenReturn(null)
                     .thenReturn(
                             new UserExperienceDto(
@@ -1346,7 +1358,14 @@ class MissionExecutionCancelTxServiceTest {
             givenExecution(execution);
             IllegalStateException failure = new IllegalStateException("gamification down");
             when(gamificationQueryFacade.cancelExperience(
-                            anyString(), anyInt(), any(), anyLong(), anyString(), any(), any()))
+                            anyString(),
+                            anyInt(),
+                            any(),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            any(),
+                            any()))
                     .thenThrow(failure);
 
             assertThatThrownBy(() -> cancelRegular(execution)).isSameAs(failure);
@@ -1375,7 +1394,14 @@ class MissionExecutionCancelTxServiceTest {
             order.verify(participantRepository).saveAndFlush(participant);
             order.verify(gamificationQueryFacade)
                     .cancelExperience(
-                            anyString(), anyInt(), any(), anyLong(), anyString(), any(), any());
+                            anyString(),
+                            anyInt(),
+                            any(),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            any(),
+                            any());
         }
 
         @Test
@@ -1397,7 +1423,14 @@ class MissionExecutionCancelTxServiceTest {
             order.verify(executionRepository).flush();
             order.verify(gamificationQueryFacade)
                     .cancelExperience(
-                            anyString(), anyInt(), any(), anyLong(), anyString(), any(), any());
+                            anyString(),
+                            anyInt(),
+                            any(),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            any(),
+                            any());
         }
 
         @Test

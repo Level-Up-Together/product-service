@@ -1930,4 +1930,85 @@ class GamificationQueryFacadeServiceTest {
             assertThat(attended).containsExactly("u1");
         }
     }
+
+    @Nested
+    @DisplayName("멱등 키로 하는 지급 · 환수 · 취소 (완료 Saga)")
+    class IdempotentExperienceTest {
+
+        private static final String KEY = "MISSION_COMPLETE:E30";
+
+        @Test
+        @DisplayName("addExperienceOnce 는 키까지 UserExperienceService 로 넘기고 갚은 마이너스 경험치를 DTO 에 싣는다")
+        void addExperienceOnce_delegates() {
+            UserExperience ue = createUserExperience(1L, TEST_USER_ID, 4, 30, 430);
+            UserExperienceResponse resp = UserExperienceResponse.from(ue, 500);
+            resp.setExpDeducted(20);
+            when(userExperienceService.addExperienceOnce(
+                            TEST_USER_ID,
+                            50,
+                            ExpSourceType.MISSION_EXECUTION,
+                            10L,
+                            "미션 수행 완료",
+                            7L,
+                            "운동",
+                            KEY))
+                    .thenReturn(resp);
+
+            UserExperienceDto result =
+                    facadeService.addExperienceOnce(
+                            TEST_USER_ID,
+                            50,
+                            ExpSourceType.MISSION_EXECUTION,
+                            10L,
+                            "미션 수행 완료",
+                            7L,
+                            "운동",
+                            KEY);
+
+            assertThat(result.currentLevel()).isEqualTo(4);
+            assertThat(result.expDeducted()).isEqualTo(20);
+        }
+
+        @Test
+        @DisplayName("revertExperienceGrant 는 그대로 넘기고 되돌렸는지를 돌려준다")
+        void revertExperienceGrant_delegates() {
+            when(userExperienceService.revertExperienceGrant(TEST_USER_ID, KEY, "환수", 7L))
+                    .thenReturn(true);
+
+            assertThat(facadeService.revertExperienceGrant(TEST_USER_ID, KEY, "환수", 7L)).isTrue();
+            assertThat(facadeService.revertExperienceGrant(TEST_USER_ID, "OTHER", "환수", 7L))
+                    .isFalse();
+        }
+
+        @Test
+        @DisplayName("cancelExperience(…, 지급 키)는 키까지 넘기고 남은 누적 마이너스 경험치를 DTO 에 싣는다")
+        void cancelExperienceWithKey_delegates() {
+            UserExperience ue = createUserExperience(1L, TEST_USER_ID, 4, 0, 400);
+            UserExperienceResponse resp = UserExperienceResponse.from(ue, 500);
+            resp.setExpDebt(15);
+            when(userExperienceService.cancelExperience(
+                            TEST_USER_ID,
+                            30,
+                            ExpSourceType.MISSION_CANCEL,
+                            10L,
+                            "미션 취소",
+                            7L,
+                            "운동",
+                            KEY))
+                    .thenReturn(resp);
+
+            UserExperienceDto result =
+                    facadeService.cancelExperience(
+                            TEST_USER_ID,
+                            30,
+                            ExpSourceType.MISSION_CANCEL,
+                            10L,
+                            "미션 취소",
+                            7L,
+                            "운동",
+                            KEY);
+
+            assertThat(result.expDebt()).isEqualTo(15);
+        }
+    }
 }

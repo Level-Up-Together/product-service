@@ -63,6 +63,8 @@ class MissionExecutionCancelServiceTest {
 
     /** 취소한 수행 — 기본은 개인·타이머·Saga 완료·사진 없음 */
     private static final class Cancelled {
+        private boolean pinned;
+        private LocalDate executionDate = EXECUTION_DATE;
         private Long guildId;
         private int expEarned = 30;
         private LocalDateTime completedAtUtc = COMPLETED_AT_UTC;
@@ -114,15 +116,26 @@ class MissionExecutionCancelServiceTest {
             return this;
         }
 
+        Cancelled pinned() {
+            this.pinned = true;
+            return this;
+        }
+
+        Cancelled noExecutionDate() {
+            this.executionDate = null;
+            return this;
+        }
+
         CancelledExecution build() {
             return new CancelledExecution(
                     RECORD_ID,
+                    pinned,
                     MISSION_ID,
                     "아침 스트레칭",
                     guildId,
                     expEarned,
                     completedAtUtc,
-                    EXECUTION_DATE,
+                    executionDate,
                     simpleMode,
                     statsRecorded,
                     guildExpGranted,
@@ -159,8 +172,13 @@ class MissionExecutionCancelServiceTest {
                         eq((long) milestone),
                         anyString(),
                         isNull(),
-                        anyString()))
+                        anyString(),
+                        any()))
                 .thenReturn(after);
+    }
+
+    private static String milestoneKey(int milestone) {
+        return "MILESTONE:" + USER_ID + ":" + EXECUTION_DATE + ":" + milestone;
     }
 
     private static UserExperienceDto expWithDebt(Integer expDebt) {
@@ -169,7 +187,7 @@ class MissionExecutionCancelServiceTest {
 
     private void verifyNoMilestoneRevoked() {
         verify(gamificationQueryFacade, never())
-                .cancelExperience(any(), anyInt(), any(), any(), any(), any(), any());
+                .cancelExperience(any(), anyInt(), any(), any(), any(), any(), any(), any());
     }
 
     // ===== 응답·위임 =====
@@ -210,7 +228,8 @@ class MissionExecutionCancelServiceTest {
                             missionImageStorageService);
             order.verify(cancelTxService).cancel(any(), any(), any(), any(), any());
             order.verify(guildQueryFacade)
-                    .cancelGuildMissionExperience(any(), anyInt(), any(), any(), any(), any());
+                    .cancelGuildMissionExperience(
+                            any(), anyInt(), any(), any(), any(), any(), any());
             order.verify(gamificationQueryFacade).undoMissionCompletion(USER_ID, true);
             order.verify(gamificationQueryFacade).undoMissionPractice(USER_ID, COMPLETED_AT_UTC);
             order.verify(missionImageStorageService).delete("https://cdn/a.jpg");
@@ -339,7 +358,8 @@ class MissionExecutionCancelServiceTest {
                             5L,
                             "미션 취소: 일일 체크 미션 5개 보너스",
                             null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            milestoneKey(5));
         }
 
         @Test
@@ -363,7 +383,8 @@ class MissionExecutionCancelServiceTest {
                             3L,
                             "미션 취소: 일일 체크 미션 3개 보너스",
                             null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            milestoneKey(3));
             verify(gamificationQueryFacade)
                     .cancelExperience(
                             USER_ID,
@@ -372,7 +393,8 @@ class MissionExecutionCancelServiceTest {
                             5L,
                             "미션 취소: 일일 체크 미션 5개 보너스",
                             null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            milestoneKey(5));
         }
 
         @ParameterizedTest(name = "그날 지급 순합 {0} → 회수 없음")
@@ -409,7 +431,8 @@ class MissionExecutionCancelServiceTest {
                             eq(3L),
                             anyString(),
                             isNull(),
-                            anyString());
+                            anyString(),
+                            any());
         }
 
         @Test
@@ -522,7 +545,13 @@ class MissionExecutionCancelServiceTest {
 
             verify(guildQueryFacade)
                     .cancelGuildMissionExperience(
-                            5L, 30, MISSION_ID, USER_ID, "길드 미션 취소: 아침 스트레칭", COMPLETED_AT_UTC);
+                            5L,
+                            30,
+                            MISSION_ID,
+                            USER_ID,
+                            "길드 미션 취소: 아침 스트레칭",
+                            COMPLETED_AT_UTC,
+                            "GUILD_MISSION:E30");
         }
 
         @Test
@@ -656,7 +685,8 @@ class MissionExecutionCancelServiceTest {
             assertThat(response.milestoneExpCancelled()).isZero();
             assertThat(response.expDebt()).isEqualTo(4);
             verify(guildQueryFacade)
-                    .cancelGuildMissionExperience(any(), anyInt(), any(), any(), any(), any());
+                    .cancelGuildMissionExperience(
+                            any(), anyInt(), any(), any(), any(), any(), any());
             verify(gamificationQueryFacade).undoMissionCompletion(USER_ID, true);
             verify(gamificationQueryFacade).undoMissionPractice(USER_ID, COMPLETED_AT_UTC);
             verify(missionImageStorageService).delete("https://cdn/a.jpg");
@@ -676,7 +706,8 @@ class MissionExecutionCancelServiceTest {
                             eq(5L),
                             anyString(),
                             isNull(),
-                            anyString()))
+                            anyString(),
+                            any()))
                     .thenThrow(new IllegalStateException("gamification down"));
 
             MissionExecutionCancelResponse response = cancel();
@@ -691,7 +722,7 @@ class MissionExecutionCancelServiceTest {
         void guildFails() {
             givenCancelled(new Cancelled().guild(5L).images("https://cdn/a.jpg"));
             when(guildQueryFacade.cancelGuildMissionExperience(
-                            anyLong(), anyInt(), anyLong(), anyString(), anyString(), any()))
+                            anyLong(), anyInt(), anyLong(), anyString(), anyString(), any(), any()))
                     .thenThrow(new IllegalArgumentException("길드를 찾을 수 없습니다: 5"));
 
             MissionExecutionCancelResponse response = cancel();
@@ -730,6 +761,72 @@ class MissionExecutionCancelServiceTest {
             assertThat(response.expCancelled()).isEqualTo(30);
             verify(gamificationQueryFacade).undoMissionCompletion(USER_ID, false);
             verify(missionImageStorageService).delete("https://cdn/a.jpg");
+        }
+    }
+
+    @Nested
+    @DisplayName("지급의 멱등 키를 사용 끝으로 바꾼다 — 취소한 수행을 다시 완료하면 다시 지급된다")
+    class GrantKeyTest {
+
+        @Test
+        @DisplayName("고정 미션의 길드 경험치는 인스턴스 키(P)로 취소한다")
+        void pinnedGuildMission_usesInstanceKey() {
+            givenCancelled(new Cancelled().pinned().guild(5L).exp(30));
+
+            cancel();
+
+            verify(guildQueryFacade)
+                    .cancelGuildMissionExperience(
+                            5L,
+                            30,
+                            MISSION_ID,
+                            USER_ID,
+                            "길드 미션 취소: 아침 스트레칭",
+                            COMPLETED_AT_UTC,
+                            "GUILD_MISSION:P30");
+        }
+
+        @Test
+        @DisplayName("마일스톤 보너스는 유저 · 수행 날짜 · 마일스톤 키로 취소한다")
+        void milestone_usesDateKey() {
+            givenCancelled(new Cancelled().simple(2).debt(0));
+            givenMilestoneGranted(3, 20);
+            givenMilestoneGranted(5, 0);
+            givenMilestoneRevoked(3, expWithDebt(0));
+
+            cancel();
+
+            verify(gamificationQueryFacade)
+                    .cancelExperience(
+                            USER_ID,
+                            20,
+                            ExpSourceType.DAILY_MISSION_MILESTONE,
+                            3L,
+                            "미션 취소: 일일 체크 미션 3개 보너스",
+                            null,
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            "MILESTONE:user-860:2026-11-26:3");
+        }
+
+        @Test
+        @DisplayName("수행 날짜를 모르면 키 없이 보너스만 취소한다")
+        void milestone_unknownDate_cancelsWithoutKey() {
+            givenCancelled(new Cancelled().simple(2).debt(0).noExecutionDate());
+            givenMilestoneGranted(3, 20);
+            givenMilestoneGranted(5, 0);
+
+            cancel();
+
+            verify(gamificationQueryFacade)
+                    .cancelExperience(
+                            USER_ID,
+                            20,
+                            ExpSourceType.DAILY_MISSION_MILESTONE,
+                            3L,
+                            "미션 취소: 일일 체크 미션 3개 보너스",
+                            null,
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            null);
         }
     }
 }

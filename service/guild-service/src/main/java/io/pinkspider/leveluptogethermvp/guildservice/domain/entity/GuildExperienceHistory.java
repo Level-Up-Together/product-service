@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.guildservice.domain.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.pinkspider.global.domain.auditentity.CreatedAtEntity;
 import io.pinkspider.global.enums.GuildExpSourceType;
 import jakarta.persistence.Column;
@@ -10,6 +11,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -28,7 +30,15 @@ import org.hibernate.annotations.Comment;
 @SuperBuilder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
-@Table(name = "guild_experience_history")
+@Table(
+        name = "guild_experience_history",
+        // 운영은 Flyway 가 NULL 을 뺀 부분 유니크 인덱스로 만든다(같은 이름). 테스트(H2)는 이 선언으로 만든다 — 두 DB 모두 NULL 은 여러 행에
+        // 있어도 된다.
+        indexes =
+                @Index(
+                        name = "uk_guild_exp_history_idempotency_key",
+                        columnList = "idempotency_key",
+                        unique = true))
 @Comment("길드 경험치 히스토리")
 public class GuildExperienceHistory extends CreatedAtEntity {
 
@@ -73,4 +83,13 @@ public class GuildExperienceHistory extends CreatedAtEntity {
     @Column(name = "level_after")
     @Comment("획득 후 레벨")
     private Integer levelAfter;
+
+    /**
+     * 같은 지급인지 알아보는 값(예: GUILD_MISSION:E123). 키가 있는 지급은 한 번만 반영된다. 지급을 되돌리면 "사용 끝" 값(키 뒤에 :R{행
+     * ID})으로 바뀌어 같은 키로 다시 지급할 수 있다. 키 없는 지급은 NULL.
+     */
+    @JsonIgnore
+    @Column(name = "idempotency_key", length = 150)
+    @Comment("멱등 키 — 같은 지급을 한 번만 반영한다")
+    private String idempotencyKey;
 }

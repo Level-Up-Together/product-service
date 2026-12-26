@@ -7,6 +7,7 @@ import io.pinkspider.global.saga.SagaStep;
 import io.pinkspider.global.saga.SagaStepResult;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.policy.MissionExpPolicy;
 import io.pinkspider.leveluptogethermvp.missionservice.saga.MissionCompletionContext;
+import io.pinkspider.leveluptogethermvp.missionservice.saga.MissionGrantKeys;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,15 +57,17 @@ public class GrantDailyMilestoneBonusStep implements SagaStep<MissionCompletionC
         int milestone = context.getMilestoneCount();
 
         try {
+            // 멱등 키(유저·수행 날짜·마일스톤)로 한 번만 지급한다 — Step 이 다시 실행돼도 보너스가 두 번 나가지 않는다
             UserExperienceDto granted =
-                    gamificationQueryFacade.addExperience(
+                    gamificationQueryFacade.addExperienceOnce(
                             userId,
                             bonus,
                             ExpSourceType.DAILY_MISSION_MILESTONE,
                             (long) milestone,
                             description(milestone),
                             null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            MissionGrantKeys.milestoneBonus(context));
             // 보너스로 레벨이 오를 수 있다 — 완료 응답의 레벨업 판정이 보너스까지 반영하게 지급 뒤 레벨을 고친다.
             // 결과에 레벨이 없으면 미션 경험치 지급 Step 이 남긴 값을 그대로 둔다.
             if (granted != null && granted.currentLevel() != null) {
@@ -92,20 +95,21 @@ public class GrantDailyMilestoneBonusStep implements SagaStep<MissionCompletionC
         int milestone = context.getMilestoneCount();
 
         try {
-            gamificationQueryFacade.subtractExperience(
-                    userId,
-                    bonus,
-                    ExpSourceType.DAILY_MISSION_MILESTONE,
-                    (long) milestone,
-                    "일일 체크 미션 마일스톤 보너스 환수",
-                    null,
-                    MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+            // 지급 키로 되돌린다 — 키를 "사용 끝"으로 바꿔, 그날 그 개수를 다시 채우면 보너스가 다시 지급되게 한다
+            boolean reverted =
+                    gamificationQueryFacade.revertExperienceGrant(
+                            userId,
+                            MissionGrantKeys.milestoneBonus(context),
+                            "일일 체크 미션 마일스톤 보너스 환수",
+                            null);
 
             log.info(
-                    "Daily milestone bonus compensated: userId={}, milestone={}, exp={}",
+                    "Daily milestone bonus compensated: userId={}, milestone={}, exp={},"
+                            + " reverted={}",
                     userId,
                     milestone,
-                    bonus);
+                    bonus,
+                    reverted);
             return SagaStepResult.success("일일 마일스톤 보너스 환수 완료");
         } catch (Exception e) {
             log.error(

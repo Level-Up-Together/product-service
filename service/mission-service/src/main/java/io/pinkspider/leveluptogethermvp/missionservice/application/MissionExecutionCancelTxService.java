@@ -19,6 +19,7 @@ import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.DailyMissi
 import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.MissionExecutionImageRepository;
 import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.MissionExecutionRepository;
 import io.pinkspider.leveluptogethermvp.missionservice.infrastructure.MissionParticipantRepository;
+import io.pinkspider.leveluptogethermvp.missionservice.saga.MissionGrantKeys;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -55,6 +56,7 @@ public class MissionExecutionCancelTxService {
      * 취소한 수행에서 커밋 뒤 처리에 필요한 값.
      *
      * @param recordId 수행 ID(일반) 또는 인스턴스 ID(고정) — 피드가 이 값으로 묶여 있다
+     * @param pinned 고정 미션인가 — 지급의 멱등 키({@link MissionGrantKeys})가 일반 · 고정을 나눈다
      * @param guildId 길드 미션이면 길드 ID, 아니면 null
      * @param statsRecorded 완료 때 통계(총 완료 수)에 반영된 수행인가 — Saga 를 거치지 않은 자동 종료는 반영되지 않았다
      * @param guildExpGranted 완료 때 길드 경험치를 실제로 받은 수행인가 — 자동 종료는 지급에 성공했을 때만 받았다
@@ -63,6 +65,7 @@ public class MissionExecutionCancelTxService {
      */
     public record CancelledExecution(
             Long recordId,
+            boolean pinned,
             Long missionId,
             String missionTitle,
             Long guildId,
@@ -85,8 +88,9 @@ public class MissionExecutionCancelTxService {
                         .orElseThrow(MissionExecutionCancelException::notFound);
         Mission mission = participant.getMission();
 
+        boolean pinned = Boolean.TRUE.equals(mission.getIsPinned());
         Reverted reverted =
-                Boolean.TRUE.equals(mission.getIsPinned())
+                pinned
                         ? revertPinned(participant, mission, executionDate, instanceId, zone)
                         : revertRegular(participant, mission, executionDate, zone);
         executionRepository.flush();
@@ -110,7 +114,9 @@ public class MissionExecutionCancelTxService {
                             missionId,
                             "미션 취소: " + reverted.missionTitle(),
                             reverted.categoryId(),
-                            reverted.categoryName());
+                            reverted.categoryName(),
+                            // 지급의 멱등 키를 "사용 끝"으로 바꾼다 — 이 수행을 다시 완료하면 경험치가 다시 지급돼야 한다
+                            MissionGrantKeys.missionExp(pinned, reverted.recordId()));
             expDebt = exp != null && exp.expDebt() != null ? exp.expDebt() : 0;
         }
 
@@ -130,6 +136,7 @@ public class MissionExecutionCancelTxService {
 
         return new CancelledExecution(
                 reverted.recordId(),
+                pinned,
                 missionId,
                 reverted.missionTitle(),
                 mission.isGuildMission() ? mission.getGuildIdAsLong() : null,

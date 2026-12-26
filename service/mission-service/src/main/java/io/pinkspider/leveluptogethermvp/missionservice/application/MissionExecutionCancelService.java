@@ -7,6 +7,7 @@ import io.pinkspider.global.facade.dto.UserExperienceDto;
 import io.pinkspider.leveluptogethermvp.missionservice.application.MissionExecutionCancelTxService.CancelledExecution;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionExecutionCancelResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.policy.MissionExpPolicy;
+import io.pinkspider.leveluptogethermvp.missionservice.saga.MissionGrantKeys;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -108,7 +109,9 @@ public class MissionExecutionCancelService {
                                 (long) milestone,
                                 "미션 취소: 일일 체크 미션 " + milestone + "개 보너스",
                                 null,
-                                MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                                MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                                // 보너스의 멱등 키를 "사용 끝"으로 바꾼다 — 그날 그 개수를 다시 채우면 다시 지급돼야 한다
+                                milestoneGrantKey(userId, cancelled, milestone));
                 total += granted;
                 if (after != null && after.expDebt() != null) {
                     expDebt = after.expDebt();
@@ -125,6 +128,14 @@ public class MissionExecutionCancelService {
         return new MilestoneRevocation(total, expDebt);
     }
 
+    /** 그날 그 마일스톤 보너스의 멱등 키. 수행 날짜를 모르면 null(키 처리 없이 취소만 한다) */
+    private static String milestoneGrantKey(
+            String userId, CancelledExecution cancelled, int milestone) {
+        return cancelled.executionDate() == null
+                ? null
+                : MissionGrantKeys.milestoneBonus(userId, cancelled.executionDate(), milestone);
+    }
+
     private void revertGuild(String userId, CancelledExecution cancelled) {
         if (cancelled.guildId() == null
                 || cancelled.expEarned() <= 0
@@ -138,7 +149,9 @@ public class MissionExecutionCancelService {
                     cancelled.missionId(),
                     userId,
                     "길드 미션 취소: " + cancelled.missionTitle(),
-                    cancelled.completedAtUtc());
+                    cancelled.completedAtUtc(),
+                    // 길드 경험치의 멱등 키를 "사용 끝"으로 바꾼다 — 이 수행을 다시 완료하면 다시 지급돼야 한다
+                    MissionGrantKeys.guildExp(cancelled.pinned(), cancelled.recordId()));
         } catch (Exception e) {
             log.error(
                     "미션 취소 후 길드 경험치·포인트 회수 실패: userId={}, missionId={}, guildId={}, error={}",

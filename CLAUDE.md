@@ -646,6 +646,23 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 **Saga 실행 상태는 DB 에 저장하지 않는다**(오케스트레이터 메모리 로그만, `saga_db` 는 한 번도 쓰이지 않아 2026-10-29 dev·prod 삭제 — ADR-003).
 그래서 요청 처리 중 서버가 종료되면 일부 step 만 반영된 채 남고 복구 기록이 없다 — 긴 작업·외부 호출을 필수 step 에 넣지 말 것.
 
+⚠ **일반 미션의 mission 쓰기는 step 에서 커밋되지 않는다**: `CompleteExecutionStep`·`UpdateParticipantProgressStep` 의 `@Transactional(REQUIRES_NEW)` 에는
+트랜잭션 매니저 이름이 없어 user 매니저가 열리고, mission 쓰기는 바깥 mission 트랜잭션(`MissionExecutionService.completeExecution`·자동 종료 스케줄러 둘)에 합류해 Saga 가 다 끝난 뒤에 커밋된다.
+고정 미션 step 은 `missionTransactionManager` 를 지정해 step 마다 커밋한다. 그래서 지급 뒤에 처리가 끊기면 일반 미션은 "경험치는 지급됐는데 수행은 진행 중", 고정 미션은 "인스턴스는 완료인데 뒤 step 은 안 돎"으로 남는다.
+매니저 이름만 넣어 고치지 말 것 — 바깥 트랜잭션이 같은 수행 엔티티를 들고 있다(Saga 실행 상태를 저장할 때 함께 정리한다).
+
+**지급 step 은 멱등 키로 한 번만 지급한다** (`missionservice/saga/MissionGrantKeys`, 규칙 `global/idempotency/IdempotencyKeys`): 유저 경험치 `MISSION_COMPLETE:E{수행 ID}`·`MISSION_COMPLETE:P{인스턴스 ID}`,
+체크 일일 마일스톤 보너스 `MILESTONE:{유저}:{수행 날짜}:{3|5}`(날짜 = 일일 한도와 같은 경계), 길드 경험치 `GUILD_MISSION:E{수행 ID}`·`P{인스턴스 ID}`.
+지급 step 은 `addExperienceOnce`·`addGuildExperienceOnce` 를 부른다. 같은 키의 지급 행이 있으면(`experience_history.idempotency_key`·`guild_experience_history.idempotency_key` — NULL 을 뺀 부분 유니크 인덱스, Flyway gamification·guild `V1_2_3_001`)
+경험치·활동 포인트를 다시 올리지 않고 그때 결과(지급 직후 레벨·갚은 누적 마이너스 경험치 `exp_deducted`)를 돌려주며, 레벨업 이벤트도 다시 내지 않는다.
+예전엔 지급은 커밋됐는데 그 뒤에 호출이 실패하면 step 재시도(최대 2회)가 경험치를 한 번 더 줬다. 위의 "경험치는 지급됐는데 수행은 진행 중" 상태에서 다시 완료해도 같은 키라 두 번 지급되지 않는다.
+- ⚠ **지급을 되돌리는 곳은 그 지급의 키를 "사용 끝"(키 뒤에 `:R{행 ID}`)으로 바꾼다** — 같은 수행은 다시 완료될 수 있다(완료 취소는 수행을 대기로, Saga 보상은 이전 상태로 되돌린다). 키가 그대로 남으면 다시 완료해도 경험치·마일스톤 보너스가 나오지 않는다(오류 없음).
+  되돌리는 곳은 둘이다: Saga 보상(`revertExperienceGrant`·`revertGuildExperienceGrant` — 지급 행에 적힌 금액과 갚은 마이너스 경험치로 되돌리고, 키를 바꾸는 UPDATE 가 1행일 때만 뺀다. 이미 되돌렸으면 아무것도 하지 않는다)과
+  완료한 수행 취소(`cancelExperience(…, 지급 키)`·`cancelGuildMissionExperience(…, 지급 키)` — 키 없는 예전 지급·자동 종료 지급은 키 처리만 건너뛴다). **지급을 되돌리는 새 경로를 만들면 키도 바꿀 것.**
+- 키 없는 `addExperience`·`addGuildExperience`(출석·업적 보상·자동 종료 등)는 그대로다. 미션 완료 Saga 밖에서 같은 지급을 두 번 부를 수 있는 새 경로는 `…Once` 를 쓴다.
+- `ExperienceHistory` 엔티티는 내 경험치 이력 API(`GET /api/v1/users/experience/me/history`) 응답으로 그대로 나간다 — 두 칸은 `@JsonIgnore`(응답 모양 그대로). 이 엔티티에 칸을 더하면 응답에 실을지부터 정할 것.
+- 운영의 유니크 인덱스는 부분 인덱스(Flyway)이고 테스트(H2)는 엔티티 선언의 일반 유니크 인덱스다(두 DB 모두 NULL 은 여러 행 가능). 실제 DB 검증은 app `MissionExpIdempotencyIntegrationTest`(같은 키 두 번·되돌린 뒤 다시 지급·완료 → 취소 → 다시 완료·지급 뒤 처리가 끊긴 경우).
+
 ## 레벨업 탑 (towerservice, v1.1.5 LUT-629~)
 
 기획서는 Claude Docs "레벨업 탑 기획서"(2026-10-23). 10번째 DB `tower_db` — dev·prod 모두 `CREATE DATABASE tower_db` 는 수동, 표는 Flyway `db/migration/tower/`.
@@ -1252,7 +1269,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 상태를 바꾸고 flush 한 뒤 유저 경험치를 되돌린다(실패하면 롤백 — 수행은 완료로 남는다). 커밋 뒤 `MissionExecutionCancelService` 가 일일 마일스톤 보너스·길드 경험치/포인트·통계/스트릭·사진 파일을 되돌린다(실패해도 취소는 유지, error 로그).
 **경험치는 레벨을 내리지 않는다** — 현재 레벨 경험치에서 빼고 모자란 양은 `user_experience.exp_debt`(누적 마이너스 경험치)에 쌓는다. `addExperience` 가 `MISSION_EXECUTION` 지급 때 그것을 먼저 갚고(완료 응답 `exp_deducted`) 내역에는 원래 금액을 남긴다.
 취소는 전체를 음수 행(`ExpSourceType.MISSION_CANCEL`)으로 남기며, **기간 합계 쿼리(주간·친구·시즌 랭킹, MVP, 캘린더 일별)는 `expAmount > 0 OR sourceType IN (MISSION_CANCEL, DAILY_MISSION_MILESTONE)` 로 이 행을 함께 더한다** —
-새 합계 쿼리에 `> 0` 만 쓰면 취소한 경험치가 다시 잡힌다. 되돌리지 않는 것: 레벨·레벨업 보상·업적·칭호·다이아·탑의 완료 흔적. 상세는 FEATURES.md "완료한 미션 수행 취소" 절.
+새 합계 쿼리에 `> 0` 만 쓰면 취소한 경험치가 다시 잡힌다. 경험치·마일스톤 보너스·길드 경험치를 되돌릴 때 그 지급의 멱등 키도 "사용 끝"으로 바꾼다("Saga Pattern" 절) — 같은 수행을 다시 완료하면 다시 지급돼야 한다. 되돌리지 않는 것: 레벨·레벨업 보상·업적·칭호·다이아·탑의 완료 흔적. 상세는 FEATURES.md "완료한 미션 수행 취소" 절.
 
 **미션 EXP 공식은 `missionservice/domain/policy/MissionExpPolicy` 한 곳**: 체크 10/회(하루 10회), 타이머 **120분**까지 분당 1 + 초과 5분당 1
 (240분 = 144, 산정 상한 240분 — LUT-696 에서 60분/480분 → 120분/240분, 웹 `mission-exp.ts` 상수와 같이 바꾼다), 체크 일일 마일스톤 3·5개째 +20(`GrantDailyMilestoneBonusStep`, `ExpSourceType.DAILY_MISSION_MILESTONE`). 상세·응답 필드는
@@ -1261,7 +1278,7 @@ FEATURES.md "Mission EXP 공식" 절. 공식을 바꿀 때 완료 Step 두 곳·
 **완료 응답의 레벨업 정보 `leveled_up`·`new_level`** (`MissionExecutionResponse` — `PATCH /missions/{id}/executions/{date}/complete` 의 `value`, 추천 미션 원탭 완료의 `value.execution`): 이번 요청에서 준 경험치 전부(미션 경험치 + 체크 일일 마일스톤 보너스)의 전후 레벨로 판정한다.
 완료 응답에는 늘 `leveled_up`(true·false)이 있고 `new_level` 은 true 일 때만(두 레벨 이상이면 최종 레벨), 같은 DTO 를 쓰는 다른 응답에는 둘 다 없다. 일반·고정 미션 같다.
 판정은 Saga 컨텍스트의 전후 레벨(`MissionCompletionContext.isLeveledUp`) — 지급 전 레벨은 `GrantUserExperienceStep` 이 읽고, **지급 뒤 레벨은 지급 결과(`addExperience` 반환 값)** 이며 `GrantDailyMilestoneBonusStep` 이 보너스 결과로 한 번 더 고친다.
-지급 뒤에 경험치를 다시 조회하지 말 것 — 지급은 커밋됐는데 그 조회가 실패하면 Step 재시도(최대 2회)가 경험치를 다시 준다. 판정할 수 없으면(지급 전 조회 실패 등) 완료는 성공하고 false, 누적 마이너스 경험치를 갚느라 실제 레벨이 그대로면 false, 추천 미션 원탭 완료의 멱등 재생도 false.
+지급 뒤에 경험치를 다시 조회하지 말 것 — 지급 결과가 이미 레벨을 준다(같은 멱등 키의 재실행도 그 지급 직후의 레벨을 돌려준다. 예전엔 지급 뒤의 조회가 실패하면 Step 재시도가 경험치를 한 번 더 줬다). 판정할 수 없으면(지급 전 조회 실패 등) 완료는 성공하고 false, 누적 마이너스 경험치를 갚느라 실제 레벨이 그대로면 false, 추천 미션 원탭 완료의 멱등 재생도 false.
 실제 흐름은 app `MissionCompletionLevelUpIntegrationTest`(H2). 상세는 FEATURES.md "미션 완료 응답의 레벨업 정보" 절.
 
 JWT 발급/만료/슬라이딩 로직의 백엔드·웹·앱별 동작과 환경별 설정값: [`docs/JWT_TOKEN_LIFECYCLE.md`](docs/JWT_TOKEN_LIFECYCLE.md)

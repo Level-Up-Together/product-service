@@ -96,8 +96,9 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 - 일반 미션·고정 미션(일일 인스턴스) 모두 같다(고정 미션은 `DailyMissionInstanceResponse` 에 채운 값을 `fromDailyInstance` 가 옮긴다). 목표 시간 자동 종료(`autoEnded=true`)도 같은 완료다.
   웹의 완료 호출은 첫 번째 API 하나다 — 미션 탭 체크, 수행 화면, 탑 안 완료, 추천 미션 카드(시작 API 뒤 완료 API).
 - **판정은 Saga 컨텍스트의 전후 레벨**(`MissionCompletionContext.isLeveledUp`): 지급 전 레벨은 `GrantUserExperienceStep` 이 지급 직전에 읽고, 지급 뒤 레벨은
-  **지급 결과**(`GamificationQueryFacade.addExperience` 반환 값)의 레벨이다. `GrantDailyMilestoneBonusStep` 이 보너스 지급 결과로 한 번 더 고친다. 응답을 만들려고 경험치를 다시 조회하지 않는다.
-  - 지급 뒤에 다시 조회하지 않는 이유: 지급은 이미 커밋됐는데 그 뒤의 조회가 실패하면 Step 이 실패로 끝나고, 재시도(최대 2회)가 경험치를 다시 준다. 지급 뒤에 실패할 수 있는 호출을 이 Step 에 더하지 말 것.
+  **지급 결과**(`GamificationQueryFacade.addExperienceOnce` 반환 값)의 레벨이다. `GrantDailyMilestoneBonusStep` 이 보너스 지급 결과로 한 번 더 고친다. 응답을 만들려고 경험치를 다시 조회하지 않는다.
+  - 지급 뒤에 다시 조회하지 않는 이유: 지급 결과가 이미 레벨을 준다. 지급 뒤에 실패할 수 있는 호출을 이 Step 에 더하면 Step 이 실패로 끝나고 다시 실행된다.
+  - 지급은 멱등 키로 한 번만 반영된다(아래 "미션 완료 지급의 멱등 키" 절). Step 이 다시 실행되면 지급은 건너뛰고 그 지급 직후의 레벨을 돌려받는다. 지급 전 레벨은 처음 읽은 값을 그대로 둔다(다시 읽으면 지급 뒤의 레벨이 나온다) — 그래서 다시 실행된 완료도 레벨업을 맞게 판정한다. 예전엔 지급은 커밋됐는데 그 뒤에 호출이 실패하면 재시도(최대 2회)가 경험치를 다시 줬다.
   - 지급 전 레벨을 읽지 못하거나 지급 결과에 레벨이 없으면 완료는 그대로 성공하고 `leveled_up: false` 다(판정 실패가 완료를 막지 않는다).
 - 경우별 값:
 
@@ -355,7 +356,8 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 - 다음 미션 경험치(`MISSION_EXECUTION`)를 줄 때 `exp_debt` 를 먼저 갚고 남은 만큼만 더한다. 완료 응답의 `exp_deducted` 가 그 양이다(차감이 없으면 필드 없음). `exp_earned` 는 차감 전 금액 그대로다. 예) 누적 −10, 미션 100 → 90 을 받고 `exp_earned=100`, `exp_deducted=10`.
 - 지급 내역: 취소는 전체 금액을 음수 행(`MISSION_CANCEL`)으로, 다음 미션은 원래 금액으로 남긴다 — 기간 합계가 "취소한 미션 0 + 새 미션 100"으로 바로 맞는다.
   기간 합계 쿼리(`ExperienceHistoryRepository` 의 랭킹·MVP·시즌·캘린더 일별)는 `expAmount > 0 OR sourceType IN (MISSION_CANCEL, DAILY_MISSION_MILESTONE)` 로 이 음수 행을 함께 더하고, 순합이 0 이하인 유저는 목록에서 뺀다(`HAVING`).
-- 완료 Saga 가 실패해 지급을 되돌릴 때(`GrantUserExperienceStep.compensate`)는 갚았던 `exp_debt` 를 다시 돌려놓는다(`subtractExperience(…, expDeducted, …)`).
+- 완료 Saga 가 실패해 지급을 되돌릴 때(`GrantUserExperienceStep.compensate` → `revertExperienceGrant`)는 갚았던 `exp_debt` 를 다시 돌려놓는다. 금액과 갚은 양은 지급 행(`experience_history.exp_amount`·`exp_deducted`)에서 읽는다.
+- **취소는 그 지급의 멱등 키를 "사용 끝"으로 바꾼다**(유저 경험치·마일스톤 보너스·길드 경험치 모두). 취소한 수행은 대기로 돌아가 다시 완료할 수 있고, 그때 같은 키로 다시 지급돼야 한다. 키 없는 예전 지급과 자동 종료 지급은 키 처리만 건너뛴다(아래 "미션 완료 지급의 멱등 키" 절).
 - **일일 마일스톤 보너스**: 체크(SIMPLE) 수행을 취소해 그날 완료 수가 3·5 밑으로 내려가면 그날 받은 그 보너스(+20)를 같이 되돌린다(`DAILY_MISSION_MILESTONE` 음수 행 — 캘린더 보상 행도 사라진다). 마일스톤은 "딱 그 개수가 된 순간" 지급하므로, 되돌리지 않으면 다시 완료할 때 또 받는다.
 - 체크 미션 하루 한도(10회)는 완료 수를 그때그때 세므로 취소하면 저절로 돌아온다.
 
@@ -379,6 +381,29 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 - 완료 응답을 받자마자 취소하면, 완료 Saga 의 뒤 단계(통계)가 아직 돌기 전이라 총 완료 수가 1 어긋날 수 있다(수행 행 충돌은 flush 로 막지만 통계에는 그런 장치가 없다).
 - 자동 종료(4시간) 때 유저 경험치 지급이 실패했던 수행(스케줄러가 예외를 삼키고 `exp_earned` 만 남긴 경우)을 취소하면 받지 못한 경험치만큼 빠진다. 길드 쪽은 `guild_exp_granted` 로 걸러진다.
 - 캘린더 일별 합계(`sumDailyExpByUserIdAndPeriod`)는 PostgreSQL 전용 문법이라 H2 통합 테스트(`MissionCancelExpHistoryQueryIntegrationTest`)에 없다 — 로컬 PostgreSQL 16 에서 직접 실행해 확인했다(2026-11-26).
+
+## 미션 완료 지급의 멱등 키 — `missionservice/saga/MissionGrantKeys`
+
+미션 완료가 주는 지급 세 가지는 키로 한 번만 반영된다. 같은 키의 지급이 다시 오면 경험치를 올리지 않고 그때 결과를 돌려준다. 설계 결정은 `docs/adr/ADR-015`.
+
+| 지급 | 키 | 지급 Step |
+|---|---|---|
+| 유저 경험치 | `MISSION_COMPLETE:E{수행 ID}` · `MISSION_COMPLETE:P{인스턴스 ID}` | `GrantUserExperienceStep` |
+| 체크 일일 마일스톤 보너스 | `MILESTONE:{유저 ID}:{수행 날짜}:{3|5}` | `GrantDailyMilestoneBonusStep` |
+| 길드 경험치 | `GUILD_MISSION:E{수행 ID}` · `GUILD_MISSION:P{인스턴스 ID}` | `GrantGuildExperienceStep` |
+
+- 일반 미션의 수행 ID 와 고정 미션의 인스턴스 ID 는 서로 다른 표의 ID 라 겹칠 수 있다. 그래서 `E`·`P` 로 나눈다. 마일스톤 보너스의 날짜는 일일 한도와 같은 경계다(수행의 `execution_date`, 인스턴스의 `instance_date`).
+- **저장**: `experience_history.idempotency_key`·`guild_experience_history.idempotency_key`(VARCHAR 150, NULL 을 뺀 부분 유니크 인덱스 — Flyway gamification·guild `V1_2_3_001`). 기존 행과 키 없는 지급은 NULL 이다. 키는 120자까지(`IdempotencyKeys.MAX_LENGTH`) — "사용 끝" 꼬리표가 붙을 자리를 남긴다.
+- **지급** (`GamificationQueryFacade.addExperienceOnce`·`GuildQueryFacade.addGuildExperienceOnce`): 같은 키의 행이 있으면 지급하지 않는다. 유저 경험치는 그 행에 적힌 지급 직후 레벨과 갚은 누적 마이너스 경험치(`exp_deducted`)를 돌려준다. 레벨업 이벤트·활동 포인트도 다시 내지 않는다.
+  같은 키의 지급이 동시에 두 번 오면 유니크 인덱스가 한쪽을 막고, 막힌 쪽 트랜잭션은 통째로 롤백된다(경험치도 오르지 않는다).
+- **되돌리기는 키를 "사용 끝"으로 바꾼다**(키 뒤에 `:R{행 ID}`). 같은 수행은 다시 완료될 수 있기 때문이다 — 완료 취소는 수행을 대기로, Saga 보상은 이전 상태로 되돌린다. 키가 그대로 남으면 다시 완료해도 경험치가 나오지 않는다.
+  - Saga 보상: `revertExperienceGrant`·`revertGuildExperienceGrant`. 키를 바꾸는 UPDATE 가 1행일 때만 뺀다(0행 = 이미 되돌림). 금액과 갚은 마이너스 경험치는 지급 행에서 읽는다.
+  - 완료한 수행 취소: `cancelExperience(…, 지급 키)`·`cancelGuildMissionExperience(…, 지급 키)`. 같은 트랜잭션에서 키를 바꾼다. 키 없는 예전 지급·자동 종료 지급은 키 처리만 건너뛴다.
+  - **지급을 되돌리는 새 경로를 만들면 키도 바꿀 것.**
+- **지급 뒤에 처리가 끊긴 경우**: 일반 미션은 경험치가 지급되고 수행은 "진행 중"으로 남는다(수행 완료는 Saga 가 다 끝난 뒤에 커밋된다 — CLAUDE.md "Saga Pattern" 절). 사용자가 다시 완료하면 같은 키라 경험치는 한 번만 올라 있다. 고정 미션은 인스턴스가 완료로 남는다.
+- 키 없는 `addExperience`·`addGuildExperience`(출석·업적 보상·자동 종료 등)는 그대로다.
+- **응답 모양은 그대로다**: `ExperienceHistory` 엔티티가 내 경험치 이력 API(`GET /api/v1/users/experience/me/history`)의 응답으로 나가므로 새 칸 둘은 `@JsonIgnore` 다.
+- 검증: app `MissionExpIdempotencyIntegrationTest`(H2 — 같은 키 두 번, 되돌린 뒤 다시 지급, 완료 → 취소 → 다시 완료, 지급 뒤 처리가 끊긴 경우). Flyway SQL 의 부분 유니크 인덱스는 로컬 PostgreSQL 로 확인했다(H2 는 엔티티 선언의 일반 유니크 인덱스를 쓴다. 두 DB 모두 NULL 은 여러 행에 있어도 된다).
 
 ## Timer Mission 목표시간 (LUT-551)
 
