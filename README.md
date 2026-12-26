@@ -186,7 +186,8 @@ ADR-006 MSA/Admin Service 전략 · [ADR-007](docs/adr/ADR-007-Flyway%20Per-Data
 [ADR-011](docs/adr/ADR-011-User%20Content%20Translation%20On%20Demand%20with%20Layered%20Cache-20261208.md) 사용자 글 번역 ·
 [ADR-012](docs/adr/ADR-012-Notification%20and%20Push%20Pipeline%20on%20Redis%20Streams%20without%20Kafka-20261208.md) 알림·푸시 파이프라인(Kafka 없이 Redis Stream) ·
 [ADR-013](docs/adr/ADR-013-Distributed%20Scheduler%20Lock%20with%20ShedLock%20on%20Redis-20261208.md) 스케줄러 분산 락(ShedLock) ·
-[ADR-014](docs/adr/ADR-014-Backward%20Compatible%20API%20and%20Deploy%20Order%20for%20App%20Store%20Releases-20261208.md) API 하위호환·배포 순서.
+[ADR-014](docs/adr/ADR-014-Backward%20Compatible%20API%20and%20Deploy%20Order%20for%20App%20Store%20Releases-20261208.md) API 하위호환·배포 순서 ·
+[ADR-015](docs/adr/ADR-015-Mission%20Completion%20Saga%20State%20Persistence%20and%20Idempotent%20Steps-20261227.md) 미션 완료 Saga 상태 저장·멱등 단계(1단계 멱등 키만 구현).
 ADR-010~014 는 이미 구현된 결정을 2026-12-08 에 사후 기록한 것이다.
 
 도메인 문서: [`FEATURES`](docs/FEATURES.md)(도메인별 비즈니스 규칙) · [`EVENT_FLOWS`](docs/EVENT_FLOWS.md) · [`INTERNAL_API`](docs/INTERNAL_API.md) ·
