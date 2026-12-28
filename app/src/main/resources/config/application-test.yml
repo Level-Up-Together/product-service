@@ -270,8 +270,7 @@ app:
       max-lifetime-days: 30 # 최대 수명 일
     access-token-expiry: 86400000 # 24시간 (1일)
     refresh-token-expiry: 604800000 # 1week
-    secret: cGluayBzcGlkZXIgbGV2ZWwgdXAgdG9nZXRoZXIgbXNhIHVzZXIgc2VydmljZSBkZXYgYmFzZTY0IGp3dCBzZWNyZXQ=
-    master-token: "Bearer eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiJndXVOSVNFVXhSZWY5SzBLSlN3UjZRPT0iLCJleHAiOjE3MTYyNzUwMTEsImlhdCI6MTcxNjI3MTQxMSwiaXNzIjoiL2xvZ2luIn0.C_7QDymi39qKvoRl2E1qo0HREOd-BqqcJ3LBEEWWq_XNWTqEHJyMc0cugoIVx12H"
+    secret: test-only-jwt-signing-key-not-used-by-any-server-0123456789abcdefghijklmnopqrstuvwxyz  # 테스트 전용 값이다. 어느 서버도 이 값을 쓰지 않는다
   meta-redis-key:
     common-code: CommonCodeTest
     crypto-meta-data: CryptoMetaDataTest
