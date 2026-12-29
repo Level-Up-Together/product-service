@@ -600,6 +600,15 @@ public class GuildMemberService {
             } catch (Exception e) {
                 log.warn("장착 아이템 희귀도 조회 실패: userId={}", member.getUserId());
             }
+            try {
+                // LUT-1037: 구독자 여부 (썸네일 테두리용 — 멤버 목록과 같은 판정, 실패 시 false 유지)
+                response.setIsSubscriber(
+                        gamificationQueryFacadeService
+                                .getSubscribedUserIds(List.of(member.getUserId()))
+                                .contains(member.getUserId()));
+            } catch (Exception e) {
+                log.warn("구독자 여부 조회 실패: userId={}", member.getUserId());
+            }
         }
         return response;
     }

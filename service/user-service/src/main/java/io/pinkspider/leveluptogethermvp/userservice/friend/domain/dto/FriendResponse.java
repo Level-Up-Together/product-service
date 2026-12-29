@@ -50,9 +50,20 @@ public class FriendResponse {
     // LUT-424: 장착 아이템 타입·희귀도 (썸네일 등급 표식용). 미장착이면 빈 배열.
     private List<EquippedItemRarityDto> equippedItemRarities;
 
+    /**
+     * LUT-1037: 친구(차단 목록이면 차단한 상대) 구독자 여부 (썸네일 테두리용) — 구독 권한(활성·체험·유예 기간)이 있으면 true. 조회 실패·미조회 경로는
+     * false.
+     */
+    private Boolean friendIsSubscriber;
+
     /** simpleFrom 등 미설정 경로에서도 항상 배열 보장 */
     public List<EquippedItemRarityDto> getEquippedItemRarities() {
         return equippedItemRarities != null ? equippedItemRarities : List.of();
+    }
+
+    /** simpleFrom 등 미설정 경로에서도 항상 true/false (필드가 빠지지 않게) */
+    public Boolean getFriendIsSubscriber() {
+        return Boolean.TRUE.equals(friendIsSubscriber);
     }
 
     public static FriendResponse from(
@@ -66,7 +77,8 @@ public class FriendResponse {
             String leftTitleRarity,
             String rightTitle,
             String rightTitleRarity,
-            List<EquippedItemRarityDto> equippedItemRarities) {
+            List<EquippedItemRarityDto> equippedItemRarities,
+            boolean friendIsSubscriber) {
         String friendId =
                 friendship.getUserId().equals(currentUserId)
                         ? friendship.getFriendId()
@@ -88,6 +100,7 @@ public class FriendResponse {
                 .friendsSince(friendship.getAcceptedAt())
                 .equippedItemRarities(
                         equippedItemRarities != null ? equippedItemRarities : List.of())
+                .friendIsSubscriber(friendIsSubscriber)
                 .build();
     }
 

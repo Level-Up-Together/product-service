@@ -404,8 +404,9 @@ public class FeedCommandService {
     }
 
     /**
-     * LUT-428: 작성/수정 응답에 작성자 표시 정보(좌/우 칭호 + 장착 아이템 희귀도)를 목록 조회 (FeedQueryService.getComments)와 동일한
-     * 값으로 채운다. 표시 부가 정보라 조회 실패 시에도 댓글 저장 결과 응답은 유지한다 (칭호 미표시 / 빈 배열).
+     * LUT-428: 작성/수정 응답에 작성자 표시 정보(좌/우 칭호 + 장착 아이템 희귀도 + LUT-1037 구독자 여부)를 목록 조회
+     * (FeedQueryService.getComments)와 동일한 값으로 채운다. 표시 부가 정보라 조회 실패 시에도 댓글 저장 결과 응답은 유지한다 (칭호 미표시 /
+     * 빈 배열 / false).
      */
     private void enrichCommentAuthorInfo(
             FeedCommentResponse response, String userId, String acceptLanguage) {
@@ -431,6 +432,15 @@ public class FeedCommandService {
                             .getOrDefault(userId, List.of()));
         } catch (Exception e) {
             log.warn("댓글 응답 장착 아이템 희귀도 조회 실패 - 빈 배열 유지: {}", e.getMessage());
+        }
+        // LUT-1037: 작성자 구독자 여부 (썸네일 테두리용) — 목록 조회와 같은 판정, 실패 시 false 유지
+        try {
+            response.setIsSubscriber(
+                    gamificationQueryFacadeService
+                            .getSubscribedUserIds(List.of(userId))
+                            .contains(userId));
+        } catch (Exception e) {
+            log.warn("댓글 응답 구독자 여부 조회 실패 - false 유지: {}", e.getMessage());
         }
     }
 

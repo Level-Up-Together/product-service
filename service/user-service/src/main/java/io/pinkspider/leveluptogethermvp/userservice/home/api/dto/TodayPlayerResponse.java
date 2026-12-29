@@ -9,6 +9,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Getter
 @Builder
@@ -40,9 +41,20 @@ public class TodayPlayerResponse {
     // LUT-424: 장착 아이템 타입·희귀도 (썸네일 등급 표식용). 미장착이면 빈 배열.
     private List<EquippedItemRarityDto> equippedItemRarities;
 
+    /**
+     * LUT-1037: 구독자 여부 (썸네일 테두리용) — 구독 권한(활성·체험·유예 기간)이 있으면 true. 목록을 만든 뒤 한 번에 채우고(조회 실패 시 false),
+     * 응답과 함께 캐시(todayPlayers*)에 들어간다.
+     */
+    @Setter private Boolean isSubscriber;
+
     /** 구버전 Redis 캐시(todayPlayers*) 역직렬화 시 필드 부재 → null 방지 (항상 배열 보장) */
     public List<EquippedItemRarityDto> getEquippedItemRarities() {
         return equippedItemRarities != null ? equippedItemRarities : List.of();
+    }
+
+    /** 구버전 Redis 캐시(todayPlayers*) 역직렬화 시 필드 부재 → null 방지 (항상 true/false) */
+    public Boolean getIsSubscriber() {
+        return Boolean.TRUE.equals(isSubscriber);
     }
 
     public static TodayPlayerResponse of(

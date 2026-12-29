@@ -888,6 +888,84 @@ class GuildQueryServiceTest {
             assertThat(result.get(0).getEquippedItemRarities()).isEmpty();
         }
 
+        /** LUT-1037: 마스터 + 일반 멤버 한 명이 든 멤버 목록 조회 준비 */
+        private void givenMasterAndMember() {
+            GuildMember member =
+                    GuildMember.builder()
+                            .guild(testGuild)
+                            .userId(testUserId)
+                            .role(GuildMemberRole.MEMBER)
+                            .status(GuildMemberStatus.ACTIVE)
+                            .joinedAt(LocalDateTime.now())
+                            .build();
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.findActiveMembers(1L))
+                    .thenReturn(List.of(testMasterMember, member));
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of(testMasterId, testUserId));
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(java.util.Map.of());
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 구독자인 멤버는 is_subscriber true, 아니면 false — 구독 조회는 멤버 전체로 한 번")
+        void getGuildMembers_setsIsSubscriber_withSingleBatchLookup() {
+            // given - 마스터가 구독자
+            givenMasterAndMember();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(
+                            List.of(testMasterId, testUserId)))
+                    .thenReturn(Set.of(testMasterId));
+
+            // when
+            List<GuildMemberResponse> result = guildQueryService.getGuildMembers(1L, testMasterId);
+
+            // then
+            assertThat(result)
+                    .extracting(GuildMemberResponse::getUserId)
+                    .containsExactly(testMasterId, testUserId);
+            assertThat(result)
+                    .extracting(GuildMemberResponse::getIsSubscriber)
+                    .containsExactly(true, false);
+            // 멤버마다 부르지 않는다
+            verify(gamificationQueryFacadeService, org.mockito.Mockito.times(1))
+                    .getSubscribedUserIds(List.of(testMasterId, testUserId));
+            verify(gamificationQueryFacadeService, never()).isSubscriptionEntitled(any());
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 구독 조회가 실패해도 멤버 목록은 정상 반환되고 false 다")
+        void getGuildMembers_subscriberLookupFails_keepsFalse() {
+            // given
+            givenMasterAndMember();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(anyList()))
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            List<GuildMemberResponse> result = guildQueryService.getGuildMembers(1L, testMasterId);
+
+            // then
+            assertThat(result).hasSize(2);
+            assertThat(result)
+                    .extracting(GuildMemberResponse::getIsSubscriber)
+                    .containsExactly(false, false);
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 활성 멤버가 없으면 구독 조회를 하지 않는다")
+        void getGuildMembers_noActiveMembers_skipsSubscriberLookup() {
+            // given - 멤버가 모두 탈퇴한 회원
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.findActiveMembers(1L)).thenReturn(List.of(testMasterMember));
+            when(userQueryFacadeService.getActiveUserIds(anyList())).thenReturn(List.of());
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(java.util.Map.of());
+
+            // when
+            List<GuildMemberResponse> result = guildQueryService.getGuildMembers(1L, testMasterId);
+
+            // then
+            assertThat(result).isEmpty();
+            verify(gamificationQueryFacadeService, never()).getSubscribedUserIds(anyList());
+        }
+
         @Test
         @DisplayName("비공개 길드의 멤버가 아닌 사용자는 멤버 목록을 조회할 수 없다")
         void getGuildMembers_notMember_throwsException() {

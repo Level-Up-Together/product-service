@@ -21,6 +21,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserE
 import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserStatsRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserTitleRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.application.UserItemService;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.application.SubscriptionService;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -65,6 +66,8 @@ public class RankingService {
     private final UserItemService userItemService;
     // LUT-848: 진행중 미션 공개범위(길드공개) 판정용
     private final GuildQueryFacade guildQueryFacade;
+    // LUT-1037: 랭킹 썸네일의 구독자 테두리용 (같은 서비스 — 피드·프로필과 같은 구독 권한 판정)
+    private final SubscriptionService subscriptionService;
 
     // 종합 랭킹 (랭킹 포인트 기준)
     public Page<RankingResponse> getOverallRanking(Pageable pageable) {
@@ -284,7 +287,7 @@ public class RankingService {
                             titleInfo.rightRarity());
         }
         response.setCountryCode(profile.countryCode());
-        enrichItemRarities(List.of(response));
+        enrichThumbnailInfo(List.of(response));
         return response;
     }
 
@@ -364,7 +367,7 @@ public class RankingService {
             responses.add(response);
         }
 
-        enrichItemRarities(responses);
+        enrichThumbnailInfo(responses);
         enrichInProgressMissions(responses, viewerUserId, locale);
         return new PageImpl<>(responses, pageable, totalUsers);
     }
@@ -461,7 +464,7 @@ public class RankingService {
                             .build());
         }
 
-        enrichItemRarities(responses);
+        enrichThumbnailInfo(responses);
         enrichInProgressMissions(responses, viewerUserId, locale);
         return new PageImpl<>(responses, pageable, totalUsers);
     }
@@ -535,7 +538,7 @@ public class RankingService {
             responses.add(response);
         }
         translateInProgressMissionTitles(responses, viewerUserId, locale);
-        enrichItemRarities(responses);
+        enrichThumbnailInfo(responses);
         return new PageImpl<>(responses, pageable, totalUsers);
     }
 
@@ -697,7 +700,7 @@ public class RankingService {
                         .percentile(
                                 myPeriodExp == null ? 100.0 : calculatePercentile(rank, totalUsers))
                         .build();
-        enrichItemRarities(List.of(response));
+        enrichThumbnailInfo(List.of(response));
         return response;
     }
 
@@ -784,7 +787,7 @@ public class RankingService {
                             .percentile(calculatePercentile(rank, totalUsers))
                             .build());
         }
-        enrichItemRarities(responses);
+        enrichThumbnailInfo(responses);
         enrichInProgressMissions(responses, viewerUserId, locale);
         return new PageImpl<>(responses, pageable, totalUsers);
     }
@@ -818,11 +821,40 @@ public class RankingService {
         }
     }
 
-    private void enrichItemRarities(List<LevelRankingResponse> responses) {
+    /**
+     * 레벨 랭킹 응답의 썸네일 표시 정보를 유저 목록으로 한 번에 채운다 — LUT-424 장착 아이템 등급 + LUT-1037 구독자 여부. {@code
+     * LevelRankingResponse} 를 만드는 모든 경로(목록·실시간·기간·친구·내 랭킹)가 이 메서드를 거친다.
+     */
+    private void enrichThumbnailInfo(List<LevelRankingResponse> responses) {
         enrichEquippedItemRarities(
                 responses,
                 LevelRankingResponse::getUserId,
                 LevelRankingResponse::setEquippedItemRarities);
+        enrichSubscribers(responses);
+    }
+
+    /**
+     * LUT-1037: 랭킹 응답에 구독자 여부를 일괄 주입한다 (단일 IN 쿼리, 피드·프로필과 같은 판정 — 활성·체험·유예 기간). 썸네일 테두리용 데코 데이터라 조회
+     * 실패 시 false(@Builder.Default)를 유지하고 랭킹 응답은 살린다.
+     */
+    private void enrichSubscribers(List<LevelRankingResponse> responses) {
+        if (responses.isEmpty()) {
+            return;
+        }
+        try {
+            List<String> userIds =
+                    responses.stream()
+                            .map(LevelRankingResponse::getUserId)
+                            .filter(Objects::nonNull)
+                            .distinct()
+                            .collect(Collectors.toList());
+            Set<String> subscribedIds = subscriptionService.getEntitledUserIds(userIds);
+            for (LevelRankingResponse response : responses) {
+                response.setIsSubscriber(subscribedIds.contains(response.getUserId()));
+            }
+        } catch (Exception e) {
+            log.warn("구독자 여부 조회 실패 - false 유지: {}", e.getMessage());
+        }
     }
 
     private void enrichRankingItemRarities(List<RankingResponse> responses) {
@@ -1071,7 +1103,7 @@ public class RankingService {
                                         ? 100.0
                                         : calculatePercentile(rank, totalUsers))
                         .build();
-        enrichItemRarities(List.of(response));
+        enrichThumbnailInfo(List.of(response));
         return response;
     }
 

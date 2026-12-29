@@ -162,6 +162,7 @@ public class HomeService {
                             user.getPublicCountryCode()));
         }
 
+        markSubscribers(result);
         return result;
     }
 
@@ -254,6 +255,7 @@ public class HomeService {
             }
         }
 
+        markSubscribers(result);
         return result;
     }
 
@@ -331,6 +333,27 @@ public class HomeService {
         } catch (Exception e) {
             log.warn("장착 아이템 희귀도 조회 실패 - 아이템 표식 없이 응답: {}", e.getMessage());
             return Map.of();
+        }
+    }
+
+    /**
+     * LUT-1037: MVP 목록의 구독자 여부(썸네일 테두리용)를 한 번에 채운다 — 완성된 목록의 유저로 조회 1번(카테고리 MVP 는 후보를 두 번에 나눠 붙이므로
+     * 붙일 때마다가 아니라 끝에서 한 번). 피드·프로필과 같은 판정(활성·체험·유예 기간)이고, 표시 부가 정보라 실패해도 홈 응답은 유지한다(false). 값은 응답과
+     * 함께 todayPlayers* 캐시에 들어간다.
+     */
+    private void markSubscribers(List<TodayPlayerResponse> players) {
+        if (players.isEmpty()) {
+            return;
+        }
+        try {
+            List<String> userIds = players.stream().map(TodayPlayerResponse::getUserId).toList();
+            Set<String> subscribedIds =
+                    gamificationQueryFacadeService.getSubscribedUserIds(userIds);
+            for (TodayPlayerResponse player : players) {
+                player.setIsSubscriber(subscribedIds.contains(player.getUserId()));
+            }
+        } catch (Exception e) {
+            log.warn("구독자 여부 조회 실패 - false 유지: {}", e.getMessage());
         }
     }
 

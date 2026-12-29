@@ -883,6 +883,9 @@ class RankingControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("우측 칭호 등급")
                     .optional(),
+            fieldWithPath("value.content[].is_subscriber")
+                    .type(JsonFieldType.BOOLEAN)
+                    .description("구독자 여부 — 구독 권한(활성·체험·유예 기간)이 있으면 true (썸네일 테두리용, LUT-1037)"),
             fieldWithPath("value.content[].equipped_item_rarities")
                     .type(JsonFieldType.ARRAY)
                     .description("장착 아이템 타입·희귀도 (썸네일 등급 표식용, LUT-424)")
@@ -1171,6 +1174,16 @@ class RankingControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("우측 칭호 등급")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.content[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.content[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
@@ -1514,6 +1527,16 @@ class RankingControllerTest {
                                                                         .description("우측 칭호 등급")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
+                                                                fieldWithPath(
                                                                                 "value.content[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
@@ -1825,6 +1848,15 @@ class RankingControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("우측 칭호 등급")
                                                                         .optional(),
+                                                                fieldWithPath("value.is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
@@ -2305,6 +2337,9 @@ class RankingControllerTest {
                     .type(JsonFieldType.STRING)
                     .description("우측 칭호 등급")
                     .optional(),
+            fieldWithPath("value.is_subscriber")
+                    .type(JsonFieldType.BOOLEAN)
+                    .description("구독자 여부 — 구독 권한(활성·체험·유예 기간)이 있으면 true (썸네일 테두리용, LUT-1037)"),
             fieldWithPath("value.equipped_item_rarities")
                     .type(JsonFieldType.ARRAY)
                     .description("장착 아이템 타입·희귀도 (썸네일 등급 표식용, LUT-424)")

@@ -6,6 +6,7 @@ import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
 import io.pinkspider.global.facade.dto.SeasonMvpPlayerDto;
 import io.pinkspider.global.facade.dto.SeasonMyRankingDto;
 import io.pinkspider.global.facade.dto.SeasonRankRewardDto;
+import io.pinkspider.leveluptogethermvp.bffservice.api.dto.BffSeasonPlayerResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.SeasonDetailResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.exception.SeasonNotFoundException;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
@@ -65,12 +66,18 @@ public class BffSeasonService {
                             }
                         });
 
-        CompletableFuture<List<SeasonMvpPlayerDto>> playersFuture =
+        // LUT-1037: 랭킹 플레이어의 구독자 여부(썸네일 테두리)를 같은 작업에서 한 번에 채운다(조회 실패 시 false)
+        CompletableFuture<List<BffSeasonPlayerResponse>> playersFuture =
                 CompletableFuture.supplyAsync(
                         () -> {
+                            List<SeasonMvpPlayerDto> players;
                             try {
-                                return gamificationQueryFacade.getSeasonPlayerRankings(
-                                        seasonId, categoryName, DEFAULT_RANKING_LIMIT, locale);
+                                players =
+                                        gamificationQueryFacade.getSeasonPlayerRankings(
+                                                seasonId,
+                                                categoryName,
+                                                DEFAULT_RANKING_LIMIT,
+                                                locale);
                             } catch (Exception e) {
                                 log.error(
                                         "시즌 플레이어 랭킹 조회 실패: seasonId={}, categoryName={}",
@@ -79,6 +86,8 @@ public class BffSeasonService {
                                         e);
                                 return List.of();
                             }
+                            return BffSeasonPlayers.withSubscriberFlags(
+                                    gamificationQueryFacade, players);
                         });
 
         CompletableFuture<List<SeasonMvpGuildDto>> guildsFuture =

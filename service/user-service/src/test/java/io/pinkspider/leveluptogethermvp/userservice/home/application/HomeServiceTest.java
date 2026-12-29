@@ -3,8 +3,12 @@ package io.pinkspider.leveluptogethermvp.userservice.home.application;
 import static io.pinkspider.global.test.TestReflectionUtils.setId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.BannerType;
@@ -434,6 +438,140 @@ class HomeServiceTest {
             assertThat(result.get(1).getUserId()).isEqualTo(user2);
             assertThat(result.get(1).getEarnedExp()).isEqualTo(300L);
             assertThat(result.get(1).getRank()).isEqualTo(2);
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-1037 구독자 여부(is_subscriber) 테스트")
+    class SubscriberFlagTest {
+
+        private Users user(String id, boolean withdrawn) {
+            Users u = Users.builder().nickname("n-" + id).build();
+            setId(u, id);
+            if (withdrawn) {
+                org.springframework.test.util.ReflectionTestUtils.setField(
+                        u,
+                        "status",
+                        io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.enums
+                                .UserStatus.WITHDRAWN);
+            }
+            return u;
+        }
+
+        /** 오늘 경험치 순 u1 · u2(탈퇴) · u3 — 화면에는 u1 · u3 만 나간다 */
+        private void givenTodayPlayers() {
+            List<String> ids = List.of("u1", "u2", "u3");
+            List<Object[]> topGainers = new ArrayList<>();
+            topGainers.add(new Object[] {"u1", 300L});
+            topGainers.add(new Object[] {"u2", 200L});
+            topGainers.add(new Object[] {"u3", 100L});
+            when(gamificationQueryFacadeService.findTopExpGainersByPeriod(any(), any(), any()))
+                    .thenReturn(topGainers);
+            when(userRepository.findAllById(ids))
+                    .thenReturn(List.of(user("u1", false), user("u2", true), user("u3", false)));
+            when(gamificationQueryFacadeService.getUserLevelMap(ids)).thenReturn(Map.of());
+            when(gamificationQueryFacadeService.getEquippedTitlesByUserIds(ids))
+                    .thenReturn(Map.of());
+        }
+
+        @Test
+        @DisplayName("오늘의 MVP: 구독자는 true, 아니면 false — 구독 조회는 화면에 나가는 유저로 한 번")
+        void getTodayPlayers_setsIsSubscriber_withSingleBatchLookup() {
+            // given
+            givenTodayPlayers();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of("u1", "u3")))
+                    .thenReturn(java.util.Set.of("u3"));
+
+            // when
+            List<TodayPlayerResponse> result = homeService.getTodayPlayers();
+
+            // then
+            assertThat(result)
+                    .extracting(TodayPlayerResponse::getUserId)
+                    .containsExactly("u1", "u3");
+            assertThat(result)
+                    .extracting(TodayPlayerResponse::getIsSubscriber)
+                    .containsExactly(false, true);
+            // 유저마다 부르지 않는다
+            verify(gamificationQueryFacadeService, times(1))
+                    .getSubscribedUserIds(List.of("u1", "u3"));
+            verify(gamificationQueryFacadeService, never()).isSubscriptionEntitled(any());
+        }
+
+        @Test
+        @DisplayName("오늘의 MVP: 구독 조회가 실패해도 목록은 정상 반환되고 false 다")
+        void getTodayPlayers_subscriberLookupFails_keepsFalse() {
+            // given
+            givenTodayPlayers();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of("u1", "u3")))
+                    .thenThrow(new RuntimeException("gamification_db down"));
+
+            // when
+            List<TodayPlayerResponse> result = homeService.getTodayPlayers();
+
+            // then
+            assertThat(result).hasSize(2);
+            assertThat(result)
+                    .extracting(TodayPlayerResponse::getIsSubscriber)
+                    .containsExactly(false, false);
+            assertThat(result.get(1).getRank()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("카테고리 MVP: 추천 유저와 자동 선정 유저를 합친 목록으로 구독 조회를 한 번만 한다")
+        void getTodayPlayersByCategory_setsIsSubscriber_withSingleBatchLookup() {
+            // given - 추천(featured) 1명 + 자동 선정 1명 (후보는 두 번에 나눠 붙는다)
+            String featuredUserId = "featured-user-id";
+            when(adminInternalFeignClient.getFeaturedPlayerUserIds(testCategoryId))
+                    .thenReturn(List.of(featuredUserId));
+            when(userRepository.findAllById(List.of(featuredUserId)))
+                    .thenReturn(List.of(user(featuredUserId, false)));
+            when(missionCategoryService.getCategory(testCategoryId))
+                    .thenReturn(testCategoryResponse);
+            List<Object[]> autoGainers = new ArrayList<>();
+            autoGainers.add(new Object[] {testUserId, 100L});
+            when(gamificationQueryFacadeService.findTopExpGainersByCategoryAndPeriod(
+                            eq("운동"), any(), any(), any()))
+                    .thenReturn(autoGainers);
+            when(userRepository.findAllById(List.of(testUserId))).thenReturn(List.of(testUser));
+            when(gamificationQueryFacadeService.getSubscribedUserIds(
+                            List.of(featuredUserId, testUserId)))
+                    .thenReturn(java.util.Set.of(featuredUserId));
+
+            // when
+            List<TodayPlayerResponse> result =
+                    homeService.getTodayPlayersByCategory(testCategoryId);
+
+            // then
+            assertThat(result)
+                    .extracting(TodayPlayerResponse::getUserId)
+                    .containsExactly(featuredUserId, testUserId);
+            assertThat(result)
+                    .extracting(TodayPlayerResponse::getIsSubscriber)
+                    .containsExactly(true, false);
+            verify(gamificationQueryFacadeService, times(1)).getSubscribedUserIds(anyList());
+        }
+
+        @Test
+        @DisplayName("목록이 비면 구독 조회를 하지 않는다")
+        void emptyList_skipsSubscriberLookup() {
+            // given
+            when(gamificationQueryFacadeService.findTopExpGainersByPeriod(any(), any(), any()))
+                    .thenReturn(Collections.emptyList());
+            when(adminInternalFeignClient.getFeaturedPlayerUserIds(testCategoryId))
+                    .thenReturn(Collections.emptyList());
+            when(missionCategoryService.getCategory(testCategoryId))
+                    .thenThrow(new RuntimeException("category not found"));
+
+            // when
+            List<TodayPlayerResponse> all = homeService.getTodayPlayers();
+            List<TodayPlayerResponse> byCategory =
+                    homeService.getTodayPlayersByCategory(testCategoryId);
+
+            // then
+            assertThat(all).isEmpty();
+            assertThat(byCategory).isEmpty();
+            verify(gamificationQueryFacadeService, never()).getSubscribedUserIds(anyList());
         }
     }
 

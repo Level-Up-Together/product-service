@@ -934,6 +934,138 @@ class FeedQueryServiceTest {
     }
 
     @Nested
+    @DisplayName("LUT-1037 댓글 작성자 구독자 여부 테스트")
+    class CommentSubscriberTest {
+
+        private static final Long FEED_ID = 1L;
+
+        private FeedComment comment(
+                ActivityFeed feed, Long id, String userId, FeedComment parent, boolean deleted) {
+            FeedComment comment =
+                    FeedComment.builder()
+                            .feed(feed)
+                            .userId(userId)
+                            .userNickname("nick-" + userId)
+                            .parent(parent)
+                            .content("댓글")
+                            .isDeleted(deleted)
+                            .isEdited(false)
+                            .build();
+            setId(comment, id);
+            return comment;
+        }
+
+        /** 최상위 댓글 목록과 대댓글 목록으로 댓글 조회에 필요한 협력 객체를 준비한다 */
+        private void stubComments(
+                ActivityFeed feed, List<FeedComment> roots, List<FeedComment> replies) {
+            when(activityFeedRepository.findById(FEED_ID)).thenReturn(Optional.of(feed));
+            when(feedCommentRepository.findRootCommentsByFeedIdExcluding(
+                            eq(FEED_ID), anyList(), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(roots));
+            when(feedCommentRepository.findRepliesByParentIds(anyList())).thenReturn(replies);
+            when(feedCommentLikeRepository.countByCommentIds(anyList())).thenReturn(List.of());
+            when(feedCommentLikeRepository.findLikedCommentIds(anyString(), anyList()))
+                    .thenReturn(List.of());
+            when(reportService.isUnderReviewBatch(eq(ReportTargetType.FEED_COMMENT), anyList()))
+                    .thenReturn(new HashMap<>());
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(Map.of());
+        }
+
+        @Test
+        @DisplayName("댓글·대댓글 작성자가 구독자면 true, 아니면 false — 구독 조회는 작성자 전체로 한 번")
+        void getComments_setsIsSubscriber_withSingleBatchLookup() {
+            // given - 최상위 댓글 2개(구독자·비구독자) + 구독자가 쓴 대댓글 1개
+            ActivityFeed feed = createTestFeed(FEED_ID, OTHER_USER_ID);
+            FeedComment subscriberRoot = comment(feed, 10L, OTHER_USER_ID, null, false);
+            FeedComment plainRoot = comment(feed, 11L, "plain-user", null, false);
+            FeedComment subscriberReply = comment(feed, 12L, TEST_USER_ID, subscriberRoot, false);
+            stubComments(feed, List.of(subscriberRoot, plainRoot), List.of(subscriberReply));
+            when(gamificationQueryFacadeService.getSubscribedUserIds(anyList()))
+                    .thenReturn(java.util.Set.of(OTHER_USER_ID, TEST_USER_ID));
+
+            // when
+            Page<FeedCommentResponse> result =
+                    feedQueryService.getComments(FEED_ID, TEST_USER_ID, 0, 10);
+
+            // then
+            FeedCommentResponse subscriberRootResponse = result.getContent().get(0);
+            assertThat(subscriberRootResponse.getIsSubscriber()).isTrue();
+            assertThat(subscriberRootResponse.getReplies().get(0).getIsSubscriber()).isTrue();
+            assertThat(result.getContent().get(1).getIsSubscriber()).isFalse();
+
+            // 유저마다 부르지 않는다 — 댓글·대댓글 작성자 전체를 한 번에
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<String>> idsCaptor = ArgumentCaptor.forClass(List.class);
+            verify(gamificationQueryFacadeService).getSubscribedUserIds(idsCaptor.capture());
+            assertThat(idsCaptor.getValue())
+                    .containsExactlyInAnyOrder(OTHER_USER_ID, "plain-user", TEST_USER_ID);
+            verify(gamificationQueryFacadeService, never()).isSubscriptionEntitled(anyString());
+        }
+
+        @Test
+        @DisplayName("구독 조회가 실패해도 댓글 목록은 정상 반환되고 false 다")
+        void getComments_subscriberLookupFails_keepsFalse() {
+            // given
+            ActivityFeed feed = createTestFeed(FEED_ID, OTHER_USER_ID);
+            FeedComment root = comment(feed, 10L, OTHER_USER_ID, null, false);
+            stubComments(feed, List.of(root), List.of());
+            when(gamificationQueryFacadeService.getSubscribedUserIds(anyList()))
+                    .thenThrow(new RuntimeException("gamification-db unavailable"));
+
+            // when
+            Page<FeedCommentResponse> result =
+                    feedQueryService.getComments(FEED_ID, TEST_USER_ID, 0, 10);
+
+            // then
+            assertThat(result.getContent()).hasSize(1);
+            assertThat(result.getContent().get(0).getIsSubscriber()).isFalse();
+            assertThat(result.getContent().get(0).getContent()).isEqualTo("댓글");
+        }
+
+        @Test
+        @DisplayName("삭제된 댓글은 작성자가 구독자여도 false 다 (작성자 정보를 내보내지 않는다)")
+        void getComments_deletedComment_isSubscriberFalse() {
+            // given
+            ActivityFeed feed = createTestFeed(FEED_ID, OTHER_USER_ID);
+            FeedComment deletedRoot = comment(feed, 10L, OTHER_USER_ID, null, true);
+            FeedComment liveReply = comment(feed, 11L, OTHER_USER_ID, deletedRoot, false);
+            stubComments(feed, List.of(deletedRoot), List.of(liveReply));
+            when(gamificationQueryFacadeService.getSubscribedUserIds(anyList()))
+                    .thenReturn(java.util.Set.of(OTHER_USER_ID));
+
+            // when
+            Page<FeedCommentResponse> result =
+                    feedQueryService.getComments(FEED_ID, TEST_USER_ID, 0, 10);
+
+            // then - 같은 작성자라도 삭제된 댓글만 false
+            FeedCommentResponse deletedResponse = result.getContent().get(0);
+            assertThat(deletedResponse.getIsDeleted()).isTrue();
+            assertThat(deletedResponse.getIsSubscriber()).isFalse();
+            assertThat(deletedResponse.getEquippedItemRarities()).isEmpty();
+            assertThat(deletedResponse.getReplies().get(0).getIsSubscriber()).isTrue();
+        }
+
+        @Test
+        @DisplayName("댓글이 없으면 구독 조회를 하지 않는다")
+        void getComments_noComments_skipsSubscriberLookup() {
+            // given
+            ActivityFeed feed = createTestFeed(FEED_ID, OTHER_USER_ID);
+            when(activityFeedRepository.findById(FEED_ID)).thenReturn(Optional.of(feed));
+            when(feedCommentRepository.findRootCommentsByFeedIdExcluding(
+                            eq(FEED_ID), anyList(), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of()));
+
+            // when
+            Page<FeedCommentResponse> result =
+                    feedQueryService.getComments(FEED_ID, TEST_USER_ID, 0, 10);
+
+            // then
+            assertThat(result.getContent()).isEmpty();
+            verify(gamificationQueryFacadeService, never()).getSubscribedUserIds(anyList());
+        }
+    }
+
+    @Nested
     @DisplayName("searchFeeds 테스트")
     class SearchFeedsTest {
 

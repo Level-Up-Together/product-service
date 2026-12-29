@@ -46,6 +46,9 @@ public class LevelRankingResponse {
     @lombok.Setter @Builder.Default
     private List<EquippedItemRarityDto> equippedItemRarities = List.of();
 
+    // LUT-1037: 구독자 여부 (썸네일 테두리용) — 구독 권한(활성·체험·유예 기간)이 있으면 true. 조회 실패 시 false.
+    @lombok.Setter @Builder.Default private Boolean isSubscriber = false;
+
     // LUT-275: 현재 실시간 진행중인 미션 (없으면 null). 프로필(LUT-257)과 동일 스펙 —
     // 비노출 시 미션 정보는 null 마스킹되고 is_visible=false 로 내려간다.
     @lombok.Setter private InProgressMissionInfo inProgressMission;

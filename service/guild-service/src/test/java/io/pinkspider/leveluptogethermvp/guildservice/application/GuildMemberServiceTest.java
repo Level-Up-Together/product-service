@@ -803,6 +803,63 @@ class GuildMemberServiceTest {
             assertThat(response.getEquippedItemRarities()).isEmpty();
         }
 
+        /** LUT-1037: 승격·강등 대상 멤버 조회 준비 */
+        private void givenTargetMember(GuildMemberRole role) {
+            GuildMember targetMember =
+                    GuildMember.builder()
+                            .guild(testGuild)
+                            .userId(testUserId)
+                            .role(role)
+                            .status(GuildMemberStatus.ACTIVE)
+                            .joinedAt(LocalDateTime.now())
+                            .build();
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, testUserId))
+                    .thenReturn(Optional.of(targetMember));
+            when(userQueryFacadeService.getUserProfile(testUserId))
+                    .thenReturn(
+                            new UserProfileInfo(testUserId, "테스트유저", null, 1, null, null, null));
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 승격 응답 — 대상이 구독자면 is_subscriber true (구독 조회는 한 번)")
+        void promoteToSubMaster_subscriber_isSubscriberTrue() {
+            // given
+            givenTargetMember(GuildMemberRole.MEMBER);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(testUserId)))
+                    .thenReturn(java.util.Set.of(testUserId));
+
+            // when
+            GuildMemberResponse response =
+                    guildMemberService.promoteToSubMaster(1L, testMasterId, testUserId);
+
+            // then
+            assertThat(response.getIsSubscriber()).isTrue();
+            verify(gamificationQueryFacadeService).getSubscribedUserIds(List.of(testUserId));
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 승격 응답 — 구독자가 아니면 false, 구독 조회가 실패해도 승격은 되고 false 다")
+        void promoteToSubMaster_nonSubscriberOrLookupFails_isSubscriberFalse() {
+            // given - 첫 호출(강등)은 비구독자, 두 번째 호출(승격)은 조회 실패
+            givenTargetMember(GuildMemberRole.SUB_MASTER);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(testUserId)))
+                    .thenReturn(java.util.Set.of())
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            GuildMemberResponse demoted =
+                    guildMemberService.demoteFromSubMaster(1L, testMasterId, testUserId);
+            GuildMemberResponse promoted =
+                    guildMemberService.promoteToSubMaster(1L, testMasterId, testUserId);
+
+            // then
+            assertThat(demoted.getRole()).isEqualTo(GuildMemberRole.MEMBER);
+            assertThat(demoted.getIsSubscriber()).isFalse();
+            assertThat(promoted.getRole()).isEqualTo(GuildMemberRole.SUB_MASTER);
+            assertThat(promoted.getIsSubscriber()).isFalse();
+        }
+
         @Test
         @DisplayName("길드 마스터가 아닌 사람은 승격시킬 수 없다")
         void promoteToSubMaster_failWhenNotMaster() {
