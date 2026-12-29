@@ -1527,10 +1527,13 @@ class ActivityFeedControllerTest {
                                                                                 "value.content[].is_subscriber")
                                                                         .type(JsonFieldType.BOOLEAN)
                                                                         .description(
-                                                                                "작성자 구독자 여부 (구독자"
-                                                                                    + " 뱃지용,"
-                                                                                    + " LUT-455)")
-                                                                        .optional(),
+                                                                                "댓글 작성자 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true, 삭제된"
+                                                                                    + " 댓글은 false"
+                                                                                    + " (썸네일 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.content[].equipped_item_rarities[].item_type")
                                                                         .type(JsonFieldType.STRING)
@@ -1812,10 +1815,12 @@ class ActivityFeedControllerTest {
                                                                 fieldWithPath("value.is_subscriber")
                                                                         .type(JsonFieldType.BOOLEAN)
                                                                         .description(
-                                                                                "작성자 구독자 여부 (구독자"
-                                                                                    + " 뱃지용,"
-                                                                                    + " LUT-455)")
-                                                                        .optional(),
+                                                                                "댓글 작성자 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.equipped_item_rarities[].item_type")
                                                                         .type(JsonFieldType.STRING)

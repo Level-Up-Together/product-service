@@ -20,6 +20,7 @@ import io.pinkspider.leveluptogethermvp.chatservice.domain.entity.GuildDirectMes
 import io.pinkspider.leveluptogethermvp.chatservice.infrastructure.GuildDirectConversationRepository;
 import io.pinkspider.leveluptogethermvp.chatservice.infrastructure.GuildDirectMessageRepository;
 import io.pinkspider.leveluptogethermvp.chatservice.realtime.DmRealtimePublisher;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -187,6 +188,8 @@ public class GuildDirectMessageService {
         Map<String, List<UserTitleDto>> titlesMap = loadEquippedTitles(visibleOtherUserIds);
         Map<String, List<EquippedItemRarityDto>> itemRarityMap =
                 loadEquippedItemRarities(visibleOtherUserIds);
+        // LUT-1037: 상대방 구독자 여부 배치 조회 (썸네일 테두리용, 목록 하나에 한 번·실패 시 false)
+        Set<String> subscribedIds = loadSubscribedUserIds(visibleOtherUserIds);
 
         return visibleConversations.stream()
                 .map(
@@ -211,6 +214,7 @@ public class GuildDirectMessageService {
                                     otherProfile != null ? otherProfile.countryCode() : null);
                             enrichOtherUserRarities(
                                     response, otherUserId, titlesMap, itemRarityMap);
+                            response.setOtherUserIsSubscriber(subscribedIds.contains(otherUserId));
                             return response;
                         })
                 .toList();
@@ -234,6 +238,22 @@ public class GuildDirectMessageService {
         } catch (Exception e) {
             log.warn("DM 장착 아이템 희귀도 배치 조회 실패: error={}", e.getMessage());
             return Map.of();
+        }
+    }
+
+    /**
+     * LUT-1037: 상대방 중 구독 권한(활성·체험·유예 기간)이 있는 유저 ID 배치 조회 — 피드·프로필과 같은 판정. 실패해도 DM 목록 자체는 내려간다(false
+     * 유지).
+     */
+    private Set<String> loadSubscribedUserIds(List<String> userIds) {
+        if (userIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        try {
+            return gamificationQueryFacadeService.getSubscribedUserIds(userIds);
+        } catch (Exception e) {
+            log.warn("DM 구독자 여부 배치 조회 실패: error={}", e.getMessage());
+            return Collections.emptySet();
         }
     }
 
@@ -374,6 +394,9 @@ public class GuildDirectMessageService {
                 otherUserId,
                 loadEquippedTitles(List.of(otherUserId)),
                 loadEquippedItemRarities(List.of(otherUserId)));
+        // LUT-1037: 방 생성/조회 응답에도 목록과 같은 구독자 여부 (단건이므로 단일 원소 배치)
+        response.setOtherUserIsSubscriber(
+                loadSubscribedUserIds(List.of(otherUserId)).contains(otherUserId));
         return response;
     }
 

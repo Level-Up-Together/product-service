@@ -967,6 +967,16 @@ class BffHomeControllerTest {
                                                                         .description("오른쪽 칭호 색상 코드")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.rankings[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
+                                                                fieldWithPath(
                                                                                 "value.rankings[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
@@ -1381,6 +1391,16 @@ class BffHomeControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("오른쪽 칭호 색상 코드")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.members[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "멤버 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.members[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)

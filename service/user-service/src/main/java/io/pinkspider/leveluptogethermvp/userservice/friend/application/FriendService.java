@@ -19,10 +19,12 @@ import io.pinkspider.leveluptogethermvp.userservice.friend.domain.enums.Friendsh
 import io.pinkspider.leveluptogethermvp.userservice.friend.infrastructure.FriendshipRepository;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.domain.entity.Users;
 import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.UserRepository;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -265,6 +267,7 @@ public class FriendService {
         Map<String, EquippedTitlePair> titlePairMap = getEquippedTitlePairMap(friendIds, locale);
         Map<String, List<EquippedItemRarityDto>> itemRarityMap =
                 getEquippedItemRarityMap(friendIds);
+        Set<String> subscriberIds = getSubscriberIds(friendIds);
 
         return friendships.map(
                 friendship -> {
@@ -286,7 +289,8 @@ public class FriendService {
                             titlePair.leftRarity(),
                             titlePair.right(),
                             titlePair.rightRarity(),
-                            itemRarityMap.getOrDefault(friendId, List.of()));
+                            itemRarityMap.getOrDefault(friendId, List.of()),
+                            subscriberIds.contains(friendId));
                 });
     }
 
@@ -311,6 +315,7 @@ public class FriendService {
         Map<String, EquippedTitlePair> titlePairMap = getEquippedTitlePairMap(friendIds, locale);
         Map<String, List<EquippedItemRarityDto>> itemRarityMap =
                 getEquippedItemRarityMap(friendIds);
+        Set<String> subscriberIds = getSubscriberIds(friendIds);
 
         return friendships.stream()
                 .map(
@@ -333,7 +338,8 @@ public class FriendService {
                                     titlePair.leftRarity(),
                                     titlePair.right(),
                                     titlePair.rightRarity(),
-                                    itemRarityMap.getOrDefault(friendId, List.of()));
+                                    itemRarityMap.getOrDefault(friendId, List.of()),
+                                    subscriberIds.contains(friendId));
                         })
                 .toList();
     }
@@ -360,6 +366,22 @@ public class FriendService {
         } catch (Exception e) {
             log.warn("장착 아이템 희귀도 조회 실패 - 아이템 표식 없이 응답: {}", e.getMessage());
             return Map.of();
+        }
+    }
+
+    /**
+     * LUT-1037: 구독 권한(활성·체험·유예 기간)이 있는 유저 ID 배치 조회 — 썸네일 테두리용 데코 데이터라 실패 시 빈 집합(false)으로 응답한다.
+     * 피드·프로필과 같은 판정.
+     */
+    private Set<String> getSubscriberIds(List<String> userIds) {
+        if (userIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        try {
+            return gamificationQueryFacadeService.getSubscribedUserIds(userIds);
+        } catch (Exception e) {
+            log.warn("구독자 여부 조회 실패 - 테두리 없이 응답: {}", e.getMessage());
+            return Collections.emptySet();
         }
     }
 
@@ -493,6 +515,7 @@ public class FriendService {
         Map<String, EquippedTitlePair> titlePairMap = getEquippedTitlePairMap(targetIds, locale);
         Map<String, List<EquippedItemRarityDto>> itemRarityMap =
                 getEquippedItemRarityMap(targetIds);
+        Set<String> subscriberIds = getSubscriberIds(targetIds);
 
         return blocked.stream()
                 .map(
@@ -512,7 +535,8 @@ public class FriendService {
                                     titlePair.leftRarity(),
                                     titlePair.right(),
                                     titlePair.rightRarity(),
-                                    itemRarityMap.getOrDefault(targetId, List.of()));
+                                    itemRarityMap.getOrDefault(targetId, List.of()),
+                                    subscriberIds.contains(targetId));
                         })
                 .toList();
     }

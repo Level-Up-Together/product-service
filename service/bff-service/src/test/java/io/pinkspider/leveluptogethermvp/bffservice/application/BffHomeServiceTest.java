@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,6 +16,7 @@ import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
 import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
 import io.pinkspider.global.facade.dto.SeasonMvpPlayerDto;
 import io.pinkspider.global.translation.ContentLocaleContextHolder;
+import io.pinkspider.leveluptogethermvp.bffservice.api.dto.BffSeasonPlayerResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeMvpDataResponse;
 import io.pinkspider.leveluptogethermvp.feedservice.api.dto.ActivityFeedResponse;
@@ -741,6 +743,101 @@ class BffHomeServiceTest {
             assertThat(response.getMvpGuilds()).isEmpty();
             // 다른 데이터는 정상 조회
             assertThat(response.getRankings()).hasSize(1);
+        }
+
+        /** LUT-1037: 시즌 MVP 플레이어 두 명(testUserId · other-user)이 든 MVP 조회 준비 */
+        private void givenSeasonWithTwoPlayers() {
+            SeasonMvpPlayerDto other =
+                    new SeasonMvpPlayerDto(
+                            "other-user",
+                            "다른유저",
+                            null,
+                            3,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            500L,
+                            2,
+                            List.of(),
+                            "JP");
+            when(homeService.getTodayPlayers(any(), any())).thenReturn(List.of(testPlayerResponse));
+            when(homeService.getMvpGuilds(any())).thenReturn(List.of(testMvpGuildResponse));
+            when(gamificationQueryFacade.getSeasonMvpData(any()))
+                    .thenReturn(
+                            Optional.of(
+                                    new SeasonMvpDataDto(
+                                            testSeasonDto,
+                                            List.of(testSeasonMvpPlayerDto, other),
+                                            List.of(testSeasonMvpGuildDto))));
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 시즌 MVP 플레이어가 구독자면 is_subscriber true, 아니면 false — 구독 조회는 한 번")
+        void getHomeMvpData_seasonPlayers_setsIsSubscriber_withSingleBatchLookup() {
+            // given
+            givenSeasonWithTwoPlayers();
+            when(gamificationQueryFacade.getSubscribedUserIds(List.of(testUserId, "other-user")))
+                    .thenReturn(java.util.Set.of(testUserId));
+
+            // when
+            HomeMvpDataResponse response = bffHomeService.getHomeMvpData(null, null, null);
+
+            // then
+            assertThat(response.getSeasonMvpPlayers())
+                    .extracting(BffSeasonPlayerResponse::userId)
+                    .containsExactly(testUserId, "other-user");
+            assertThat(response.getSeasonMvpPlayers())
+                    .extracting(BffSeasonPlayerResponse::subscriber)
+                    .containsExactly(true, false);
+            // 파사드 DTO 의 나머지 값은 그대로 옮긴다
+            BffSeasonPlayerResponse second = response.getSeasonMvpPlayers().get(1);
+            assertThat(second.nickname()).isEqualTo("다른유저");
+            assertThat(second.seasonExp()).isEqualTo(500L);
+            assertThat(second.rank()).isEqualTo(2);
+            assertThat(second.countryCode()).isEqualTo("JP");
+            // 유저마다 부르지 않는다
+            verify(gamificationQueryFacade, times(1))
+                    .getSubscribedUserIds(List.of(testUserId, "other-user"));
+            verify(gamificationQueryFacade, never()).isSubscriptionEntitled(anyString());
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 구독 조회가 실패해도 시즌 MVP 는 정상 반환되고 false 다")
+        void getHomeMvpData_subscriberLookupFails_keepsFalse() {
+            // given
+            givenSeasonWithTwoPlayers();
+            when(gamificationQueryFacade.getSubscribedUserIds(any()))
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            HomeMvpDataResponse response = bffHomeService.getHomeMvpData(null, null, null);
+
+            // then
+            assertThat(response.getSeasonMvpPlayers()).hasSize(2);
+            assertThat(response.getSeasonMvpPlayers())
+                    .extracting(BffSeasonPlayerResponse::subscriber)
+                    .containsExactly(false, false);
+            assertThat(response.getCurrentSeason()).isNotNull();
+            assertThat(response.getRankings()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 활성 시즌이 없으면 구독 조회를 하지 않는다")
+        void getHomeMvpData_noActiveSeason_skipsSubscriberLookup() {
+            // given
+            when(homeService.getTodayPlayers(any(), any())).thenReturn(List.of(testPlayerResponse));
+            when(homeService.getMvpGuilds(any())).thenReturn(List.of(testMvpGuildResponse));
+            when(gamificationQueryFacade.getSeasonMvpData(any())).thenReturn(Optional.empty());
+
+            // when
+            HomeMvpDataResponse response = bffHomeService.getHomeMvpData(null, null, null);
+
+            // then
+            assertThat(response.getSeasonMvpPlayers()).isEmpty();
+            verify(gamificationQueryFacade, never()).getSubscribedUserIds(any());
         }
 
         @Test

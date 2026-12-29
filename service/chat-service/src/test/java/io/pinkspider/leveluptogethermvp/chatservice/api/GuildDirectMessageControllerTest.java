@@ -194,6 +194,16 @@ class GuildDirectMessageControllerTest {
                                                                                     + " LUT-443)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value[].other_user_is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "상대방 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
+                                                                fieldWithPath(
                                                                                 "value[].other_user_equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(

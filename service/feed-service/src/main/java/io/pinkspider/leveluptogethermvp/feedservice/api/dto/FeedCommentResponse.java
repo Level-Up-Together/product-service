@@ -46,6 +46,9 @@ public class FeedCommentResponse {
     // LUT-424: 댓글 유저 장착 아이템 타입·희귀도 (썸네일 등급 표식용). 미장착이면 빈 배열.
     @Builder.Default private List<EquippedItemRarityDto> equippedItemRarities = List.of();
 
+    // LUT-1037: 댓글 작성자 구독자 여부 (썸네일 테두리용). 조회 시점 라이브 주입 — 삭제된 댓글·조회 실패는 false.
+    @Builder.Default private Boolean isSubscriber = false;
+
     private String content;
 
     @JsonIgnore private boolean isDeleted;
