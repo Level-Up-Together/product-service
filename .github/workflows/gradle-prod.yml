@@ -30,6 +30,17 @@ jobs:
   build:
     name: Build & Upload
     runs-on: ubuntu-24.04
+    # app 테스트(@SpringBootTest)가 쓰는 Redis. test 설정의 기본값(localhost:6379, 비밀번호 없음)과 맞춘다.
+    services:
+      redis:
+        image: redis:7.0-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     outputs:
       jar_filename: ${{ steps.upload.outputs.jar_filename }}
 

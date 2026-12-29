@@ -134,20 +134,17 @@ spring:
             redirect-uri: ${app.redirect-url}/oauth/callback/apple
   data:
     redis:
-      host: ${app.dev-db-server-ip}
-      port: 6379
-      password: levelup!@#
+      # 테스트는 dev Redis 를 쓰지 않는다. 기본값은 이 컴퓨터의 Redis 다 (localhost:6379, 비밀번호 없음).
+      # CI 는 워크플로의 redis 서비스를 쓴다. 다른 Redis 를 쓰려면 TEST_REDIS_HOST·TEST_REDIS_PORT·TEST_REDIS_PASSWORD 를 준다.
+      # 여기에 실제 서버의 주소나 비밀번호를 적지 않는다.
+      host: ${TEST_REDIS_HOST:localhost}
+      port: ${TEST_REDIS_PORT:6379}
+      password: ${TEST_REDIS_PASSWORD:}
       lettuce:
         pool:
           max-active: 10
           max-idle: 10
           min-idle: 2
-    mongodb:
-      host: ${dev-db-server-ip}
-      user: "moneymovemsa"
-      password: "ajslanqm"
-      port: 27017
-      database: logger_service
 
 logging:
   dir: ./test-logs

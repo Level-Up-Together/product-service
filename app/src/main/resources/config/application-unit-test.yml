@@ -14,13 +14,6 @@ spring:
   cloud:
     config:
       enabled: false
-  data:
-    mongodb:
-      host: ${dev-server-ip}
-      user: "moneymovemsa"
-      password: "ajslanqm"
-      port: 27017
-      database: logger_service
   datasource:
     driver-class-name: org.h2.Driver
     url: jdbc:h2:mem:unit;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=FALSE;INIT=CREATE SCHEMA IF NOT EXISTS USER_DB;
