@@ -15,6 +15,7 @@ import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DirectConversationResponse;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DirectMessageRequest;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DirectMessageResponse;
+import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DmReadStatusUpdate;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.entity.GuildDirectConversation;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.entity.GuildDirectMessage;
 import io.pinkspider.leveluptogethermvp.chatservice.infrastructure.GuildDirectConversationRepository;
@@ -40,6 +41,9 @@ public class GuildDirectMessageService {
 
     /** 수신자가 방을 보고 있어도 발신자 에코가 전달되도록 하는 user destination */
     public static final String DM_DESTINATION = "/queue/dm";
+
+    /** 상대가 내 메시지를 읽었다는 신호의 user destination */
+    public static final String DM_READ_DESTINATION = "/queue/dm/read";
 
     private final GuildDirectConversationRepository conversationRepository;
     private final GuildDirectMessageRepository messageRepository;
@@ -331,9 +335,8 @@ public class GuildDirectMessageService {
 
         // LUT-383: 내가 차단한 상대의 방은 읽음 처리하지 않는다 — 피차단자 화면의 '안읽음'
         // 표시가 읽음으로 바뀌면 수신 사실이 새어나가 조용한 차단이 깨진다.
-        if (userQueryFacadeService
-                .getBlockedUserIds(userId)
-                .contains(conversation.getOtherUserId(userId))) {
+        String otherUserId = conversation.getOtherUserId(userId);
+        if (userQueryFacadeService.getBlockedUserIds(userId).contains(otherUserId)) {
             log.debug("DM 읽음 처리 생략(차단 상대): conversationId={}, userId={}", conversationId, userId);
             return;
         }
@@ -341,6 +344,15 @@ public class GuildDirectMessageService {
         int updatedCount = messageRepository.markAllAsRead(conversationId, userId);
         // LUT-263: 읽음 처리는 방을 보고 있다는 신호이므로 presence도 갱신
         dmPresenceService.markViewing(userId, conversationId);
+        // LUT-1044: 새로 읽은 메시지가 있으면 보낸 사람에게 읽음 신호를 보낸다 (커밋 뒤 Redis 릴레이).
+        // 예전엔 WebSocket 읽음 경로만 신호를 보냈는데 웹은 REST 로 읽음 처리해서, 보낸 사람 화면의
+        // '안읽음'이 방을 나갔다 들어오기 전까지 남았다. 서비스에서 보내면 두 경로가 같아진다.
+        if (updatedCount > 0) {
+            dmRealtimePublisher.publishToUser(
+                    otherUserId,
+                    DM_READ_DESTINATION,
+                    new DmReadStatusUpdate(conversationId, userId));
+        }
         log.debug(
                 "DM 읽음 처리: conversationId={}, userId={}, count={}",
                 conversationId,

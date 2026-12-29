@@ -77,7 +77,12 @@ public class GuildDirectMessageWebSocketController {
         }
     }
 
-    /** DM 읽음 처리 클라이언트: /app/guild/{guildId}/dm/{conversationId}/read 상대방: /user/queue/dm/read */
+    /**
+     * DM 읽음 처리 클라이언트: /app/guild/{guildId}/dm/{conversationId}/read 상대방: /user/queue/dm/read
+     *
+     * <p>읽음 신호는 서비스가 보낸다(LUT-1044) — REST 읽음 경로와 같게. 요청의 otherUserId 는 예전 클라이언트 호환용으로 받기만 하고 쓰지
+     * 않는다(상대는 대화방에서 읽는다).
+     */
     @MessageMapping("/guild/{guildId}/dm/{conversationId}/read")
     public void markAsRead(
             @DestinationVariable Long guildId,
@@ -93,16 +98,8 @@ public class GuildDirectMessageWebSocketController {
         String userId = principal.getName();
 
         try {
-            // 읽음 처리 (내부에서 presence 갱신)
+            // 읽음 처리 (내부에서 presence 갱신 + 보낸 사람에게 읽음 신호)
             dmService.markAsRead(guildId, userId, conversationId);
-
-            // 상대방에게 읽음 상태 알림 (LUT-263: 릴레이 경유로 타 인스턴스 세션에도 전달)
-            if (request.otherUserId() != null) {
-                dmRealtimePublisher.publishToUser(
-                        request.otherUserId(),
-                        "/queue/dm/read",
-                        new DmReadStatusUpdate(conversationId, userId));
-            }
 
             log.debug(
                     "WebSocket DM 읽음 처리: guildId={}, userId={}, conversationId={}",
@@ -166,8 +163,6 @@ public class GuildDirectMessageWebSocketController {
 
     // DTO Records
     public record DmReadRequest(String otherUserId) {}
-
-    public record DmReadStatusUpdate(Long conversationId, String readByUserId) {}
 
     public record DmTypingRequest(String recipientId, boolean isTyping) {}
 

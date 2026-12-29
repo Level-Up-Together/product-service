@@ -523,6 +523,12 @@ public void handleEvent(YourEvent event) { ...}
 `@JsonNaming(SnakeCase)`를 붙여야 프론트와 필드가 맞는다. 유일한 직접 전송 허용 예외는 **발신자 본인에게 보내는 에러 에코**
 (`GuildDirectMessageWebSocketController` `/queue/dm/errors`) — 발신자 세션은 반드시 현재 인스턴스에 있다.
 
+**개인 대화(DM) 읽음 신호 `/user/queue/dm/read` 는 `GuildDirectMessageService.markAsRead` 가 보낸다** — 읽음 처리의 두 경로(REST
+`POST /api/v1/guilds/{guildId}/dm/conversations/{conversationId}/read`·WebSocket `/app/guild/{guildId}/dm/{conversationId}/read`)가 같은 메서드를 부른다.
+새로 읽은 메시지가 있을 때만, 그 메시지를 보낸 사람에게 `{conversation_id, read_by_user_id}`(`DmReadStatusUpdate`)가 간다. 내가 차단한 상대의 방은 읽음 처리도 신호도 없다.
+예전엔 WebSocket 경로의 컨트롤러만 신호를 보냈는데 웹은 REST 로 읽음 처리해서, 대화를 이어 가는 중에도 보낸 사람 화면의 '안읽음'이 방을 다시 열 때까지 남았다(LUT-1044).
+**읽음 처리 경로를 새로 만들면 신호를 컨트롤러에서 보내지 말고 이 서비스 메서드를 부를 것.**
+
 ## Redis Caching
 
 캐시 이름별 TTL은 platform `infra`의 `RedisConfig`에서 정의 (역직렬화 오류 시 자동 evict 후 원본 메서드 실행):
