@@ -917,7 +917,20 @@ public void updateGuild(...) { ...}
 
 ### Integration Tests 실패
 
-SSH 터널이나 외부 서비스 연결이 필요한 테스트는 로컬에서 실패할 수 있습니다. `@ActiveProfiles("test")` 확인이 필요합니다.
+`app` 모듈의 `@SpringBootTest` 는 Redis 가 필요합니다. test 프로필은 `localhost:6379`(비밀번호 없음)에 붙습니다.
+`RedisConnectionException`(`Unable to connect to localhost:6379`)으로 실패하면 Redis 가 떠 있지 않은 것입니다.
+
+```bash
+# 둘 중 하나로 띄운다
+brew services start redis
+docker run -d --name lut-test-redis -p 6379:6379 redis:7.0-alpine
+
+# 다른 Redis 를 쓰려면 (주소 · 포트 · 비밀번호, 필요한 것만)
+TEST_REDIS_HOST=... TEST_REDIS_PORT=... TEST_REDIS_PASSWORD=... ./gradlew :app:test
+```
+
+CI 는 워크플로의 `services: redis` 가 빌드하는 컴퓨터에 Redis 를 띄웁니다. DB 는 H2 인메모리라 따로 준비할 것이 없습니다.
+`@ActiveProfiles("test")` 가 붙어 있는지도 확인하세요.
 
 ### Race Condition (중복 키 오류)
 

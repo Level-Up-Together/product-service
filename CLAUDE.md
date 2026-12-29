@@ -181,6 +181,12 @@ BRANCH 90.70%. 분기 커버리지는 if/switch의 **모든 경로**를 요구�
 끝나지 않고 gradle 이 1시간 넘게 멈췄다(2026-12-02). 새 통합 테스트는 가능하면 기본 컨텍스트를 그대로 쓰고, 가짜가 필요하면 테스트 동안만
 빈 필드를 바꿔 끼운 뒤 되돌린다(`NotificationPushBadgeIntegrationTest` 참고).
 
+**`app` 테스트는 Redis 가 필요하다** — test·push-test 프로필은 `localhost:6379`(비밀번호 없음)에 붙는다(`TEST_REDIS_HOST`·`TEST_REDIS_PORT`·`TEST_REDIS_PASSWORD`
+로 바꿀 수 있다). 로컬은 `brew services start redis` 또는 `docker run -d -p 6379:6379 redis:7.0-alpine`, CI 는 두 워크플로의 `services: redis` 가 띄운다.
+Redis 가 없으면 컨텍스트가 뜨다가 `RedisConnectionException` 으로 모든 `@SpringBootTest` 가 실패한다. 테스트가 남기는 키는 `CommonCodeTest`·`CryptoMetaDataTest`·`stream:app-push`·`userTitleInfo::*` 정도다(빈 Redis 에서 전체 테스트가 통한다).
+예전엔 test 설정에 dev Redis 의 주소와 실제 비밀번호를 적어 두고 거기에 붙었다 — 공개 레포에 비밀번호가 드러나 있었고, dev 서버 방화벽을 닫자(2026-12-28)
+GitHub 러너가 dev Redis 에 닿지 못해 CI 빌드가 막혔다(LUT-1043). **test 설정에 실제 서버의 주소·비밀번호를 적지 말 것. 테스트가 공용 서버에 기대게 만들지 말 것.**
+
 **Test fixtures**: `service/{name}/src/test/resources/fixture/{servicename}/` JSON 파일 →`MockUtil.readJsonFileToClass()`.
 
 **공개 엔드포인트 회귀 가드** (`SecurityConfigPublicEndpointTest`, LUT-350): 비로그인 허용 경로가 실제로 `SecurityConfig`에서
