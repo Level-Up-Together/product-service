@@ -96,9 +96,12 @@ spring:
   # Redis (실제 서버 연결)
   data:
     redis:
-      host: 121.136.108.44
-      port: 6379
-      password: levelup!@#
+      # 테스트는 dev Redis 를 쓰지 않는다. 기본값은 이 컴퓨터의 Redis 다 (localhost:6379, 비밀번호 없음).
+      # CI 는 워크플로의 redis 서비스를 쓴다. 다른 Redis 를 쓰려면 TEST_REDIS_HOST·TEST_REDIS_PORT·TEST_REDIS_PASSWORD 를 준다.
+      # 여기에 실제 서버의 주소나 비밀번호를 적지 않는다.
+      host: ${TEST_REDIS_HOST:localhost}
+      port: ${TEST_REDIS_PORT:6379}
+      password: ${TEST_REDIS_PASSWORD:}
       lettuce:
         pool:
           max-active: 10
