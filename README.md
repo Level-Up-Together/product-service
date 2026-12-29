@@ -845,8 +845,8 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 
 ## CI/CD
 
-- `main` push 또는 `workflow_dispatch`(수동, `skip_deploy` 옵션) → Production 롤링 배포 (`gradle-prod.yml`: Build → S3 Upload → ALB Deregister → SSM Deploy → Register → Health Check)
-- `develop`·`epic/**` push → Dev 배포 (`gradle-dev.yml`: `spotlessCheck` → `clean build`(전체 테스트 + 커버리지 검증) → scp 배포 → config-server 확인 → 기동·Swagger(REST Docs JSON) 갱신 → 헬스체크 → Slack 알림)
+- `main` push 또는 `workflow_dispatch`(수동, `skip_deploy` 옵션) → Production 롤링 배포 (`gradle-prod.yml`: Slack 시작 알림 → Build → S3 Upload → ALB Deregister → SSM Deploy → Register → Health Check → Slack 결과 알림)
+- `develop`·`epic/**` push → Dev 배포 (`gradle-dev.yml`: Slack 시작 알림 → `spotlessCheck` → `clean build`(전체 테스트 + 커버리지 검증) → scp 배포 → config-server 확인 → 기동·Swagger(REST Docs JSON) 갱신 → 헬스체크 → Slack 결과 알림)
 - EC2 2대 무중단 배포 (ALB Target Group 순차 등록/해제)
 - 멀티 인스턴스 스케줄러는 **ShedLock**(Redis SETNX 기반)으로 단일 인스턴스에서만 실행
 

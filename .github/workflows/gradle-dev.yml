@@ -28,6 +28,32 @@ jobs:
           --health-retries 10
 
     steps:
+      # 0. 시작 알림 — 빌드·테스트가 길어서 끝 알림만으로는 배포가 돌고 있는지 알 수 없다.
+      #    앞 run 이 끝나기를 기다린 run 은 job 이 실제로 시작할 때 알린다.
+      #    Slack 전송이 실패해도 배포는 계속한다(continue-on-error).
+      - name: action-slack (started)
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0 — v3 는 움직이는 브랜치라 커밋으로 고정
+        continue-on-error: true
+        with:
+          status: custom
+          fields: repo,commit,message,author
+          custom_payload: |
+            {
+              text: ':rocket: Started GitHub Actions\n',
+              attachments: [{
+                color: '#439FE0',
+                author_name: 'Level Up Together Backend - dev',
+                fields: [
+                  { title: 'repo', value: process.env.AS_REPO, short: true },
+                  { title: 'message', value: process.env.AS_MESSAGE, short: true },
+                  { title: 'commit', value: process.env.AS_COMMIT, short: true },
+                  { title: 'author', value: process.env.AS_AUTHOR, short: true },
+                ],
+              }],
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.DEV_SLACK_WEBHOOK_URL }}
+
       # 1. SSH 호스트 키 추가
       - name: Add SSH known hosts
         run: |
@@ -164,7 +190,7 @@ jobs:
           EOF
 
       - name: action-slack
-        uses: 8398a7/action-slack@v3
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0 — v3 는 움직이는 브랜치라 커밋으로 고정
         with:
           status: ${{ job.status }}
           author_name: Level Up Together Backend - dev
