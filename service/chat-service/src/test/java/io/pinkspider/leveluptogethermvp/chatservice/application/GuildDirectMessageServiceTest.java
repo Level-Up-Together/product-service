@@ -19,6 +19,7 @@ import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DirectConversationResponse;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DirectMessageRequest;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DirectMessageResponse;
+import io.pinkspider.leveluptogethermvp.chatservice.domain.dto.DmReadStatusUpdate;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.entity.GuildDirectConversation;
 import io.pinkspider.leveluptogethermvp.chatservice.domain.entity.GuildDirectMessage;
 import io.pinkspider.leveluptogethermvp.chatservice.infrastructure.GuildDirectConversationRepository;
@@ -802,6 +803,41 @@ class GuildDirectMessageServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-1044: 새로 읽은 메시지가 있으면 보낸 사람에게 읽음 신호를 보낸다")
+        void markAsRead_publishesReadSignalToSender() {
+            // given: USER_ID_2 가 USER_ID_1 이 보낸 메시지 2건을 읽는다
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_2)).thenReturn(true);
+            when(conversationRepository.findById(1L)).thenReturn(Optional.of(testConversation));
+            when(messageRepository.markAllAsRead(1L, USER_ID_2)).thenReturn(2);
+
+            // when
+            dmService.markAsRead(1L, USER_ID_2, 1L);
+
+            // then: 받는 사람은 상대(보낸 사람), 본문은 대화방 ID 와 읽은 사람
+            verify(dmRealtimePublisher)
+                    .publishToUser(
+                            USER_ID_1, "/queue/dm/read", new DmReadStatusUpdate(1L, USER_ID_2));
+            // 읽은 사람 자신에게는 보내지 않는다
+            verify(dmRealtimePublisher, never()).publishToUser(eq(USER_ID_2), anyString(), any());
+        }
+
+        @Test
+        @DisplayName("LUT-1044: 새로 읽은 메시지가 없으면 읽음 신호를 보내지 않는다")
+        void markAsRead_nothingNewlyRead_noSignal() {
+            // given: 이미 다 읽은 방을 다시 연 경우
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_2)).thenReturn(true);
+            when(conversationRepository.findById(1L)).thenReturn(Optional.of(testConversation));
+            when(messageRepository.markAllAsRead(1L, USER_ID_2)).thenReturn(0);
+
+            // when
+            dmService.markAsRead(1L, USER_ID_2, 1L);
+
+            // then
+            verify(dmRealtimePublisher, never()).publishToUser(anyString(), anyString(), any());
+            verify(dmPresenceService).markViewing(USER_ID_2, 1L);
+        }
+
+        @Test
         @DisplayName("LUT-383: 차단한 상대의 방은 읽음 처리하지 않는다 (피차단자 '안읽음' 유지)")
         void markAsRead_blockedOther_skips() {
             // given: USER_ID_2가 상대(USER_ID_1)를 차단한 상태
@@ -813,9 +849,10 @@ class GuildDirectMessageServiceTest {
             // when
             dmService.markAsRead(1L, USER_ID_2, 1L);
 
-            // then: 읽음 처리·presence 갱신 모두 생략
+            // then: 읽음 처리·presence 갱신·읽음 신호 모두 생략
             verify(messageRepository, never()).markAllAsRead(anyLong(), anyString());
             verify(dmPresenceService, never()).markViewing(anyString(), anyLong());
+            verify(dmRealtimePublisher, never()).publishToUser(anyString(), anyString(), any());
         }
     }
 
