@@ -879,7 +879,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 ## 아바타 아이템 (gamificationservice/avatar)
 
 "내 아바타"는 몸이 있는 새 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 **섞지 않는다** — 표가 따로다(`avatar_part` 부위 + `avatar_part_layer` 그림, Flyway gamification `V1_3_0_002`).
-지금은 어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기)뿐이고 유저용 API·보유·구매는 없다. 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
+지금은 어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록)뿐이고 유저용 API·보유·구매는 없다. 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
 
 - **그림 규격**: 그림 한 장은 **캔버스 전체 크기**(`avatar.part.canvas-width`·`canvas-height`, 기본 391x300)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다 — 자리 값이 없고 같은 캔버스를 포개면 맞는다. 그래서 그림 행에는 좌표가 없고 (성별, 방향, 겹치는 자리)마다 한 장이다.
 - **enum 이 규칙을 가진다**: `AvatarSlot`(부위 — 등록할 수 있는가 `open`, 허용하는 자리) · `AvatarLayerPosition`(겹치는 자리 — 선언 순서가 뒤 → 앞, 겹치는 순서 숫자 `zOrder`, 입히는 색 `tint`). 응답의 그림마다 `z_order`(화면은 이 값으로 정렬해 그린다)와 `tint`(피부색을 입히는 `BODY` 만 `"SKIN"`, 아니면 null — **키는 늘 싣는다**, 요청에서는 받지 않는다)가 나간다.
@@ -893,6 +893,10 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **거절은 4xx** (`AvatarException`·`AvatarError` → `AvatarExceptionHandler`, 아바타 패키지 한정 `HIGHEST_PRECEDENCE` — 선물 `ShopGiftExceptionHandler` 와 같은 구조). 요청 검증·본문 형식·쿼리/경로 값의 형식 오류·파일 파트 없음도 이 핸들러가 400 으로 낸다(플랫폼은 뒤 둘을 500 으로 낸다 — `AvatarExceptionHandlerPrecedenceTest` 가 플랫폼 핸들러와 함께 올려 확인).
   어드민 화면은 넘겨받은 문구를 그대로 보여 주므로 값(틀린 필드·기대 크기·모자란 항목)을 문구 안에 넣고 인자는 **문자열**로 넘긴다(app `AvatarErrorMessageTest` — 모든 코드 × 5개 언어).
 - 목록·상세는 캐시에 담지 않는다. 목록 JPQL·그림 목록 바꾸기·커밋 뒤 파일 삭제·실제 컨텍스트의 4xx 는 app `AvatarPartAdminIntegrationTest`(H2, 실제 파일)가 본다.
+- **색 목록** (`avatar_palette`, Flyway gamification `V1_3_0_003` — `/api/internal/avatar/palettes`, `AvatarPaletteAdminService`): 유저가 아바타에 고를 수 있는 색을 종류(`AvatarPaletteType` — 지금 쓰는 것은 피부색 `SKIN`, `HAIR`·`EYE` 는 값만 잡아 둔 것이라 저장하면 400)마다 순서대로 둔다. 부위·그림과 묶지 않는다. 유저의 아바타는 색을 **행 ID** 로 가리키므로 색을 고칠 때는 행을 두고 값만 바꾼다.
+  - 저장은 그 종류의 목록을 **통째로 바꾼다**(목록 순서 = `sort_order`, `id` 있음 = 고침·없음 = 새 색·빠짐 = 삭제). `(palette_type, color)` 유니크 제약은 문장마다 바로 검사되고 Hibernate 는 flush 한 번에 INSERT → UPDATE → DELETE 순으로 보내므로, 서비스가 **① 삭제 ② (다른 행의 색으로 가는 수정이 있으면) 색이 바뀌는 행을 임시 값 `~0`·`~1`… 으로 ③ 색·순서 수정 ④ 추가**를 따로 flush 한다 — 안 그러면 두 색 맞바꾸기·지운 색 다시 쓰기·비운 색을 새 행이 쓰기가 제약에 걸린다. 그래서 `color` 칸에 형식 CHECK 제약을 두지 않았다. **이 순서를 한 flush 로 합치지 말 것**(app `AvatarPaletteAdminIntegrationTest` 가 그냥 맞바꾸면 제약에 걸리는 것까지 대조로 본다).
+  - **"그 색을 쓰는 유저 수"는 `AvatarPaletteUsageReader` 하나가 답한다**(응답 `in_use_count` 와 "쓰는 유저가 있는 색은 지울 수 없다" 409 `121136`). 유저의 아바타 표가 아직 없어 지금 구현 `NoAvatarPaletteUsageReader` 는 늘 0 이다 — **유저의 아바타 저장을 만들 때 이 구현만 그 표를 세는 것으로 바꾼다**(구현은 하나만 둔다, 색 목록 서비스는 그대로).
+  - 오류는 같은 `AvatarError` 의 `12113x`. 목록은 캐시에 담지 않고, 저장은 그 종류의 행을 잠그고 읽는다(`findByPaletteTypeForUpdate` — 목록이 비어 있을 때는 잠글 행이 없어 겹친 두 저장 중 하나가 유니크 제약으로 실패할 수 있다).
 
 ## 구독 (gamificationservice/subscription)
 
@@ -1377,5 +1381,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 60개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`).
-README "Internal API" 절도 같은 60개를 서비스별로 요약한다(2026-12-31).
+베이스 경로는 코드 기준 61개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`·아바타 색 목록 `avatar/palettes`).
+README "Internal API" 절도 같은 61개를 서비스별로 요약한다(2026-12-31).

@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **61개 · 베이스 경로 60개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **62개 · 베이스 경로 61개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -119,6 +119,7 @@
 | `/api/internal/shop-gifts` | 선물 내역·선물 제한 (LUT-887, 어드민 전달 LUT-889). **`GET /?user_id&sender_id&recipient_id&nickname&status&from&to&page&size`** — 최신 먼저. `user_id` = 보낸 사람이거나 받는 사람, `nickname` = 보낸 사람이나 받는 사람의 닉네임 부분 일치(다른 결제 이력처럼 유저 ID 목록으로 바꿔 찾는다), `status` = `DELIVERED`·`REVOKED`, `from`·`to` = KST 날짜(양끝 포함, 뒤바뀌면 바꿔서 처리). 항목 `gift_id, sender_id, sender_nickname, recipient_id, recipient_nickname, item_id, item_name, price_pink, message, status, created_at, opened_at, revoked_at, revoke_reason, revoked_purchase_id` + 환불 회수 건이면 그 결제 건의 `platform, store_transaction_id, refunded_at`. 페이지 모양은 다이아 결제 이력과 같다(`content, page, size, total_elements, total_pages, first, last`, `size` 최대 200) · **`GET /restrictions?active&page&size`** — 제한 목록(`active` 없으면 제한된 적 있는 유저 전부, 제한한 시각 최신 먼저) `user_id, nickname, active, source(AUTO_REFUND·ADMIN), reason, admin_id, restricted_at, lifted_at, refund_count` · **`POST /restrictions {user_id, reason}`** + 헤더 `X-Admin-Id` — 수동 제한(사유 필수 255자, 없는 유저 404 `121011`, 이미 제한 중 409 `121018`) · **`POST /restrictions/{userId}/lift {reason}`** + `X-Admin-Id` — 해제(자동 제한도 운영자가 푼다, 제한 중 아님 404 `121017`) · **`GET /restrictions/{userId}/logs`** — 제한·해제 이력(최신 먼저) `id, user_id, action(RESTRICT·LIFT), source, reason, admin_id, created_at`. 4xx 는 선물 패키지 어드바이스가 `code`·`message` 와 함께 그 상태로 응답한다 | LUT-887 (2026-12-02) |
 | `/api/internal/subscription-payments` | 구독 결제 원장 조회(`start_at`·`end_at`·`nickname`·`user_id`·`platform`·`plan`·`event_type`, 응답에 `price_source` LUT-600, 어드민 권한은 다이아 결제이력과 같은 `DIAMOND_PAYMENT_READ`) · **`POST /reconcile?user_id=`**: Android 구독 원장을 Play 주문 연번과 전수 대조해 누락 갱신 백필·어긋난 행 정정(구독 권한은 불변). 구독 행 없음 `120803`, Android 아님 `120804` | LUT-486 · LUT-488 · LUT-600 · LUT-617 |
 | `/api/internal/avatar/parts` | 아바타 아이템(부위) — 몸이 있는 "내 아바타" 캐릭터의 부위. 프로필 꾸미기 아이템(`shop-items`)과 다른 표다(`avatar_part`·`avatar_part_layer`). `GET /?slot&sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 부위 → `sort_order` → `id` 고정, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(그림 목록은 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`) · `POST /images`(multipart `file` — 캔버스 전체 크기의 투명 배경 PNG, 치수 검사). 거절은 4xx `1211xx` — 아래 "아바타 아이템" | 아바타 아이템(2026-12) |
+| `/api/internal/avatar/palettes` | 아바타 색 목록 — 유저가 아바타에 고를 수 있는 색(지금은 피부색 `SKIN` 하나, `HAIR`·`EYE` 는 값만 잡아 둠). 표 `avatar_palette`. `GET /` → `{palettes: {SKIN: [{id, color, sort_order, in_use_count}], HAIR: [], EYE: []}}`(캐시 없음) · `PUT / {type, colors[{id?, color}]}` = 그 종류의 목록을 보낸 것으로 통째로 바꿈(목록 순서 = 보이는 순서, 응답은 조회와 같은 모양). 거절은 4xx `12113x` — 아래 "아바타 색 목록" | 아바타 색 목록(2026-12) |
 
 - **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 뒤에 아바타 상점에 나온다(유저용 API·보유·구매는 아직 없다). 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
   - **그림 규격**: 한 부위의 그림 한 장은 **캔버스 전체 크기**(기본 `391x300`)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다. 자리 값이 따로 없고 같은 캔버스를 포개면 맞는다. 규격은 product 설정 `avatar.part.canvas-width`·`canvas-height`·`avatar.part.image.max-bytes`(기본 2MB).
@@ -173,6 +174,28 @@
     | 400 | `121125` | `error.avatar.image.corner_not_transparent` | 네 모서리 중 완전히 투명하지 않은 곳이 있음 |
     | 400 | `121126` | `error.avatar.image.empty` | 보이는 픽셀이 하나도 없음 |
     | 500 | `121127` | `error.avatar.image.save_failed` | 저장소(S3·디스크) 저장 실패 |
+
+- **아바타 색 목록 `/api/internal/avatar/palettes`** — 유저가 아바타에 고를 수 있는 색을 어드민이 종류마다 순서대로 등록한다. 지금 쓰는 종류는 피부색 `SKIN` 하나다(몸 그림 `tint: "SKIN"` 에 입히는 색). 색 목록은 부위·그림과 묶여 있지 않다.
+  - **조회** `GET /` → `{"palettes": {"SKIN": [{"id": 1, "color": "#f6d7c3", "sort_order": 0, "in_use_count": 12}], "HAIR": [], "EYE": []}}`. **모든 종류가 키로 늘 있다**(쓰지 않는 종류·빈 목록은 빈 배열). 종류 안에서는 보이는 순서(`sort_order`, 0부터)대로다. `in_use_count` = 그 색을 쓰는 유저 수 — 유저의 아바타 저장이 생기기 전이라 **지금은 늘 0** 이다.
+  - **저장** `PUT /` 본문 `{"type": "SKIN", "colors": [{"id": 1, "color": "#f6d7c3"}, {"color": "#c98f6b"}]}` — 그 종류의 목록을 **보낸 것으로 통째로 바꾼다**. 응답은 조회와 같은 모양(저장 뒤 상태, 모든 종류).
+    - 목록의 순서가 보이는 순서다(`sort_order` 는 서버가 0부터 매긴다 — 요청에서는 받지 않는다).
+    - `id` 있는 항목 = **그 색을 고친다**(행과 `id` 는 그대로 — 그 색을 고른 유저의 아바타가 함께 바뀐다). `id` 없는 항목 = 새 색. 목록에 없는 색 = 삭제. `colors: []` = 모두 지움. **`colors` 는 꼭 보낸다**(없으면 400 `121102` — 필드가 빠진 요청으로 목록을 지우지 않는다).
+    - `color` 는 `#rrggbb`. 대문자·앞뒤 공백은 받아서 소문자로 다듬어 저장한다. 같은 색은 한 번만(대소문자만 다른 것도 같은 색). 한 종류에 최대 20개.
+    - **두 색을 서로 맞바꿔 보내도 된다**(`[{id:1, color: <2의 색>}, {id:2, color: <1의 색>}]`). 지운 색을 다른 항목이 쓰거나, 고쳐서 비운 색을 새 항목이 쓰는 것도 된다.
+    - **쓰는 유저가 있는 색은 지울 수 없다**(409 `121136`, `value.colors` 에 그 색들). 색을 고치는 것은 된다. `id` 없이 같은 색을 다시 보내는 것은 "지우고 새로 만들기"라 이 검사에 걸린다 — 유지할 색은 `id` 를 보낸다.
+    - 거절하면 아무것도 바꾸지 않는다(같은 요청의 다른 항목도 저장하지 않는다).
+  - **거절**(본문 `{code, message, value}`, `message` 는 `Accept-Language` 의 문장):
+
+    | HTTP | code | message 키 | 언제 · `value` |
+    |---|---|---|---|
+    | 400 | `121102` | `error.avatar.request.invalid` | `type`·`colors` 없음, 모르는 `type` 값, 목록 안의 null, `id` 가 숫자가 아님, JSON 아님 · `{field}` |
+    | 400 | `121130` | `error.avatar.palette.type_not_open` | 아직 쓰지 않는 종류(`HAIR`·`EYE`)의 목록을 저장 · `{type}` |
+    | 400 | `121131` | `error.avatar.palette.invalid_color` | `color` 가 `#rrggbb` 가 아님(없음·빈 값 포함) · `{index, color}`(`index` = 목록에서 몇 번째, 0부터) |
+    | 400 | `121132` | `error.avatar.palette.duplicate_color` | 같은 색이 두 번 · `{color}` |
+    | 400 | `121133` | `error.avatar.palette.too_many` | 20개 초과 · `{max, count}` |
+    | 400 | `121134` | `error.avatar.palette.unknown_id` | 그 종류에 없는 `id`(없는 색·다른 종류의 색) · `{id}` |
+    | 400 | `121135` | `error.avatar.palette.duplicate_id` | 같은 `id` 가 두 번 · `{id}` |
+    | 409 | `121136` | `error.avatar.palette.in_use` | 쓰는 유저가 있는 색을 지우려 함 · `{colors[{id, color, sort_order, in_use_count}]}` |
 
 ### notification-service (notification_db)
 
