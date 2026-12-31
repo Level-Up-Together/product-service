@@ -62,7 +62,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `metaservice`         | meta_db         | 공통 코드, 캘린더, 레벨/출석 보상·길드 레벨 설정, **어드민 서비스 설정 `app_setting`** (Redis 캐시), 홈 화면 위젯 문장 `widget_message`. 금칙어·콘텐츠 번역 캐시 저장소도 meta_db |
 | `feedservice`         | feed_db         | 피드 (CQRS Read Model), 좋아요, 댓글              |
 | `notificationservice` | notification_db | 알림 생성/조회, FCM 푸시, 실시간(WS), 디바이스 토큰      |
-| `gamificationservice` | gamification_db | 칭호, 업적, 통계, 경험치, 출석, 이벤트, 시즌, **상점/인벤토리/다이아**, 구독, 선물하기, 좋아요 주기 업적, 연속 실천·방어권, 아바타 아이템(어드민 등록) |
+| `gamificationservice` | gamification_db | 칭호, 업적, 통계, 경험치, 출석, 이벤트, 시즌, **상점/인벤토리/다이아**, 구독, 선물하기, 좋아요 주기 업적, 연속 실천·방어권, 아바타(부위·색 어드민 등록, 내 아바타 조회·저장) |
 | `bffservice`          | -               | BFF API 통합, 통합 검색, 홈 화면 위젯 요약, 채팅 묶음 번역 `POST /api/v1/translations` |
 | `noticeservice`       | -               | 공지/안내 (Admin Feign)                          |
 | `supportservice`      | -               | 1:1 문의 + 신고 처리 (Admin Feign)               |
@@ -879,7 +879,8 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 ## 아바타 아이템 (gamificationservice/avatar)
 
 "내 아바타"는 몸이 있는 새 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 **섞지 않는다** — 표가 따로다(`avatar_part` 부위 + `avatar_part_layer` 그림, Flyway gamification `V1_3_0_002`).
-지금은 어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록)뿐이고 유저용 API·보유·구매는 없다. 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
+어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록)의 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
+유저용 API(내 아바타 조회·저장, 남의 아바타 조회)는 아래 "유저의 아바타" 와 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타". 부위를 사거나 레벨로 얻는 길은 아직 없다(보유 표만 있다).
 
 - **그림 규격**: 그림 한 장은 **캔버스 전체 크기**(`avatar.part.canvas-width`·`canvas-height`, 기본 391x300)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다 — 자리 값이 없고 같은 캔버스를 포개면 맞는다. 그래서 그림 행에는 좌표가 없고 (성별, 방향, 겹치는 자리)마다 한 장이다.
 - **enum 이 규칙을 가진다**: `AvatarSlot`(부위 — 등록할 수 있는가 `open`, 허용하는 자리) · `AvatarLayerPosition`(겹치는 자리 — 선언 순서가 뒤 → 앞, 겹치는 순서 숫자 `zOrder`, 입히는 색 `tint`). 응답의 그림마다 `z_order`(화면은 이 값으로 정렬해 그린다)와 `tint`(피부색을 입히는 `BODY` 만 `"SKIN"`, 아니면 null — **키는 늘 싣는다**, 요청에서는 받지 않는다)가 나간다.
@@ -895,8 +896,29 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - 목록·상세는 캐시에 담지 않는다. 목록 JPQL·그림 목록 바꾸기·커밋 뒤 파일 삭제·실제 컨텍스트의 4xx 는 app `AvatarPartAdminIntegrationTest`(H2, 실제 파일)가 본다.
 - **색 목록** (`avatar_palette`, Flyway gamification `V1_3_0_003` — `/api/internal/avatar/palettes`, `AvatarPaletteAdminService`): 유저가 아바타에 고를 수 있는 색을 종류(`AvatarPaletteType` — 지금 쓰는 것은 피부색 `SKIN`, `HAIR`·`EYE` 는 값만 잡아 둔 것이라 저장하면 400)마다 순서대로 둔다. 부위·그림과 묶지 않는다. 유저의 아바타는 색을 **행 ID** 로 가리키므로 색을 고칠 때는 행을 두고 값만 바꾼다.
   - 저장은 그 종류의 목록을 **통째로 바꾼다**(목록 순서 = `sort_order`, `id` 있음 = 고침·없음 = 새 색·빠짐 = 삭제). `(palette_type, color)` 유니크 제약은 문장마다 바로 검사되고 Hibernate 는 flush 한 번에 INSERT → UPDATE → DELETE 순으로 보내므로, 서비스가 **① 삭제 ② (다른 행의 색으로 가는 수정이 있으면) 색이 바뀌는 행을 임시 값 `~0`·`~1`… 으로 ③ 색·순서 수정 ④ 추가**를 따로 flush 한다 — 안 그러면 두 색 맞바꾸기·지운 색 다시 쓰기·비운 색을 새 행이 쓰기가 제약에 걸린다. 그래서 `color` 칸에 형식 CHECK 제약을 두지 않았다. **이 순서를 한 flush 로 합치지 말 것**(app `AvatarPaletteAdminIntegrationTest` 가 그냥 맞바꾸면 제약에 걸리는 것까지 대조로 본다).
-  - **"그 색을 쓰는 유저 수"는 `AvatarPaletteUsageReader` 하나가 답한다**(응답 `in_use_count` 와 "쓰는 유저가 있는 색은 지울 수 없다" 409 `121136`). 유저의 아바타 표가 아직 없어 지금 구현 `NoAvatarPaletteUsageReader` 는 늘 0 이다 — **유저의 아바타 저장을 만들 때 이 구현만 그 표를 세는 것으로 바꾼다**(구현은 하나만 둔다, 색 목록 서비스는 그대로).
+  - **"그 색을 쓰는 유저 수"는 `AvatarPaletteUsageReader` 하나가 답한다**(응답 `in_use_count` 와 "쓰는 유저가 있는 색은 지울 수 없다" 409 `121136`). 구현 `UserAvatarPaletteUsageReader` 가 유저의 아바타 표에서 그 색을 피부색으로 고른 유저를 센다(`user_avatar.skin_palette_id`). 색을 가리키는 표를 더하면 이 구현에 더한다(구현은 하나만 둔다, 색 목록 서비스는 그대로).
+    운영 DB 는 외래 키(`ON DELETE SET NULL`)가 한 번 더 받친다 — 검사를 비켜 지워진 색은 그 색을 고른 유저의 피부색만 비운다(색 없이 그린다).
   - 오류는 같은 `AvatarError` 의 `12113x`. 목록은 캐시에 담지 않고, 저장은 그 종류의 행을 잠그고 읽는다(`findByPaletteTypeForUpdate` — 목록이 비어 있을 때는 잠글 행이 없어 겹친 두 저장 중 하나가 유니크 제약으로 실패할 수 있다).
+
+### 유저의 아바타 (`UserAvatarService`·`UserAvatarReader`)
+
+표 셋(Flyway gamification `V1_3_0_004`): `user_avatar`(유저당 1행 — 성별·피부색·`version`) · `user_avatar_slot`(지금 입은 부위, 슬롯마다 한 행) · `user_avatar_part`(가진 부위 — 얻은 길 `AvatarAcquireSource` PURCHASE·LEVEL·ADMIN. 넣는 API 는 아직 없다). 응답 모양·오류 표는 `docs/FEATURES.md` "내 아바타".
+
+- **API**: `GET /api/v1/avatar/me`·`PUT /api/v1/avatar/me`(로그인) · `GET /api/v1/avatars/{userId}`(**비로그인 허용** — `SecurityConfig` GET permitAll + `@CurrentUser(required = false)`, `SecurityConfigPublicEndpointTest` 등록). 응답은 **키를 늘 모두 싣는다**(값이 null·빈 배열이어도 — 웹이 이 모양으로 화면을 만들었다. 응답 DTO 에 NON_NULL 을 걸지 말 것, `UserAvatarResponseJsonTest` 가 막는다). 캐시에 담지 않는다.
+- **누가 무엇을 가졌는가**: 기본 제공 부위(`acquire_type = DEFAULT`)는 판매 중·판매 끝이면 **모든 유저가 가진 것**으로 보고 보유 행을 만들지 않는다(`AvatarOutfitRule.ownedByEveryone`). 그 밖의 부위는 `user_avatar_part` 행이 있어야 가진 것이다. 준비 중(`DRAFT`) 부위는 유저에게 없는 부위다.
+- **기본 구성·`available`** (`AvatarOutfitRule.defaults`·`available` — 순수 함수 한 곳): 성별마다 슬롯별로 **기본 제공 + 판매 중** 부위 중 `sort_order` 가 가장 작은 것(같으면 ID, 그 성별의 정면·옆모습 그림이 있는 것만 — 그 성별 그림 또는 공용). 응답 `defaults{MALE, FEMALE}` 가 이것이다.
+  `available` = 남·녀 **각각**의 기본 구성에 몸·상의·하의가 모두 있다. **뜻은 "새로 만들 수 있는가" 하나뿐이다** — 어드민이 기본 부위를 등록하기 전에는 false 이고 웹이 아바타 입구를 보여 주지 않는다. 이미 만든 아바타를 보여 주는 것(내 것·남의 것)과 저장할 때의 검사는 이 값을 보지 않는다(서버는 보낸 구성만 검사한다).
+- **저장은 통째로** (`PUT` — 부분 저장 없음, 보낸 것이 전부): 상의·하의는 꼭 있어야 하고, 몸·머리카락은 보내면 다른 슬롯처럼 검사해 저장하고 안 보내면 저장하지 않는다(웹은 처음 만들 때 `defaults[성별]` 을 몸·머리카락까지 보낸다). 성공하면 `version` 이 1 오르고 응답은 조회와 같은 모양이다.
+  검사 순서(`AvatarOutfitRule.parseGender`·`validateOutfit` → 피부색): 성별 `121141` → 같은 슬롯 두 번 `121143` → 아직 쓰지 않는 슬롯 `121144` → 상의·하의 비움 `121145` → 슬롯마다 없는 부위·준비 중 `121146`(404) → 그 슬롯용이 아님 `121147` → 가지지 않음 `121148`(403) → 그 성별 그림 없음 `121149` → 피부색 목록에 없는 색 `121142`. 하나라도 걸리면 아무것도 바꾸지 않고 `value` 에 걸린 슬롯·부위를 싣는다. 판매가 끝났어도 가진 부위·기본 제공 부위는 입을 수 있다.
+  성별을 바꿀 때 서버는 입은 부위를 고쳐 주지 않는다 — 새 성별의 그림이 없는 부위가 섞여 있으면 `121149` 로 거절하고, 그런 부위를 기본 부위로 바꿔 보내는 것은 웹이 한다.
+- **그릴 그림 `render`** (`AvatarRenderer.render` — 순수 함수): 입은 부위마다 그 방향의 그림 중 그 성별 그림을, 같은 자리에 그 성별 그림이 없을 때만 공용 그림을 골라 `z_order` 오름차순(같으면 부위 ID)으로 준다. 화면은 받은 순서대로 포갠다. `tint: "SKIN"` 인 그림에는 피부색을 곱하기(multiply)로 입힌다(피부색이 null 이면 입히지 않는다).
+  **고르지 않은 몸·머리카락은 채워서 그린다**(`AvatarOutfitRule.fills`): 그 성별 그림이 있는 기본 제공 부위 중 **판매 중을 먼저**, 없으면 판매 끝난 것에서 `sort_order` 가 가장 작은 것. 채울 부위가 없으면 그 슬롯만 빼고 그린다. `defaults`(판매 중만)와 다르다 — 기본 몸의 판매가 끝나도 이미 만든 아바타가 몸 없이 그려지면 안 된다. 응답 `slots` 는 저장한 그대로라 채운 부위가 없다.
+- **행 만들기와 겹친 저장**: `user_avatar` 행은 처음 저장할 때 `UserAvatarCreator`(별도 트랜잭션 + `ON CONFLICT DO NOTHING`)가 **빈 채로(`version 0`)** 만들고, 같은 요청이 그 행을 잠근 뒤(`findByUserIdForUpdate`) 채운다 — 같은 유저의 첫 저장이 겹쳐도 예외 없이 차례로 반영된다. 그래서 **`version 0` 인 행은 "만들지 않은 유저"** 다(`UserAvatar.isConfigured` — 조회는 늘 이 판정을 거친다. 저장이 중간에 실패하면 빈 행만 남고, 다음 저장이 채운다). 행은 검사를 모두 통과한 뒤에 만든다(거절된 요청은 빈 행도 남기지 않는다).
+  입은 부위는 지우고 다시 넣지 않는다(`UserAvatar.save` — 같은 슬롯은 그 행의 부위만 바꾸고, 빠진 슬롯만 지우고, 새 슬롯만 넣는다. 그림 목록과 같은 까닭으로 `uk_user_avatar_slot` 에 걸린다).
+  고른 피부색은 **함께 쓰는 잠금**으로 읽는다(`AvatarPaletteRepository.findByIdForShare`) — 어드민의 색 목록 저장(그 종류의 행을 잠근다)과 차례가 맞아, 어드민이 먼저면 유저는 "없는 색" `121142`, 유저가 먼저면 어드민은 "쓰는 색" `121136` 으로 끝난다. 잠그지 않으면 검사와 저장 사이에 색이 지워져 유저의 저장이 외래 키 오류(500)로 끝난다.
+- **남의 아바타**: 그릴 것만 준다(가진 부위·색 목록 없음). `configured: false`(200)로 답하는 경우 = 아바타 행이 없는 유저(없는 유저 포함)·빈 행뿐인 유저 · **로그인한 내가 차단한 유저**(`UserQueryFacade.getBlockedUserIds` — 내가 차단한 경우만, 차단당한 쪽에는 그대로 보인다. 차단 목록을 읽지 못하면 아바타를 주지 않는다). 탈퇴한 유저의 행 정리는 아직 없다(완전 삭제 스크립트에도 이 세 표가 아직 없다).
+  쿼리는 아바타+입은 부위 1번, 부위+그림 1번(`AvatarPartRepository.findWearableWithLayers` — 기본 제공 부위 + 요청한 ID 를 그림과 함께), 피부색을 골랐으면 색 1번.
+- 테스트: 규칙 `AvatarOutfitRuleTest`·`AvatarRendererTest`, JSON 모양 `UserAvatarResponseJsonTest`, 실제 DB app `UserAvatarFlowIntegrationTest`(H2 — 처음 저장 → 다시 저장 → 성별 바꾸기 → 남의 아바타·차단 → 쓰는 색 삭제 409 → 겹친 첫 저장 → 실제 컨텍스트의 4xx·요청 언어 문구).
 
 ## 구독 (gamificationservice/subscription)
 

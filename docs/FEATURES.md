@@ -564,6 +564,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 /api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/mission-translations,
 /tower/instances/*/chat, /tower/chat/reactions, /tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
 /api/v1/support/inquiries/types (비로그인 문의 접수 폼)
+/api/v1/avatars/{userId} (남의 아바타 — 그릴 것만)
 ```
 
 GET 이 아닌 비로그인 허용(방문객이 쓰는 탑·NPC 쪽지·채팅 묶음 번역, 고객 문의 접수):
@@ -581,6 +582,108 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 - 비로그인 허용은 필터(`permitAll`) + 컨트롤러 `@CurrentUser(required = false)`(userId `null`) 두 짝이 모두 있어야 한다. 경로를 추가하면
   `SecurityConfigPublicEndpointTest`(LUT-350) 목록에도 등록할 것 — 컨트롤러 슬라이스 테스트는 시큐리티가 꺼져 있어 누락을 못 잡는다.
 - 친구/좋아요/내 활동 등은 비로그인에서 빈 결과 또는 404 반환.
+
+## 내 아바타 — `gamificationservice/avatar` (`UserAvatarService`)
+
+몸이 있는 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 표가 다르다. 부위(`avatar_part`)와 색 목록(`avatar_palette`)은 어드민이 등록하고(`docs/INTERNAL_API.md` "아바타 아이템"·"아바타 색 목록"), 유저는 성별·피부색·입을 부위를 골라 저장한다.
+부위를 사거나 레벨로 얻는 길은 아직 없다 — 지금 입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다.
+
+| API | 인증 | 하는 일 |
+|---|---|---|
+| `GET /api/v1/avatar/me` | 로그인 | 내 아바타 — 저장한 구성·그릴 그림 + 꾸미기 화면이 쓰는 것(입을 수 있는 부위·성별별 기본 구성·고를 수 있는 색) |
+| `PUT /api/v1/avatar/me` | 로그인 | 통째로 저장. 응답은 조회와 같은 모양(저장 뒤 상태) |
+| `GET /api/v1/avatars/{userId}` | **비로그인 허용** | 남의 아바타 — 그릴 것만 |
+
+**응답은 키를 늘 모두 싣는다**(값이 null·빈 배열이어도). 캐시에 담지 않는다.
+
+### 내 아바타 응답
+
+```json
+{
+  "available": true,
+  "configured": true,
+  "gender": "FEMALE",
+  "skin_color": {"id": 3, "color": "#e8b796"},
+  "version": 4,
+  "slots": [{"slot": "TOP", "part_id": 12}, {"slot": "BOTTOM", "part_id": 14}],
+  "render": {
+    "front": [
+      {"part_id": 1, "slot": "BODY", "layer_position": "BODY", "z_order": 30, "image_url": "https://…/avatar/part/….png", "tint": "SKIN"},
+      {"part_id": 14, "slot": "BOTTOM", "layer_position": "BOTTOM", "z_order": 70, "image_url": "https://…", "tint": null},
+      {"part_id": 12, "slot": "TOP", "layer_position": "TOP", "z_order": 90, "image_url": "https://…", "tint": null},
+      {"part_id": 2, "slot": "HAIR", "layer_position": "HAIR_FRONT", "z_order": 160, "image_url": "https://…", "tint": null}
+    ],
+    "side": [ … ]
+  },
+  "canvas": {"width": 391, "height": 300},
+  "parts": [
+    {"id": 12, "slot": "TOP", "name": "흰 티셔츠", "acquire_type": "DEFAULT", "sale_status": "ON_SALE", "sort_order": 0,
+     "layers": [{"gender": "FEMALE", "direction": "FRONT", "layer_position": "TOP", "z_order": 90, "image_url": "https://…", "tint": null}]}
+  ],
+  "defaults": {
+    "MALE": [{"slot": "BODY", "part_id": 1}, {"slot": "HAIR", "part_id": 2}, {"slot": "TOP", "part_id": 12}, {"slot": "BOTTOM", "part_id": 14}],
+    "FEMALE": [ … ]
+  },
+  "palettes": {"SKIN": [{"id": 1, "color": "#f6d7c3"}, {"id": 3, "color": "#e8b796"}]}
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `available` | **새로 만들 수 있는가** — 남·녀 각각의 기본 구성에 몸·상의·하의가 모두 있다. 어드민이 기본 부위를 등록하기 전에는 false 이고 웹이 아바타 입구를 보여 주지 않는다. 이미 만든 아바타의 표시·저장과는 상관없다(false 여도 `configured`·`slots`·`render` 는 저장된 상태 그대로) |
+| `configured` | 저장한 적이 있는가. false 면 `gender`·`skin_color`·`render` 는 null, `version` 0, `slots` `[]` |
+| `skin_color` | 고른 피부색 `{id, color}`. 고르지 않았거나 그 색이 색 목록에서 빠졌으면 null(색을 입히지 않고 그린다) |
+| `version` | 저장할 때마다 1 오른다 — 화면이 그림을 다시 그릴지 가르는 값 |
+| `slots` | 저장한 구성 그대로(슬롯 순서). 채워서 그린 몸·머리카락은 여기 없다 |
+| `render.front`·`side` | 그릴 그림 — **받은 순서대로 포갠다**(`z_order` 오름차순, 같으면 `part_id`). `side` 는 왼쪽을 보는 옆모습(오른쪽은 화면이 뒤집는다) |
+| `render[].tint` | `"SKIN"` 이면 피부색을 **곱하기(multiply)** 로 입히는 그림(흰색 = 피부색 그대로, 회색 = 그만큼 어둡게, 투명한 곳은 그대로), 아니면 null |
+| `render[].image_url` | 캔버스 전체 크기의 투명 배경 PNG — 그대로 포갠다. **주소는 바뀌지 않는다**(같은 주소 = 같은 그림, 그림을 바꾸면 새 주소) |
+| `canvas` | 캔버스 크기(기본 391x300, `avatar.part.canvas-*`) |
+| `parts` | 내가 입을 수 있는 부위 전부 = 기본 제공 부위(판매 중·판매 끝) + 내가 가진 부위. 부위 → `sort_order` → `id` 순. `name` 은 `Accept-Language` 의 이름(없으면 한국어). `layers` 는 화면이 입어 보는 모습을 직접 포갤 때 쓴다 |
+| `defaults` | 성별별 기본 구성 — 슬롯마다 기본 제공 + 판매 중 부위 중 `sort_order` 가 가장 작은 것(그 성별의 정면·옆모습 그림이 있는 것만). 기본 부위가 없는 슬롯은 빠진다. 키 `MALE`·`FEMALE` 은 늘 있다 |
+| `palettes` | 고를 수 있는 색 — 지금은 `SKIN` 키 하나(순서대로, 비어 있을 수 있다) |
+
+### 저장 규칙
+
+요청 `{"gender": "FEMALE", "skin_color_id": 3, "slots": [{"slot": "TOP", "part_id": 12}, {"slot": "BOTTOM", "part_id": 14}]}`.
+
+- **통째로 저장한다** — 부분 저장이 없고 보낸 것이 전부다(예전에 입은 부위는 지워진다). 하나라도 걸리면 전체를 거절하고 아무것도 바꾸지 않는다.
+- `TOP`·`BOTTOM` 은 꼭 있어야 한다. `BODY`·`HAIR` 는 보내면 다른 슬롯처럼 검사해 저장하고, 보내지 않으면 저장하지 않고 그릴 때 채운다. `SHOES`·`HAT` 은 선택. 그 밖의 슬롯은 아직 쓰지 않는다.
+- `skin_color_id` 는 `palettes.SKIN` 의 `id` 또는 null(색 목록이 있어도 null 일 수 있다 — 색을 입히지 않는다).
+- 입을 수 있는 부위 = 기본 제공 부위(판매 중·판매 끝) + 내가 가진 부위. 판매가 끝났어도 입을 수 있고, 준비 중인 부위는 없는 부위다.
+- 고른 성별의 그림(정면·옆모습 둘 다, 그 성별 그림 또는 공용)이 없는 부위는 입을 수 없다. **성별을 바꿀 때 서버는 입은 부위를 고쳐 주지 않는다** — 웹이 새 성별의 그림이 있는 부위는 그대로 두고, 없는 부위만 새 성별의 `defaults` 로 바꿔(그 슬롯의 기본 부위가 없으면 빼고) 보낸다.
+- 저장은 `available` 을 보지 않는다(보낸 구성만 검사한다).
+- 같은 유저의 저장이 겹쳐도 오류 없이 차례로 반영되고 나중 것이 남는다.
+
+**채워서 그리는 몸·머리카락**(저장하지 않은 경우): 그 성별 그림이 있는 기본 제공 부위 중 판매 중을 먼저, 없으면 판매 끝난 것에서 `sort_order` 가 가장 작은 것. 채울 부위가 없으면 그 슬롯만 빼고 그린다.
+
+**거절**(본문 `{code, message, value}`, `message` 는 `Accept-Language` 의 문장 — ko·en·ja·ar·zh):
+
+| HTTP | code | message 키 | 언제 · `value` |
+|---|---|---|---|
+| 400 | `121102` | `error.avatar.request.invalid` | 요청 형식 — `slots` 없음·32개 초과, 항목의 `slot`·`part_id` 없음, 모르는 `slot` 값, JSON 아님 · `{field}` |
+| 400 | `121141` | `error.avatar.me.gender_invalid` | `gender` 가 없거나 `MALE`·`FEMALE` 이 아님 · `{gender}` |
+| 400 | `121142` | `error.avatar.me.skin_color_not_found` | `skin_color_id` 가 피부색 목록에 없음(없는 색·다른 종류의 색) · `{skin_color_id}` |
+| 400 | `121143` | `error.avatar.me.slot_duplicate` | 같은 슬롯이 두 번 · `{slot}` |
+| 400 | `121144` | `error.avatar.me.slot_not_open` | 아직 쓰지 않는 슬롯 · `{slot}` |
+| 400 | `121145` | `error.avatar.me.required_slot_missing` | `TOP`·`BOTTOM` 을 비움 · `{missing_slots[]}` |
+| 404 | `121146` | `error.avatar.me.part_not_found` | 없는 부위·준비 중인 부위 · `{slot, part_id}` |
+| 400 | `121147` | `error.avatar.me.part_slot_mismatch` | 부위가 그 슬롯용이 아님 · `{slot, part_id, part_slot}` |
+| 403 | `121148` | `error.avatar.me.part_not_owned` | 가지지 않은 부위 · `{slot, part_id}` |
+| 400 | `121149` | `error.avatar.me.part_gender_unavailable` | 그 성별의 그림(정면·옆모습)이 없는 부위 · `{slot, part_id, gender}` |
+
+검사 순서는 표의 순서와 같되 피부색(`121142`)이 맨 뒤다. `121140` 은 쓰지 않는다. 로그인하지 않은 조회·저장은 401.
+
+### 남의 아바타
+
+`GET /api/v1/avatars/{userId}` → `{configured, gender, skin_color, version, render, canvas}` — 그릴 것만 준다(가진 부위·색 목록 없음). 필드의 뜻은 내 아바타와 같다.
+
+아바타가 없는 경우는 모두 **200 + `configured: false`**(`gender`·`skin_color`·`render` null, `version` 0, `canvas` 는 그대로)다:
+
+- 아바타를 만들지 않은 유저, 없는 유저
+- **로그인한 내가 차단한 유저** — 내가 차단한 경우만이다(차단당한 쪽과 비로그인에는 그대로 보인다). 차단 목록을 읽지 못하면 아바타를 주지 않는다.
+
+저장된 아바타가 있으면 `available`(기본 구성이 준비됐는가)과 상관없이 그려 준다.
 
 ## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
 

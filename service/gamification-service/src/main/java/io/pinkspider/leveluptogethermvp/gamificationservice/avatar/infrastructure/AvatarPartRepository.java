@@ -4,6 +4,8 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -53,6 +55,29 @@ public interface AvatarPartRepository extends JpaRepository<AvatarPart, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM AvatarPart p WHERE p.id = :id")
     Optional<AvatarPart> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * 유저의 아바타를 그리고 고르는 데 쓰는 부위를 그림과 함께 한 번에 읽는다 — <b>기본 제공 부위(판매 중·판매 끝) 전부</b>와 {@code partIds} 의
+     * 부위(유저가 가진 것·입은 것·입으려는 것). 기본 구성과 "기본 구성이 준비됐는가"는 이 결과로 계산한다.
+     *
+     * @param partIds 비어 있으면 안 된다 — 없으면 {@code -1} 하나를 넘긴다({@code IN ()} 은 DB 마다 다르게 군다)
+     */
+    @Query(
+            "SELECT DISTINCT p FROM AvatarPart p LEFT JOIN FETCH p.layers"
+                    + " WHERE (p.acquireType = "
+                    + ACQUIRE_DEFAULT
+                    + " AND p.saleStatus <> "
+                    + STATUS_DRAFT
+                    + ") OR p.id IN :partIds")
+    List<AvatarPart> findWearableWithLayers(@Param("partIds") Collection<Long> partIds);
+
+    String ACQUIRE_DEFAULT =
+            "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"
+                    + ".AvatarAcquireType.DEFAULT";
+
+    String STATUS_DRAFT =
+            "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"
+                    + ".AvatarSaleStatus.DRAFT";
 
     /** 이름 검색에서 {@code %}·{@code _} 를 글자 그대로 찾기 위한 이스케이프 문자 */
     char LIKE_ESCAPE = '!';

@@ -344,6 +344,10 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers(HttpMethod.GET, "/api/v1/shop-items")
                                         .permitAll()
+                                        // 남의 아바타 — 비로그인 프로필에서도 그린다(그릴 그림만 준다). 내 아바타
+                                        // /api/v1/avatar/me 는 경로가 달라 여기 걸리지 않고 인증이 유지된다
+                                        .requestMatchers(HttpMethod.GET, "/api/v1/avatars/{userId}")
+                                        .permitAll()
                                         // LUT-356: 비로그인 핑크다이아 묶음상품 열람 (상점 Browse-First)
                                         .requestMatchers(HttpMethod.GET, "/api/v1/diamond-bundles")
                                         .permitAll()
