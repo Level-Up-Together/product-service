@@ -598,6 +598,82 @@ class FeedCommandServiceTest {
             assertThat(result.getIsEditable()).isTrue();
         }
 
+        /** LUT-1037: 댓글 작성에 필요한 협력 객체를 준비하고 작성 요청을 돌려준다 */
+        private FeedCommentRequest stubAddComment(Long feedId) {
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            UserProfileInfo userProfile =
+                    new UserProfileInfo(TEST_USER_ID, "테스트유저", null, 5, null, null, null);
+            FeedComment savedComment =
+                    FeedComment.builder()
+                            .feed(feed)
+                            .userId(TEST_USER_ID)
+                            .userNickname(userProfile.nickname())
+                            .userLevel(userProfile.level())
+                            .content("테스트 댓글")
+                            .isDeleted(false)
+                            .build();
+            setId(savedComment, 1L);
+
+            when(activityFeedRepository.findById(feedId)).thenReturn(Optional.of(feed));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID)).thenReturn(userProfile);
+            when(feedCommentRepository.save(any(FeedComment.class))).thenReturn(savedComment);
+            when(activityFeedRepository.save(any(ActivityFeed.class))).thenReturn(feed);
+            return createTestCommentRequest("테스트 댓글");
+        }
+
+        @Test
+        @DisplayName("작성 응답: 작성자가 구독자면 is_subscriber true — 구독 조회는 작성자 한 명으로 한 번 (LUT-1037)")
+        void addComment_subscriberAuthor_isSubscriberTrue() {
+            // given
+            FeedCommentRequest request = stubAddComment(1L);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(java.util.Set.of(TEST_USER_ID));
+
+            // when
+            FeedCommentResponse result =
+                    feedCommandService.addComment(1L, TEST_USER_ID, request, "ko");
+
+            // then
+            assertThat(result.getIsSubscriber()).isTrue();
+            verify(gamificationQueryFacadeService).getSubscribedUserIds(List.of(TEST_USER_ID));
+            verify(gamificationQueryFacadeService, never()).isSubscriptionEntitled(anyString());
+        }
+
+        @Test
+        @DisplayName("작성 응답: 작성자가 구독자가 아니면 is_subscriber false (LUT-1037)")
+        void addComment_nonSubscriberAuthor_isSubscriberFalse() {
+            // given
+            FeedCommentRequest request = stubAddComment(1L);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(java.util.Set.of());
+
+            // when
+            FeedCommentResponse result =
+                    feedCommandService.addComment(1L, TEST_USER_ID, request, "ko");
+
+            // then
+            assertThat(result.getIsSubscriber()).isFalse();
+        }
+
+        @Test
+        @DisplayName("작성 응답: 구독 조회가 실패해도 댓글 작성 응답은 유지되고 false 다 (LUT-1037)")
+        void addComment_subscriberLookupFails_keepsResponse() {
+            // given
+            FeedCommentRequest request = stubAddComment(1L);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(TEST_USER_ID)))
+                    .thenThrow(new RuntimeException("facade down"));
+
+            // when
+            FeedCommentResponse result =
+                    feedCommandService.addComment(1L, TEST_USER_ID, request, "ko");
+
+            // then
+            assertThat(result).isNotNull();
+            assertThat(result.getUserNickname()).isEqualTo("테스트유저");
+            assertThat(result.getIsSubscriber()).isFalse();
+            assertThat(result.getIsEditable()).isTrue();
+        }
+
         @Test
         @DisplayName("존재하지 않는 피드에 댓글 추가 시 예외 발생")
         void addComment_feedNotFound() {
@@ -765,6 +841,56 @@ class FeedCommandServiceTest {
                     .isEqualTo(TitleRarity.RARE);
             assertThat(result.getIsMyComment()).isTrue();
             assertThat(result.getIsEditable()).isTrue();
+        }
+
+        /** LUT-1037: 댓글 수정에 필요한 협력 객체를 준비한다 */
+        private void stubUpdateComment(Long feedId, Long commentId) {
+            ActivityFeed feed = createTestFeed(feedId, OTHER_USER_ID);
+            FeedComment comment = createTestComment(commentId, feed, TEST_USER_ID, null);
+            when(feedCommentRepository.findById(commentId)).thenReturn(Optional.of(comment));
+            when(feedCommentRepository.countActiveRepliesByParentId(commentId)).thenReturn(0);
+            when(feedCommentRepository.save(any(FeedComment.class))).thenReturn(comment);
+        }
+
+        @Test
+        @DisplayName("수정 응답: 작성자가 구독자면 is_subscriber true — 구독 조회는 한 번 (LUT-1037)")
+        void updateComment_subscriberAuthor_isSubscriberTrue() {
+            // given
+            stubUpdateComment(1L, 10L);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(java.util.Set.of(TEST_USER_ID));
+
+            // when
+            FeedCommentResponse result =
+                    feedCommandService.updateComment(
+                            1L, 10L, TEST_USER_ID, createTestUpdateRequest("수정된 댓글"), "ko");
+
+            // then
+            assertThat(result.getIsSubscriber()).isTrue();
+            verify(gamificationQueryFacadeService).getSubscribedUserIds(List.of(TEST_USER_ID));
+        }
+
+        @Test
+        @DisplayName("수정 응답: 구독자가 아니거나 구독 조회가 실패하면 is_subscriber false (LUT-1037)")
+        void updateComment_nonSubscriberOrLookupFails_isSubscriberFalse() {
+            // given - 첫 수정은 비구독자, 두 번째 수정은 조회 실패
+            stubUpdateComment(1L, 10L);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(java.util.Set.of())
+                    .thenThrow(new RuntimeException("facade down"));
+
+            // when
+            FeedCommentResponse nonSubscriber =
+                    feedCommandService.updateComment(
+                            1L, 10L, TEST_USER_ID, createTestUpdateRequest("수정된 댓글"), "ko");
+            FeedCommentResponse lookupFailed =
+                    feedCommandService.updateComment(
+                            1L, 10L, TEST_USER_ID, createTestUpdateRequest("다시 수정"), "ko");
+
+            // then
+            assertThat(nonSubscriber.getIsSubscriber()).isFalse();
+            assertThat(lookupFailed.getIsSubscriber()).isFalse();
+            assertThat(lookupFailed.getContent()).isEqualTo("다시 수정");
         }
 
         @Test

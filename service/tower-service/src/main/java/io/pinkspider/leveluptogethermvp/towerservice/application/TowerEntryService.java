@@ -123,12 +123,9 @@ public class TowerEntryService {
         Optional<InProgressMissionDto> inProgress =
                 userId != null ? findInProgressMission(userId) : Optional.empty();
         boolean inMission = inProgress.isPresent();
-        // LUT-749: 공개 미션이면 미션명·카테고리를 presence 에 둔다 — 나중에 들어온 사람의 스냅샷에도 보인다(비공개면 null)
-        TowerInstanceEvent.MissionInfo missionInfo =
-                inProgress
-                        .map(TowerMissionInfo::from)
-                        .map(TowerMissionInfo::toBroadcast)
-                        .orElse(null);
+        // LUT-749: 공개 미션이면 미션명·카테고리를 presence 에 둔다 — 나중에 들어온 사람의 스냅샷에도 보인다(비공개면 null).
+        // LUT-1006: 미션 ID(서버만 본다)도 같이 두도록 통째로 넘긴다 — 공개 미션만 고르는 것은 presence 쪽
+        TowerMissionInfo missionInfo = inProgress.map(TowerMissionInfo::from).orElse(null);
 
         // LUT-705: 방문객은 세션·제재·IP 빈도를 먼저 본다(새 세션이면 키·이름 번호를 여기서 받는다)
         TowerVisitorSession visitorSession = userId == null ? visitorGate.admit(visitor) : null;

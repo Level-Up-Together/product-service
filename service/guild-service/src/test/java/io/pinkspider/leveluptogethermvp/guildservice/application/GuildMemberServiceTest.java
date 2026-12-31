@@ -19,6 +19,7 @@ import io.pinkspider.global.event.GuildJoinRejectedEvent;
 import io.pinkspider.global.event.GuildJoinRequestedEvent;
 import io.pinkspider.global.event.GuildJoinedEvent;
 import io.pinkspider.global.event.GuildMemberJoinedChatNotifyEvent;
+import io.pinkspider.global.event.GuildMemberKickedChatNotifyEvent;
 import io.pinkspider.global.event.GuildMemberLeftChatNotifyEvent;
 import io.pinkspider.global.event.GuildMemberRemovedEvent;
 import io.pinkspider.global.facade.GamificationQueryFacade;
@@ -28,6 +29,7 @@ import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.facade.dto.UserTitleDto;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestDto;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
@@ -57,6 +59,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class GuildMemberServiceTest {
@@ -109,6 +112,18 @@ class GuildMemberServiceTest {
                         .status(GuildMemberStatus.ACTIVE)
                         .joinedAt(LocalDateTime.now())
                         .build();
+    }
+
+    /**
+     * 정원 초과 거절 — 400 040104. 예외 문구는 메시지 키이고, 요청 언어 문구는 {@code GuildExceptionHandler} 가 푼다. 문구 인자·세부
+     * 값은 없다.
+     */
+    private static void assertGuildFull(GuildCapacityException e) {
+        assertThat(e.getCode()).isEqualTo("040104");
+        assertThat(e.getMessage()).isEqualTo("error.guild.full");
+        assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(e.getMessageArgs()).isNull();
+        assertThat(e.getDetail()).isNull();
     }
 
     @Nested
@@ -235,8 +250,8 @@ class GuildMemberServiceTest {
 
             // when & then
             assertThatThrownBy(() -> guildMemberService.requestJoin(1L, testUserId, joinRequest))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("길드 인원이 가득 찼습니다");
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class, GuildMemberServiceTest::assertGuildFull);
         }
 
         @Test
@@ -464,12 +479,16 @@ class GuildMemberServiceTest {
             when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
             when(guildMemberRepository.findByGuildIdAndUserId(1L, testUserId))
                     .thenReturn(Optional.of(member));
+            when(userQueryFacadeService.getUserNickname(testUserId)).thenReturn("나가는멤버");
 
             // when
             guildMemberService.leaveGuild(1L, testUserId);
 
             // then
             assertThat(member.getStatus()).isEqualTo(GuildMemberStatus.LEFT);
+            // 직접 나간 길드원은 단체채팅에 '길드를 떠났습니다' 메시지가 남는다 (회원 탈퇴 정리와 다르다)
+            verify(eventPublisher).publishEvent(new GuildMemberLeftChatNotifyEvent(1L, "나가는멤버"));
+            verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
         }
 
         @Test
@@ -784,6 +803,63 @@ class GuildMemberServiceTest {
             assertThat(response.getEquippedItemRarities()).isEmpty();
         }
 
+        /** LUT-1037: 승격·강등 대상 멤버 조회 준비 */
+        private void givenTargetMember(GuildMemberRole role) {
+            GuildMember targetMember =
+                    GuildMember.builder()
+                            .guild(testGuild)
+                            .userId(testUserId)
+                            .role(role)
+                            .status(GuildMemberStatus.ACTIVE)
+                            .joinedAt(LocalDateTime.now())
+                            .build();
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.findByGuildIdAndUserId(1L, testUserId))
+                    .thenReturn(Optional.of(targetMember));
+            when(userQueryFacadeService.getUserProfile(testUserId))
+                    .thenReturn(
+                            new UserProfileInfo(testUserId, "테스트유저", null, 1, null, null, null));
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 승격 응답 — 대상이 구독자면 is_subscriber true (구독 조회는 한 번)")
+        void promoteToSubMaster_subscriber_isSubscriberTrue() {
+            // given
+            givenTargetMember(GuildMemberRole.MEMBER);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(testUserId)))
+                    .thenReturn(java.util.Set.of(testUserId));
+
+            // when
+            GuildMemberResponse response =
+                    guildMemberService.promoteToSubMaster(1L, testMasterId, testUserId);
+
+            // then
+            assertThat(response.getIsSubscriber()).isTrue();
+            verify(gamificationQueryFacadeService).getSubscribedUserIds(List.of(testUserId));
+        }
+
+        @Test
+        @DisplayName("LUT-1037: 승격 응답 — 구독자가 아니면 false, 구독 조회가 실패해도 승격은 되고 false 다")
+        void promoteToSubMaster_nonSubscriberOrLookupFails_isSubscriberFalse() {
+            // given - 첫 호출(강등)은 비구독자, 두 번째 호출(승격)은 조회 실패
+            givenTargetMember(GuildMemberRole.SUB_MASTER);
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(testUserId)))
+                    .thenReturn(java.util.Set.of())
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            GuildMemberResponse demoted =
+                    guildMemberService.demoteFromSubMaster(1L, testMasterId, testUserId);
+            GuildMemberResponse promoted =
+                    guildMemberService.promoteToSubMaster(1L, testMasterId, testUserId);
+
+            // then
+            assertThat(demoted.getRole()).isEqualTo(GuildMemberRole.MEMBER);
+            assertThat(demoted.getIsSubscriber()).isFalse();
+            assertThat(promoted.getRole()).isEqualTo(GuildMemberRole.SUB_MASTER);
+            assertThat(promoted.getIsSubscriber()).isFalse();
+        }
+
         @Test
         @DisplayName("길드 마스터가 아닌 사람은 승격시킬 수 없다")
         void promoteToSubMaster_failWhenNotMaster() {
@@ -979,12 +1055,16 @@ class GuildMemberServiceTest {
                     .thenReturn(Optional.of(testMasterMember));
             when(guildMemberRepository.findByGuildIdAndUserId(1L, testUserId))
                     .thenReturn(Optional.of(targetMember));
+            when(userQueryFacadeService.getUserNickname(testUserId)).thenReturn("추방멤버");
 
             // when
             guildMemberService.kickMember(1L, testMasterId, testUserId);
 
             // then
             assertThat(targetMember.getStatus()).isEqualTo(GuildMemberStatus.KICKED);
+            // 추방은 단체채팅에 추방 메시지가 남는다
+            verify(eventPublisher).publishEvent(new GuildMemberKickedChatNotifyEvent(1L, "추방멤버"));
+            verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
         }
 
         @Test
@@ -1494,8 +1574,8 @@ class GuildMemberServiceTest {
 
             // when & then
             assertThatThrownBy(() -> guildMemberService.inviteMember(2L, testMasterId, testUserId))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("길드 인원이 가득 찼습니다");
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class, GuildMemberServiceTest::assertGuildFull);
         }
 
         @Test
@@ -1578,8 +1658,8 @@ class GuildMemberServiceTest {
 
             // when & then
             assertThatThrownBy(() -> guildMemberService.approveJoinRequest(1L, testMasterId))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("길드 인원이 가득 찼습니다");
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class, GuildMemberServiceTest::assertGuildFull);
         }
     }
 
@@ -1652,8 +1732,8 @@ class GuildMemberServiceTest {
     class CleanupMembershipsForWithdrawnUserTest {
 
         @Test
-        @DisplayName("일반 멤버는 탈퇴 처리하고 채팅 알림·미션 정리 이벤트를 발행한다")
-        void cleanup_regularMember_leaves() {
+        @DisplayName("일반 멤버는 탈퇴 처리하고 미션 정리 이벤트만 발행한다 — 단체채팅에 떠났다는 메시지를 남기지 않는다")
+        void cleanup_regularMember_leavesWithoutChatNotice() {
             // given
             GuildMember member =
                     GuildMember.builder()
@@ -1666,15 +1746,16 @@ class GuildMemberServiceTest {
 
             when(guildMemberRepository.findAllActiveGuildMemberships(testUserId))
                     .thenReturn(List.of(member));
-            when(userQueryFacadeService.getUserNickname(testUserId)).thenReturn("탈퇴유저");
 
             // when
             guildMemberService.cleanupMembershipsForWithdrawnUser(testUserId);
 
             // then
             assertThat(member.isActive()).isFalse();
-            verify(eventPublisher).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
-            verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
+            // LUT-972: 회원 탈퇴한 유저의 정보는 길드원에게 알리지 않는다 — 닉네임도 읽지 않는다
+            verify(eventPublisher, never()).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
+            verify(userQueryFacadeService, never()).getUserNickname(anyString());
+            verify(eventPublisher).publishEvent(new GuildMemberRemovedEvent(testUserId, 1L));
         }
 
         @Test
@@ -1702,7 +1783,6 @@ class GuildMemberServiceTest {
                     .thenReturn(List.of(testMasterMember));
             when(guildMemberRepository.findByGuildIdAndStatus(1L, GuildMemberStatus.ACTIVE))
                     .thenReturn(List.of(testMasterMember, olderMember, subMaster));
-            when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("탈퇴마스터");
             // 누구에게 넘길지(길드 미션 참여 → 경험치, 없으면 예전 순서)는 승계 서비스가 정한다
             when(guildMasterSuccessionService.succeedOnWithdrawal(
                             eq(testGuild),
@@ -1716,7 +1796,9 @@ class GuildMemberServiceTest {
 
             // then — 탈퇴하는 마스터는 넘겨받을 후보에 들어가지 않고, 승계 뒤에 탈퇴 처리된다
             assertThat(testMasterMember.isActive()).isFalse();
-            verify(eventPublisher).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
+            // LUT-972: 승계 뒤 빠지는 마스터도 단체채팅에 떠났다는 메시지를 남기지 않는다
+            verify(eventPublisher, never()).publishEvent(any(GuildMemberLeftChatNotifyEvent.class));
+            verify(userQueryFacadeService, never()).getUserNickname(anyString());
             verify(eventPublisher).publishEvent(any(GuildMemberRemovedEvent.class));
         }
 
@@ -1728,7 +1810,6 @@ class GuildMemberServiceTest {
                     .thenReturn(List.of(testMasterMember));
             when(guildMemberRepository.findByGuildIdAndStatus(1L, GuildMemberStatus.ACTIVE))
                     .thenReturn(List.of(testMasterMember));
-            when(userQueryFacadeService.getUserNickname(testMasterId)).thenReturn("탈퇴마스터");
 
             // when
             guildMemberService.cleanupMembershipsForWithdrawnUser(testMasterId);
@@ -1801,8 +1882,8 @@ class GuildMemberServiceTest {
             when(guildMemberRepository.countActiveMembers(1L)).thenReturn(50L);
 
             assertThatThrownBy(() -> guildMemberService.addActiveMember(testGuild, testUserId))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("가득");
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class, GuildMemberServiceTest::assertGuildFull);
             verify(guildMemberRepository, never()).save(any(GuildMember.class));
             verify(eventPublisher, never()).publishEvent(any());
         }

@@ -48,16 +48,8 @@ public class GrantUserExperienceStep implements SagaStep<MissionCompletionContex
                 context.isPinned());
 
         try {
-            // 현재 상태 저장 (보상용)
-            UserExperienceDto currentExp =
-                    gamificationQueryFacadeService.getOrCreateUserExperience(userId);
-            context.addCompensationData(
-                    MissionCompletionContext.CompensationKeys.USER_EXP_BEFORE,
-                    currentExp.currentExp());
-            context.addCompensationData(
-                    MissionCompletionContext.CompensationKeys.USER_LEVEL_BEFORE,
-                    currentExp.currentLevel());
-            context.setUserLevelBefore(currentExp.currentLevel());
+            // 지급 전 레벨 — 완료 응답의 레벨업 판정에 쓴다 (읽지 못해도 지급은 한다)
+            context.setUserLevelBefore(readLevelBefore(context, userId));
 
             // 카테고리 정보 및 설명 (일반/고정 분기)
             Long categoryId;
@@ -88,10 +80,9 @@ public class GrantUserExperienceStep implements SagaStep<MissionCompletionContex
             context.setExpDeducted(
                     granted != null && granted.expDeducted() != null ? granted.expDeducted() : 0);
 
-            // 지급 후 레벨 확인
-            UserExperienceDto afterExp =
-                    gamificationQueryFacadeService.getOrCreateUserExperience(userId);
-            context.setUserLevelAfter(afterExp.currentLevel());
+            // 지급 뒤 레벨은 지급 결과가 준 값을 쓴다 — 다시 조회하지 않는다. 지급이 끝난 뒤의 조회가 실패하면 Step 이
+            // 실패로 끝나 재시도가 경험치를 한 번 더 주기 때문이다. 결과에 레벨이 없으면 모르는 것으로 둔다(레벨업 아님).
+            context.setUserLevelAfter(granted != null ? granted.currentLevel() : null);
 
             log.info(
                     "User experience granted: userId={}, exp={}, level: {} -> {}, pinned={}",
@@ -106,6 +97,30 @@ public class GrantUserExperienceStep implements SagaStep<MissionCompletionContex
         } catch (Exception e) {
             log.error("Failed to grant user experience: {}", e.getMessage(), e);
             return SagaStepResult.failure(e);
+        }
+    }
+
+    /**
+     * 지급 전 레벨을 읽는다(지급 전 상태도 보상 데이터로 남긴다). 이 값은 완료 응답의 레벨업 판정에만 쓰이므로, 조회가 실패해도 완료를 막지 않는다 — 모르는
+     * 것(null)으로 두고 지급을 이어 가며, 응답은 레벨업 아님으로 나간다.
+     */
+    private Integer readLevelBefore(MissionCompletionContext context, String userId) {
+        try {
+            UserExperienceDto currentExp =
+                    gamificationQueryFacadeService.getOrCreateUserExperience(userId);
+            context.addCompensationData(
+                    MissionCompletionContext.CompensationKeys.USER_EXP_BEFORE,
+                    currentExp.currentExp());
+            context.addCompensationData(
+                    MissionCompletionContext.CompensationKeys.USER_LEVEL_BEFORE,
+                    currentExp.currentLevel());
+            return currentExp.currentLevel();
+        } catch (Exception e) {
+            log.warn(
+                    "지급 전 레벨 조회 실패 — 경험치는 지급하고 레벨업 판정만 건너뛴다: userId={}, error={}",
+                    userId,
+                    e.getMessage());
+            return null;
         }
     }
 

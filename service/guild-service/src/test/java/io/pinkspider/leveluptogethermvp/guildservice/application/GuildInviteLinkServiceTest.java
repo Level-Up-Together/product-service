@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.translation.dto.TranslationInfo;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteJoinResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteLinkResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitePreviewResponse;
@@ -327,6 +328,19 @@ class GuildInviteLinkServiceTest {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("유효하지 않은");
             verify(guildMemberService, never()).addActiveMember(any(), any());
+        }
+
+        @Test
+        @DisplayName("정원이 차 있으면 공통 멤버 추가의 정원 초과 거절(040104)이 그대로 올라온다 — 다른 예외로 감싸지 않는다")
+        void joinFullGuild() {
+            // given
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            GuildCapacityException guildFull = GuildCapacityException.guildFull();
+            doThrow(guildFull).when(guildMemberService).addActiveMember(testGuild, testUserId);
+
+            // when & then: 감싸면 GuildExceptionHandler 가 못 받아 400 이 500 으로 바뀐다
+            assertThatThrownBy(() -> inviteLinkService.join("CODE", testUserId))
+                    .isSameAs(guildFull);
         }
     }
 }

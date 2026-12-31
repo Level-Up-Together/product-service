@@ -486,8 +486,8 @@ erDiagram
 ./gradlew :level-up-together-platform:kernel:test   # 294 tests
 ./gradlew :level-up-together-platform:infra:test    # 98 tests (resolver/profanity 테스트는 service 모듈)
 ./gradlew :level-up-together-platform:saga:test     # 72 tests
-./gradlew :service:test                             # 7,331 tests (12개 skipped)
-./gradlew :app:test                                 # 150 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
+./gradlew :service:test                             # 7,355 tests (12개 skipped)
+./gradlew :app:test                                 # 175 tests (@SpringBootTest·통합·벤치마크, 3개 skipped)
 
 # 단일 테스트 클래스 실행 (모듈 지정)
 ./gradlew :service:test --tests "*.Oauth2ControllerTest"
@@ -553,7 +553,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - **유저 차단** — `friendship.status = BLOCKED`, `POST/DELETE /api/v1/friends/block/{targetId}`, `GET /api/v1/friends/blocked`.
   피드·댓글 쿼리 제외, DM·친구요청·상호작용 알림 차단, 피차단자에겐 비노출
 - 마이페이지 (프로필, 통계, 선호 피드 공개범위 설정, 선호 언어 설정)
-- **UI 환경설정** — `GET/PUT /api/v1/users/me/preferences`, 기기 간 동기화되는 화면 토글(완료 미션 접기 등). 알림 설정과 분리
+- **UI 환경설정** — `GET/PUT /api/v1/users/me/preferences`, 기기 간 동기화되는 화면 토글(완료 미션 접기 등)과 레벨업 구독 권유 기록(나중에 횟수·마지막 자동 이동 시각·권유한 레벨). 알림 설정과 분리
 - **공개 프로필** — 친구 수 노출, 주간 캘린더·피드 탭 비로그인 열람 허용
 - **디바이스 세션** — 세션 키는 `deviceId` 기준. `deviceType`(`web`/`ios`/`ipad`/`android`)은 `DeviceTypeResolver`가
   단일 규칙으로 정규화 (클라이언트 값 우선 → User-Agent 추정 → `web` 폴백)
@@ -645,6 +645,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
   - 초대 수락/거절/취소/만료 상태 관리
 - 길드 경험치/레벨 시스템 — 길드 미션 완료 시 수행 시간 기반 EXP를 길드 EXP로 부여. 고정 길드미션도 동일하게 누적.
   단 **레벨·랭킹 기준은 활동 포인트**(유저×일자 `floor(min(하루 길드미션 EXP, 60) / 10)`, 하루 최대 6점, KST 경계), EXP는 표기용
+- 길드 정원 = 레벨 정원(10 + (길드 레벨 − 1)) + 추가 정원 — 추가 정원은 어드민이 길드마다 정한다(`PATCH /api/internal/guilds/{id}/extra-max-members`, 0 ~ 500), 길드 레벨이 올라도 유지
 - 길드 게시판 (공지사항, 일반 게시글)
 - 길드 채팅
 - 길드 거점 시스템 (지도 기반)
@@ -737,6 +738,8 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 - **첫날 행동별 리텐션** — 00:50 KST `FirstDayRetentionScheduler` 가 가입 후 24시간 행동으로 그룹을 나누고 D1·D7·D30 을 채운다.
   조회 `GET /api/internal/kpi/first-day-retention`
 - **미션 통계** — `GET /api/internal/mission-stats/summary`·`/users`. 스냅샷 없이 요청 때 mission_db 를 읽는다
+- **길드 주간 성과** — `GET /api/internal/guild-stats/weekly`. 길드별 새 길드원·활동 길드원·재방문·길드 미션 완료·데려온 가입을 KST 한 주로 센다.
+  스냅샷 없이 요청 때 user·guild·mission·gamification DB 를 읽고, SQL 레포의 운영 집계 스크립트(`guild_weekly_report`)와 같은 숫자를 낸다
 
 ### Image Moderation (이미지 검증)
 
@@ -842,8 +845,8 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 
 ## CI/CD
 
-- `main` push 또는 `workflow_dispatch`(수동, `skip_deploy` 옵션) → Production 롤링 배포 (`gradle-prod.yml`: Build → S3 Upload → ALB Deregister → SSM Deploy → Register → Health Check)
-- `develop`·`epic/**` push → Dev 배포 (`gradle-dev.yml`: `spotlessCheck` → `clean build`(전체 테스트 + 커버리지 검증) → scp 배포 → config-server 확인 → 기동·Swagger(REST Docs JSON) 갱신 → 헬스체크 → Slack 알림)
+- `main` push 또는 `workflow_dispatch`(수동, `skip_deploy` 옵션) → Production 롤링 배포 (`gradle-prod.yml`: Slack 시작 알림 → Build → S3 Upload → ALB Deregister → SSM Deploy → Register → Health Check → Slack 결과 알림)
+- `develop`·`epic/**` push → Dev 배포 (`gradle-dev.yml`: Slack 시작 알림 → `spotlessCheck` → `clean build`(전체 테스트 + 커버리지 검증) → scp 배포 → config-server 확인 → 기동·Swagger(REST Docs JSON) 갱신 → 헬스체크 → Slack 결과 알림)
 - EC2 2대 무중단 배포 (ALB Target Group 순차 등록/해제)
 - 멀티 인스턴스 스케줄러는 **ShedLock**(Redis SETNX 기반)으로 단일 인스턴스에서만 실행
 
@@ -856,7 +859,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 `X-Internal-Api-Key` 헤더 또는 HTTP Basic 비밀번호로 키를 보내야 합니다(Grafana Alloy 스크레이프용). KPI 스냅샷은 `lut_kpi_*` Micrometer
 게이지로 `/showmethemoney/prometheus` 에 노출됩니다(`KpiMetricsExporter`).
 
-베이스 경로 **58개**(2026-12-10 코드 기준, 중첩 경로 포함 — chat·bff·notice·support 에는 내부 API 없음). 엔드포인트·도입 티켓·신고 처리
+베이스 경로 **59개**(2026-12-19 코드 기준, 중첩 경로 포함 — chat·bff·notice·support 에는 내부 API 없음). 엔드포인트·도입 티켓·신고 처리
 워크플로우 전체는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md).
 
 | 서비스 (DB)                       | 베이스 경로 (`/api/internal/` 생략)                                                                 |
@@ -869,8 +872,8 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | gamification (gamification_db) | `achievements`, `achievement-categories`, `titles`, `title-grants`, `check-logic-types`, `events`, `seasons`, `seasons/{seasonId}/rank-rewards`, `experience-history`, `mvp-history` |
 | gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사), `shop-purchases`, `item-grants`, `shop-gifts`(선물 내역·선물 제한), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`), `subscription-payments`(+ `POST /reconcile`) |
 | notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력)                                                  |
-| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild), `kpi/languages`(언어별 사용자 수), `kpi/first-day-retention`(첫날 리텐션), `mission-stats`(미션 통계) |
-| tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악)·`POST /{id}/pixel-art`), `tower/settings`(탑 전체 동시 접속 상한), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`), `tower/floors/{floorId}/guide`(첫 방문 안내), `tower/floors/{floorId}/npcs`(NPC), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함) |
+| stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild), `kpi/languages`(언어별 사용자 수), `kpi/first-day-retention`(첫날 리텐션), `mission-stats`(미션 통계), `guild-stats`(길드 주간 성과) |
+| tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악)·`POST /{id}/pixel-art`), `tower/settings`(탑 전체 동시 접속 상한·NPC 노출 비율·자동 착석 지정 층), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`), `tower/floors/{floorId}/guide`(첫 방문 안내), `tower/floors/{floorId}/npcs`(NPC), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함) |
 
 ## 관련 프로젝트
 

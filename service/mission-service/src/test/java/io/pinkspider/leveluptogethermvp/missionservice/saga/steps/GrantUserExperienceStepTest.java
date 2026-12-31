@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -117,18 +118,14 @@ class GrantUserExperienceStepTest {
     class ExecuteTest {
 
         @Test
-        @DisplayName("정상적으로 사용자 경험치를 지급한다")
+        @DisplayName("정상적으로 사용자 경험치를 지급한다 — 지급 뒤 레벨은 지급 결과에서 받고 다시 조회하지 않는다")
         void execute_success() {
             // given
-            UserExperienceDto afterExp =
-                    new UserExperienceDto(null, TEST_USER_ID, 6, 50, 550, null, null, null);
-
             UserExperienceDto mockResponse =
                     new UserExperienceDto(null, TEST_USER_ID, 6, 50, 550, null, null, null);
 
             when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
-                    .thenReturn(userExperience) // 첫 번째 호출 (before)
-                    .thenReturn(afterExp); // 두 번째 호출 (after)
+                    .thenReturn(userExperience); // 지급 전 레벨 (보상용 + 레벨업 판정)
 
             when(gamificationQueryFacadeService.addExperience(
                             anyString(),
@@ -147,6 +144,7 @@ class GrantUserExperienceStepTest {
             assertThat(result.isSuccess()).isTrue();
             assertThat(context.getUserLevelBefore()).isEqualTo(5);
             assertThat(context.getUserLevelAfter()).isEqualTo(6);
+            assertThat(context.isLeveledUp()).isTrue();
 
             verify(gamificationQueryFacadeService)
                     .addExperience(
@@ -157,6 +155,127 @@ class GrantUserExperienceStepTest {
                             "미션 수행 완료: 30일 운동 챌린지",
                             mission.getCategoryId(),
                             "운동");
+            // 지급 전 한 번만 읽는다 — 지급 뒤 조회가 실패하면 Step 재시도가 경험치를 한 번 더 준다
+            verify(gamificationQueryFacadeService, times(1))
+                    .getOrCreateUserExperience(TEST_USER_ID);
+        }
+
+        @Test
+        @DisplayName("레벨이 그대로면 전후 레벨이 같다 — 레벨업 아님")
+        void execute_sameLevel_notLeveledUp() {
+            // given
+            UserExperienceDto granted =
+                    new UserExperienceDto(null, TEST_USER_ID, 5, 150, 550, null, null, null);
+            when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
+                    .thenReturn(userExperience);
+            when(gamificationQueryFacadeService.addExperience(
+                            anyString(),
+                            anyInt(),
+                            any(ExpSourceType.class),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            anyString()))
+                    .thenReturn(granted);
+
+            // when
+            SagaStepResult result = grantUserExperienceStep.execute(context);
+
+            // then
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(context.getUserLevelBefore()).isEqualTo(5);
+            assertThat(context.getUserLevelAfter()).isEqualTo(5);
+            assertThat(context.isLeveledUp()).isFalse();
+        }
+
+        @Test
+        @DisplayName("한 번에 두 레벨 이상 오르면 지급 뒤 레벨은 최종 레벨이다")
+        void execute_multiLevel_afterIsFinalLevel() {
+            // given
+            UserExperienceDto granted =
+                    new UserExperienceDto(null, TEST_USER_ID, 8, 10, 900, null, null, null);
+            when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
+                    .thenReturn(userExperience);
+            when(gamificationQueryFacadeService.addExperience(
+                            anyString(),
+                            anyInt(),
+                            any(ExpSourceType.class),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            anyString()))
+                    .thenReturn(granted);
+
+            // when
+            grantUserExperienceStep.execute(context);
+
+            // then
+            assertThat(context.getUserLevelAfter()).isEqualTo(8);
+            assertThat(context.isLeveledUp()).isTrue();
+        }
+
+        @Test
+        @DisplayName("지급 결과가 null 이면 지급 뒤 레벨을 모른다 — Step 은 성공하고 레벨업으로 보지 않는다")
+        void execute_nullGrantResult_levelAfterUnknown() {
+            // given — 앞선 시도가 남긴 값이 있어도 지운다
+            context.setUserLevelAfter(9);
+            when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
+                    .thenReturn(userExperience);
+            when(gamificationQueryFacadeService.addExperience(
+                            anyString(),
+                            anyInt(),
+                            any(ExpSourceType.class),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            anyString()))
+                    .thenReturn(null);
+
+            // when
+            SagaStepResult result = grantUserExperienceStep.execute(context);
+
+            // then
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(context.getUserLevelAfter()).isNull();
+            assertThat(context.isLeveledUp()).isFalse();
+        }
+
+        @Test
+        @DisplayName("지급 전 레벨 조회가 실패해도 경험치는 지급하고 Step 은 성공한다 — 레벨업으로 보지 않는다")
+        void execute_levelBeforeLookupFails_stillGrants() {
+            // given — 앞선 시도가 남긴 값이 있어도 지운다
+            context.setUserLevelBefore(1);
+            when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
+                    .thenThrow(new RuntimeException("조회 오류"));
+            when(gamificationQueryFacadeService.addExperience(
+                            anyString(),
+                            anyInt(),
+                            any(ExpSourceType.class),
+                            anyLong(),
+                            anyString(),
+                            any(),
+                            anyString()))
+                    .thenReturn(
+                            new UserExperienceDto(
+                                    null, TEST_USER_ID, 6, 50, 550, null, null, null));
+
+            // when
+            SagaStepResult result = grantUserExperienceStep.execute(context);
+
+            // then
+            assertThat(result.isSuccess()).isTrue();
+            verify(gamificationQueryFacadeService)
+                    .addExperience(
+                            TEST_USER_ID,
+                            EXP_TO_GRANT,
+                            ExpSourceType.MISSION_EXECUTION,
+                            mission.getId(),
+                            "미션 수행 완료: 30일 운동 챌린지",
+                            mission.getCategoryId(),
+                            "운동");
+            assertThat(context.getUserLevelBefore()).isNull();
+            assertThat(context.getUserLevelAfter()).isEqualTo(6);
+            assertThat(context.isLeveledUp()).isFalse();
         }
 
         @Test
@@ -279,8 +398,7 @@ class GrantUserExperienceStepTest {
                     new UserExperienceDto(null, TEST_USER_ID, 6, 50, 550, null, null, null);
 
             when(gamificationQueryFacadeService.getOrCreateUserExperience(TEST_USER_ID))
-                    .thenReturn(userExperience)
-                    .thenReturn(afterExp);
+                    .thenReturn(userExperience);
             when(gamificationQueryFacadeService.addExperience(
                             anyString(),
                             anyInt(),

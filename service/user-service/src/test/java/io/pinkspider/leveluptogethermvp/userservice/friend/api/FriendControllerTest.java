@@ -188,6 +188,16 @@ class FriendControllerTest {
                                                                                     + " (QA-114)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.content[].friend_is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "친구 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
+                                                                fieldWithPath(
                                                                                 "value.content[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
@@ -653,6 +663,16 @@ class FriendControllerTest {
                                                                                     + " (QA-114)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value.friend_is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "친구 구독자 여부 (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037) —"
+                                                                                    + " 이 응답에서는"
+                                                                                    + " 조회하지 않아 항상"
+                                                                                    + " false"),
+                                                                fieldWithPath(
                                                                                 "value.equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
@@ -962,6 +982,16 @@ class FriendControllerTest {
                                                                                 "우측 칭호 등급 (QA-114)")
                                                                         .optional(),
                                                                 fieldWithPath(
+                                                                                "value[].friend_is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "차단한 상대 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
+                                                                fieldWithPath(
                                                                                 "value[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(
@@ -1107,6 +1137,16 @@ class FriendControllerTest {
                                                                                 "친구 우측 칭호 등급"
                                                                                     + " (QA-114)")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value[].friend_is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "친구 구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)

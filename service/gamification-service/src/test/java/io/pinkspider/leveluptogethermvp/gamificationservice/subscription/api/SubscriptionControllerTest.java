@@ -17,6 +17,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.applica
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.application.SubscriptionService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.SubscriptionEntitlementResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.dto.SubscriptionVerifyRequest;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPaymentIssue;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionPlan;
 import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.domain.enums.SubscriptionStatus;
 import java.time.LocalDateTime;
@@ -75,7 +76,10 @@ class SubscriptionControllerTest {
                                 LocalDateTime.of(2026, 9, 1, 0, 0, 0),
                                 LocalDateTime.of(2026, 9, 15, 0, 0, 0),
                                 true,
-                                false));
+                                false,
+                                null,
+                                SubscriptionPaymentIssue.GRACE_PERIOD,
+                                "ios"));
 
         ResultActions resultActions =
                 mockMvc.perform(
@@ -161,7 +165,39 @@ class SubscriptionControllerTest {
                                                                                     + " null"
                                                                                     + " (/verify"
                                                                                     + " 응답에만 값이"
-                                                                                    + " 실린다)"))
+                                                                                    + " 실린다)"),
+                                                                fieldWithPath("value.payment_issue")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .optional()
+                                                                        .description(
+                                                                                "결제가 밀린 상태"
+                                                                                    + " (GRACE_PERIOD"
+                                                                                    + " = 유예 기간, 혜택"
+                                                                                    + " 유지 — 기한은"
+                                                                                    + " grace_period_expires_at"
+                                                                                    + " | ON_HOLD ="
+                                                                                    + " 혜택이 멈춘 채 결제"
+                                                                                    + " 대기: Google"
+                                                                                    + " 계정 보류·iOS"
+                                                                                    + " 결제 재시도, 만료"
+                                                                                    + " 뒤 60일까지)."
+                                                                                    + " 밀리지 않았으면"
+                                                                                    + " null — 키는 늘"
+                                                                                    + " 있다(NONE"
+                                                                                    + " 포함)."
+                                                                                    + " Android 유예"
+                                                                                    + " 기간은 status"
+                                                                                    + " 가 ACTIVE 로"
+                                                                                    + " 나가므로 유예 여부는"
+                                                                                    + " 이 값으로 본다"),
+                                                                fieldWithPath("value.platform")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .optional()
+                                                                        .description(
+                                                                                "구독한 스토어"
+                                                                                    + " (ios|android)"
+                                                                                    + " — 구독 이력이"
+                                                                                    + " 없으면 null"))
                                                         .build())));
 
         resultActions
@@ -170,7 +206,11 @@ class SubscriptionControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_entitled").value(true))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.plan").value("MONTHLY"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.auto_renew").value(true))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial_used").value(false));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial_used").value(false))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.payment_issue")
+                                .value("GRACE_PERIOD"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.platform").value("ios"));
     }
 
     @Test
@@ -242,7 +282,9 @@ class SubscriptionControllerTest {
                                 null,
                                 true,
                                 true,
-                                true));
+                                true,
+                                null,
+                                "ios"));
 
         SubscriptionVerifyRequest request =
                 SubscriptionVerifyRequest.builder()
@@ -372,7 +414,23 @@ class SubscriptionControllerTest {
                                                                                     + " 시작됐는지 (결제"
                                                                                     + " 원장 subscription_payment_history.trial"
                                                                                     + " 과 동일) — 성공"
-                                                                                    + " 문구 판정용"))
+                                                                                    + " 문구 판정용"),
+                                                                fieldWithPath("value.payment_issue")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .optional()
+                                                                        .description(
+                                                                                "결제가 밀린 상태"
+                                                                                    + " (GRACE_PERIOD|ON_HOLD)"
+                                                                                    + " — 밀리지 않았으면"
+                                                                                    + " null, 키는 늘"
+                                                                                    + " 있다. 뜻은 내 구독"
+                                                                                    + " 상태 조회와 같다"),
+                                                                fieldWithPath("value.platform")
+                                                                        .type(JsonFieldType.STRING)
+                                                                        .optional()
+                                                                        .description(
+                                                                                "구독한 스토어"
+                                                                                    + " (ios|android)"))
                                                         .build())));
 
         resultActions
@@ -381,7 +439,14 @@ class SubscriptionControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_entitled").value(true))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.plan").value("MONTHLY"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial_used").value(true))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial").value(true));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial").value(true))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath(
+                                "$.value", org.hamcrest.Matchers.hasKey("payment_issue")))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.payment_issue")
+                                .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.platform").value("ios"));
     }
 
     @Test
@@ -409,6 +474,49 @@ class SubscriptionControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.status").value("NONE"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_entitled").value(false))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.value.auto_renew").value(false))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial_used").value(false));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.trial_used").value(false))
+                // LUT-1013: 구독 이력이 없어도 payment_issue 키는 싣는다(값 null) — 웹이 키의 유무로 서버 지원 여부를 가린다
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath(
+                                "$.value", org.hamcrest.Matchers.hasKey("payment_issue")))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.payment_issue")
+                                .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.platform")
+                                .value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    @DisplayName(
+            "GET /api/v1/subscriptions/me : 결제 보류 — status 는 EXPIRED 그대로, payment_issue 가 ON_HOLD"
+                    + " (LUT-1013)")
+    void getMySubscriptionOnHoldTest() throws Exception {
+        when(subscriptionService.getMyEntitlement(anyString()))
+                .thenReturn(
+                        new SubscriptionEntitlementResponse(
+                                SubscriptionStatus.EXPIRED,
+                                false,
+                                SubscriptionPlan.ANNUAL,
+                                LocalDateTime.of(2026, 12, 15, 1, 21, 58),
+                                null,
+                                true,
+                                true,
+                                null,
+                                SubscriptionPaymentIssue.ON_HOLD,
+                                "android"));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.get("/api/v1/subscriptions/me")
+                                .with(user(MOCK_USER_ID))
+                                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.status").value("EXPIRED"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.is_entitled").value(false))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.payment_issue").value("ON_HOLD"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.value.platform").value("android"))
+                .andExpect(
+                        MockMvcResultMatchers.jsonPath("$.value.expires_at")
+                                .value("2026-12-15T01:21:58Z"));
     }
 }

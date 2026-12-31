@@ -39,6 +39,7 @@ import io.pinkspider.leveluptogethermvp.supportservice.report.application.Report
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -883,6 +884,9 @@ public class FeedQueryService {
         Map<String, List<EquippedItemRarityDto>> commentItemRarityMap =
                 loadCommentUserItemRarities(commentUserIds);
 
+        // 2-1d) LUT-1037: 댓글 작성자 구독자 여부 일괄 조회 (썸네일 테두리용, 목록 하나에 한 번)
+        Set<String> commentSubscriberIds = loadCommentSubscriberIds(commentUserIds);
+
         // 2-2) 댓글 번역 일괄 처리 (댓글별 개별 Google 호출 방지)
         List<FeedComment> allComments = new ArrayList<>(roots);
         allComments.addAll(replies);
@@ -910,6 +914,7 @@ public class FeedQueryService {
                             commentProfileMap,
                             commentTitleMap,
                             commentItemRarityMap,
+                            commentSubscriberIds,
                             commentTranslationMap, /*hasReplies*/
                             false);
             repliesByParent
@@ -931,6 +936,7 @@ public class FeedQueryService {
                                     commentProfileMap,
                                     commentTitleMap,
                                     commentItemRarityMap,
+                                    commentSubscriberIds,
                                     commentTranslationMap,
                                     hasReplies);
                     response.setReplies(repliesByParent.getOrDefault(root.getId(), List.of()));
@@ -981,6 +987,19 @@ public class FeedQueryService {
         }
     }
 
+    /**
+     * LUT-1037: 댓글 작성자 중 구독 권한(활성·체험·유예 기간)이 있는 유저 ID 일괄 조회 — 피드 작성자(LUT-455)와 같은 판정. 표시 부가 정보라 실패
+     * 시 빈 집합 (false 유지).
+     */
+    private Set<String> loadCommentSubscriberIds(Set<String> userIds) {
+        try {
+            return gamificationQueryFacadeService.getSubscribedUserIds(new ArrayList<>(userIds));
+        } catch (Exception e) {
+            log.warn("댓글 구독자 여부 조회 실패 - false 유지: {}", e.getMessage());
+            return Collections.emptySet();
+        }
+    }
+
     /** 단일 댓글 응답 빌드 헬퍼. 트리 응답에서 부모/대댓글 공통으로 사용. */
     private FeedCommentResponse buildCommentResponse(
             FeedComment comment,
@@ -991,6 +1010,7 @@ public class FeedQueryService {
             Map<String, UserProfileInfo> profileMap,
             Map<String, DetailedTitleInfoDto> titleMap,
             Map<String, List<EquippedItemRarityDto>> itemRarityMap,
+            Set<String> subscriberIds,
             Map<Long, TranslationInfo> translationMap,
             boolean hasReplies) {
         TranslationInfo translation =
@@ -1022,9 +1042,11 @@ public class FeedQueryService {
         }
 
         // LUT-424: 댓글 유저 장착 아이템 타입·희귀도 (삭제된 댓글 제외 — 빈 배열 유지)
+        // LUT-1037: 댓글 유저 구독자 여부 (삭제된 댓글 제외 — false 유지)
         if (!response.getIsDeleted()) {
             response.setEquippedItemRarities(
                     itemRarityMap.getOrDefault(comment.getUserId(), List.of()));
+            response.setIsSubscriber(subscriberIds.contains(comment.getUserId()));
         }
 
         // 수정 가능 여부: 본인 + 미삭제 + (최상위면 활성 대댓글 없음 / 대댓글은 항상 가능)

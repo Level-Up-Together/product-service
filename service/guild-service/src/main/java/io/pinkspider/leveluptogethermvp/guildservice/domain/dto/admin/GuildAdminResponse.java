@@ -13,7 +13,12 @@ public record GuildAdminResponse(
         String visibility,
         String masterId,
         String masterNickname,
+        // 실제 정원 = 레벨 정원 + 추가 정원 (가입·초대가 이 값으로 막힌다)
         Integer maxMembers,
+        // LUT-962: 어드민이 이 길드에 얹은 추가 정원 (기본 0)
+        Integer extraMaxMembers,
+        // LUT-962: 지금 길드 레벨의 레벨 정원 (10 + (길드 레벨 - 1), 추가 정원 제외)
+        Integer levelMaxMembers,
         Integer currentMemberCount,
         String imageUrl,
         Boolean isActive,
@@ -48,6 +53,8 @@ public record GuildAdminResponse(
                 guild.getMasterId(),
                 masterNickname,
                 guild.getMaxMembers(),
+                guild.extraMaxMembersOrZero(),
+                guild.levelMaxMembers(),
                 memberCount,
                 guild.getImageUrl(),
                 guild.getIsActive(),

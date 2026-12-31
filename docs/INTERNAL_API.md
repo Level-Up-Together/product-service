@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-10 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **59개 · 베이스 경로 58개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-19 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **60개 · 베이스 경로 59개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -39,11 +39,25 @@
 
 | 베이스 경로 | 용도 · 주요 엔드포인트 | 도입·변경 |
 |---|---|---|
-| `/api/internal/guilds` | 길드 검색(`keyword`·`category_id`/`category_ids` 멀티·`is_active`·`visibility`)·상세·멤버·통계·활성 토글, **신고 처리 차단**. `GET /` · `GET /{id}` · `GET /{id}/members` · `GET /statistics` · `PATCH /{id}/toggle-active` · `POST /batch-names`(ID 목록 → 이름 맵) · `POST /{guildId}/ban-from-report?reason=` | Feign 전환(2026-02) · 신고 처리(2026-04) · 멀티 카테고리(2026-07) |
+| `/api/internal/guilds` | 길드 검색(`keyword`·`category_id`/`category_ids` 멀티·`is_active`·`visibility`)·상세·멤버·통계·활성 토글, **신고 처리 차단**. `GET /` · `GET /{id}` · `GET /{id}/members` · `GET /statistics` · `PATCH /{id}/toggle-active` · **`PATCH /{id}/extra-max-members`**(추가 정원 설정 — 아래) · `POST /batch-names`(ID 목록 → 이름 맵) · `POST /{guildId}/ban-from-report?reason=` | Feign 전환(2026-02) · 신고 처리(2026-04) · 멀티 카테고리(2026-07) · 추가 정원(2026-12) |
 | `/api/internal/guilds/{guildId}` | 길드 게시글·댓글 어드민. 게시글 `GET /posts`(`include_deleted`)·`/posts/all`·`/posts/{postId}`·`/posts/type/{postType}`·`/posts/deleted`·`/posts/search?keyword=`·`/posts/count` · `DELETE /posts/{postId}`(soft) · `DELETE /posts/{postId}/hard` · `PATCH /posts/{postId}/restore` · 댓글은 `/posts/{postId}/comments/...` 아래 같은 패턴 · 길드 전체 댓글 `GET /comments`·`/comments/count` | Feign 전환(2026-02) |
 | `/api/internal/guilds/source-locale` | 길드(LUT-894, 이름+소개)·길드 글·길드 댓글 원문 언어 백필 — **운영자가 배포 뒤 한 번 수동 실행**(서버 기동 때 자동 실행 없음, 어드민 화면 없음). `POST /backfill`(본문 없음) → `source_locale` 이 빈 행을 ID 순 500건씩 읽어 문자 종류(한글·가나·아랍 문자)로 판정해 `ko`·`ja`·`ar` 로 채운다(길드 글은 제목+본문, 삭제된 글·댓글 포함). 판정할 수 없는 글(라틴 문자만·한자만·글자 2개 미만 — LUT-893 전에는 10자 미만)은 NULL 그대로. "아직 빈 행만" 일괄 UPDATE 라 `modified_at` 은 그대로, 여러 번 돌려도 같다. 응답 `{posts, comments, guilds}` 각 `{read, filled, by_locale}`(다시 돌리면 `filled` 0, `guilds` 는 LUT-894 추가 필드 — 비활성 길드 포함) | LUT-892·894 |
 
 `/api/internal/guilds/exp` 는 경로는 길드 하위지만 mission-service 소유다(아래).
+
+- **길드 응답의 정원 필드**: 상세·목록·활성 토글·추가 정원 설정의 길드 객체에 `max_members`(정원 = 레벨 정원 + 추가 정원, 가입·초대가 이 값으로 막힌다) · `extra_max_members`(추가 정원, 기본 0) · `level_max_members`(레벨 정원 = 10 + (길드 레벨 − 1)) · `current_member_count`(지금 활성 길드원 수).
+  뒤 두 값(`extra_max_members`·`level_max_members`)은 추가 필드다.
+- **`PATCH /guilds/{id}/extra-max-members`** — 길드의 추가 정원을 정한다. 본문 `{"extra_max_members": 40}`(0 ~ 상한. 상한은 product 설정 `guild.extra-max-members.max`, 기본 500). 응답은 길드 상세와 같다(`value.max_members` 가 그만큼 는다).
+  길드 레벨이 올라도 추가 정원은 유지된다. 비활성·차단 길드에도 정할 수 있다. 거절은 4xx 이고 본문은 `{code, message, value}`:
+
+  | HTTP | code | 언제 | message 키 · `value` |
+  |---|---|---|---|
+  | 404 | `040101` | 길드가 없다 | `error.guild.not_found` · 없음 |
+  | 400 | `040102` | `extra_max_members` 가 없거나 0 미만·상한 초과 | `error.guild.extra_max_members.out_of_range`(문구에 하한·상한) · `{min_extra_max_members, max_extra_max_members}` |
+  | 400 | `040103` | 그 값이면 정원이 지금 활성 길드원 수보다 작다(늘리든 줄이든 같다) | `error.guild.extra_max_members.below_member_count`(문구에 지금 길드원 수·요청대로면 되는 정원·받아들이는 가장 작은 추가 정원) · `{current_member_count, level_max_members, requested_max_members, min_extra_max_members}` |
+
+  받아들이는 가장 작은 값은 `max(0, current_member_count − level_max_members)`. `message` 는 요청의 `Accept-Language`(ko·en·ja·ar·zh, 없으면 en) 문장이다.
+  본문이 JSON 이 아니거나 `extra_max_members` 가 숫자가 아니면 이 표가 아니라 플랫폼 공통 처리다(400 `000710`, 문구 `Request Error: …`).
 
 ### mission-service (mission_db)
 
@@ -120,6 +134,7 @@
 | `/api/internal/kpi/first-day-retention` | 첫날 행동별 리텐션(LUT-779) — `GET ?range=4w\|8w\|12w&platform=ALL\|IOS\|ANDROID\|WEB`(그룹 NOT_COMPLETED·SOLO·SOCIAL 의 D1·D7·D30 + D7 판정 `verdicts`, 허용값 밖 400 `100101`) · `POST /rebuild`(표를 비우고 처음부터). 집계는 00:50 KST 스케줄러, 상세 `docs/KPI_STATS.md` §3.8 | LUT-779 (2026-11-11) |
 | `/api/internal/kpi/languages` | 언어별 사용자 수(LUT-900, 기본 5개 언어 밖 수요 측정 — 어드민 KPI 화면) — `GET ?from&to`(KST 날짜 양끝 포함·최대 400일, from>to 는 바꿔서, 400일 초과·형식 오류 400 `100101`, 누락 `100102`) → `{from, to, data_since, total_users, languages[{language, users, share, avg_dau, ui_language}], daily[{date, language, users}]}`. 언어 = 유효한 `X-Content-Language` 의 정규화 값(es·pt·zh-TW …), 없으면 화면 언어(ko·en·ja·ar, 중국어 간체 화면은 `zh-CN` 으로 기록 — LUT-918). `ui_language` = 5개 화면 언어(ko·en·ja·ar·zh-CN) 중 하나인가. 두 언어로 기록된 유저는 양쪽에 세어 `share` 합이 1 을 넘을 수 있다. `daily` 는 모든 날짜 × `languages` 의 언어(0 포함). 상세 `docs/KPI_STATS.md` §3.10 | LUT-900 (2026-12-03) |
 | `/api/internal/mission-stats` | 미션 통계(LUT-790, 어드민 미션 통계 화면 LUT-791) — `GET /summary?from&to`(생성·완료·완료율·일별 추이·종류/수행 방식/카테고리별 표) · `GET /users?from&to[&page&size&sort&keyword]`(사용자별 완료 수·타이머 분·마지막 완료일 + 분포 1/2~4/5~9/10+). KST 날짜 양끝 포함·최대 400일, 완료 수는 KPI 미션 완료 수와 같은 SQL, 완료율은 예정일 기준(월간 리포트 정의). 형식·허용값 오류 400 `100101`. 상세 `docs/KPI_STATS.md` §3.9 | LUT-790 (2026-11-12) |
+| `/api/internal/guild-stats` | 길드 주간 성과(어드민 길드 주간 성과 화면) — `GET /weekly[?week=YYYY-MM-DD]`. `week` 는 KST 날짜이고 그 날짜가 든 주(월~일)를 센다. 없으면 지난주, 아직 시작하지 않은 주·형식 오류는 400 `100101` → `{week_start, ref_date, week_complete, attribution_final, attribution_final_date, excluded_accounts{excluded_list, test, withdrawn}, total{…}, guilds[{…}]}`. 길드별 길드원·새 길드원·활동 길드원·7일/30일 출석·31일+ 재방문·주간 포인트·길드 미션 완료(그 주·30일)·데려온 가입과 전체 한 줄(사람은 중복 없이). 제외 목록·테스트 계정·탈퇴한 사람은 모든 값에서 빼고 뺀 수를 `excluded_accounts` 로 싣는다. 비율은 0~1 소수 넷째 자리, 분모 0 이면 null. `week_complete: false` 면 끝나지 않은 주, `attribution_final: false` 면 데려온 가입이 아직 늘 수 있다. 스냅샷 없이 요청 때 user·guild·mission·gamification DB 를 읽으며, SQL 레포의 운영 집계 스크립트 `guild_weekly_report` 와 같은 정의·같은 숫자다. 상세 `docs/KPI_STATS.md` §3.11 | 길드 주간 성과(2026-12) |
 
 - 날짜는 ISO(`yyyy-MM-dd`), 월은 `yyyy-MM`. `from > to` 는 서로 바꿔 처리한다.
 - **파라미터 오류는 400 (LUT-616)**: `StatsRequestExceptionHandler`(statsservice 패키지 한정 `HIGHEST_PRECEDENCE` 어드바이스) 가 형식 오류·enum 허용값 밖 → `100101`, 필수 파라미터 누락 → `100102` 로 응답한다. 이게 없으면 플랫폼 `RestExceptionHandler` 의 `Exception.class` 핸들러가 500(`000500`) 으로 바꾼다(`@WebMvcTest` 슬라이스엔 플랫폼 핸들러가 없어 테스트로는 안 보임).
@@ -133,7 +148,24 @@
 | `/api/internal/tower/floors/{floorId}/npcs` | 층별 NPC(층 주민) CRUD. `GET /`(비공개 포함, 정렬 순) · `POST /` · `PUT /{npcId}` · `DELETE /{npcId}` — 이름·상태 문구(선택)·대사 목록(1개 이상, 문장마다) 5개 언어(zh 선택, LUT-918), 프로필 이미지(`/images?kind=NPC`), 자리(배경 원본 픽셀), 공개. 층당 인원 제한 없음(LUT-836 — 예전 3명 제한 `150402` 는 없앴고 번호는 다시 쓰지 않는다). 거부 **400 `1504xx`**: 자리 배경 밖 `150403`(못 읽음 `150109`) · 대사 한 문장 160자 초과 `150404`(언어와 상관없이 유니코드 글자 수, LUT-751). 층 없음 404 `150101`, NPC 없음 404 `150401`. 수정은 다음 입장 스냅샷부터. **자동 말풍선**(LUT-732): `auto_bubble`·`bubble_interval_seconds`(5~60, 등록 때 비우면 10, 수정 때 비우면 그대로). **창 이미지·이동 링크**(LUT-733): `card{image_url, link{type SHOP_ITEM\|EVENT\|SUBSCRIPTION\|PATH, target_id, path}, link_label×5(zh 선택), starts_on, ends_on}` — 수정 때 없으면 그대로, 판매 중 아님·없는 이벤트 `150405`, 잘못된 앱 경로 `150406`, 기간 역전 `150407`. **움직이는 그림**(LUT-864): `motion{sheet_url, frames[], foot_x, foot_y, content_top, height, flip, play_mode, interval_seconds}` — 수정 때 없으면 그대로, `sheet_url` 이 비면 지움, 값 관계 오류 `150416`, 업로드 API 가 발급하지 않은 시트 `150417`. **구독자 전용**(LUT-882): `subscriber_only`·`locked_lines`(대체 대사, 대사와 같은 구조·길이 규칙 150404) — 수정 때 없으면 그대로, `locked_lines: []` = 비움(입장 스냅샷이 기본 문장을 쓴다). **산책 설정·걷기 그림**(LUT-879): `walk_motion`(걷는 동안의 그림 — `motion` 과 같은 모양·같은 검사 150416·150417, `sheet_url` 이 비면 지움) · `walk{enabled, range_type RADIUS\|MASK, radius 20~400, mask_url, speed 5~150, rest_min_seconds 0~60, rest_max_seconds 1~120, art_facing LEFT\|RIGHT}` — 수정 때 없으면 그대로, `walk` 는 있으면 통째로(빠진 값은 기본값 RADIUS·90·30·4~10초·LEFT), 응답의 `walk` 는 늘 채워서 준다. 켜진 설정에서 MASK 인데 마스크 없음·쉬는 시간 최소 > 최대 400 `150419`, 마스크 비율 불일치 400 `150420`(못 읽음 `150109`). | LUT-693 · LUT-732 · LUT-733 · LUT-751 · LUT-864 · LUT-879 · LUT-882 |
 | `/api/internal/tower/npcs/{npcId}/entries` | NPC 수집함(LUT-760). `GET ?status=VISIBLE\|HIDDEN&reported&from&to&page&size`(KST 날짜, 최신 먼저, **이메일 포함** — 어드민 권한·감사 로그는 admin-service) · `GET /export`(전체, CSV 는 admin-service 가 만든다) · `PUT /{entryId}/status {status}`(숨기기/다시 공개 — 신고 3건 자동 숨김도 되살릴 수 있다) · `POST /seed {body}`(운영자 시드 글, 작성자 표시는 NPC 이름) · `DELETE /emails`(이메일 일괄 파기, 본문 유지 → `{purged_count}`). 입력 받기 **설정**은 NPC 등록·수정 요청의 `form` 객체(켬·본문 칸·문구×5(zh 선택)·최대 글자·로그인만·이메일·동의 문구·공개 방식·공개 영역 마스크 — 거부 400 `150408`·`150409`). NPC 없음 404 `150401`, 글 없음 404 `150415` | LUT-760 |
 | `/api/internal/tower` (방문객) | 탑 방문객(비로그인) 운영. `GET /visitor-reports?page&size`(최신 먼저 — 신고자·방·방문객 번호·`visitor_tag`·마지막 입장 IP·기기 ID·User-Agent·사유·신고 시점 최근 원문 JSON) · `GET /visitor-sanctions?page&size` · `POST /visitor-sanctions {target_type IP\|DEVICE, target_value, sanction_type CHAT\|ENTRY, reason?, duration_minutes?, created_by?}`(기간 없으면 해제할 때까지, ENTRY 는 채팅도 막는다) · `DELETE /visitor-sanctions/{id}`(해제, 멱등, 이력 유지). 판정은 노드마다 30초 메모(저장한 노드는 즉시). 거부 400 `150505`, 없음 404 `150506`. 어드민 패스스루·화면은 후속 | LUT-705 |
-| `/api/internal/tower/settings` | 탑 공통 설정. `GET /` · `PUT / {max_concurrent_users, npc_exposure_percent}` — 동시 접속 상한(1 이상, null = 제한 없음, 대기열 LUT-701 판정 기준) · NPC 노출 유저 비율 0~100(A/B, 기본 100, **null 이면 바꾸지 않음**, LUT-693). 캐시 없이 읽어 저장 즉시 반영 | LUT-635 · LUT-693 |
+| `/api/internal/tower/settings` | 탑 공통 설정. `GET /` · `PUT / {max_concurrent_users, npc_exposure_percent, auto_seat_floor}` — 동시 접속 상한(1 이상, null = 제한 없음, 대기열 LUT-701 판정 기준) · NPC 노출 유저 비율 0~100(A/B, 기본 100, **null 이면 바꾸지 않음**, LUT-693) · 자동 착석 지정 층(**없으면 바꾸지 않음** — 아래). 캐시 없이 읽어 저장 즉시 반영 | LUT-635 · LUT-693 · 자동 착석 지정 층(2026-12) |
+
+- **`PUT /tower/settings` 에서 "값이 없음"의 뜻은 항목마다 다르다** — 한 화면이 한 항목만 저장할 때도 `max_concurrent_users` 는 지금 값을 함께 보내야 한다.
+
+  | 항목 | 값이 없음(null·필드 없음) | 값이 있음 |
+  |---|---|---|
+  | `max_concurrent_users` | **제한 없음으로 바꾼다**(행 삭제) | 1 이상 — 그 값으로 |
+  | `npc_exposure_percent` | 그대로 | 0~100 — 그 값으로 |
+  | `auto_seat_floor` | 그대로 | 객체 — 그 안의 `floor_id` 로 바꾼다(`floor_id` null = 지정 해제) |
+
+- **자동 착석 지정 층 `auto_seat_floor`** — 미션을 시작해 탑에 자동 착석하는 유저를 한 층에 모은다. 지정이 없으면 들어갈 수 있는 공개 층 중 사람이 가장 적은 층이다(어드민 화면의 "랜덤").
+  - 요청: `"auto_seat_floor": {"floor_id": 12}` = 그 층으로 지정(층 **ID** — 층 번호는 바뀔 수 있다. 비공개 층도 받는다) · `"auto_seat_floor": {"floor_id": null}` = 지정 해제 · 필드가 없거나 `"auto_seat_floor": null` = 그대로(이 필드를 모르는 구 어드민의 저장이 지정을 지우지 않는다).
+    `floor_id` 밖의 값은 무시하므로 조회 응답의 객체를 그대로 되돌려 보내도 된다. **패스스루 DTO 는 이 객체를 기본값으로 채우지 말 것** — 빈 객체 `{}` 는 `floor_id` 가 없어 지정 해제다.
+  - 응답(`GET`·`PUT` 같음): `"auto_seat_floor": {"floor_id": 12, "floor_number": 1, "floor_name": "시작의 정원", "is_public": true}` 또는 `null`(지정 없음). `floor_name` 은 한국어 이름, `floor_number` 는 지금 번호.
+    **`is_public: false`** = 지정은 남아 있지만 지금은 쓰이지 않는다(비공개 층에는 자동 착석하지 않는다 — 다시 공개하면 쓰인다). 화면이 이 값으로 경고한다.
+  - 거절: `floor_id` 가 0 이하 → 400(요청 검증) · 없는 층 → **400 `150701`**(`error.tower.setting.auto_seat_floor_not_found`, 같은 요청의 다른 값도 저장하지 않는다).
+  - 층 삭제(`DELETE /tower/floors/{id}`)는 그 층이 지정 층이어도 막지 않고 **지정을 함께 지운다**. 층을 비공개로 바꾸는 수정은 지정을 지우지 않는다.
+  - 쓰이는 곳은 "미션 시작 → 자동 착석" 하나다. 지정 층에 들어갈 수 없는 유저(입장 레벨 부족)는 자동 착석을 건너뛰지 않고 사람이 가장 적은 층에 앉는다. 지정 층의 방이 다 차면 같은 층에 새 방을 연다(다른 층으로 넘기지 않는다). 직접 입장·방 이동·대기열·복귀는 이 값을 보지 않는다.
 
 ### 역방향 — MVP → Admin (`AdminInternalFeignClient`)
 

@@ -9,6 +9,7 @@ import io.pinkspider.leveluptogethermvp.feedservice.domain.enums.FeedVisibility;
 import io.pinkspider.leveluptogethermvp.missionservice.application.DailyMissionInstanceService;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.DailyMissionInstanceResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.MissionExecutionResponse;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.dto.TowerSeatResponse;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ExecutionStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -131,6 +132,33 @@ class PinnedMissionExecutionStrategyTest {
                         testMissionId, testUserId, testDate, note, feedVisibility);
         assertThat(response).isNotNull();
         assertThat(response.getStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+    }
+
+    @Test
+    @DisplayName("completeExecution은 완료 결과의 탑 자리(tower_seat)를 응답에 싣는다")
+    void completeExecution_keepsTowerSeat() {
+        // given — 탑에 앉아 있던 고정 미션의 완료 결과
+        TowerSeatResponse seat = new TowerSeatResponse(2, true, 3);
+        DailyMissionInstanceResponse completed =
+                DailyMissionInstanceResponse.builder()
+                        .id(1L)
+                        .missionId(testMissionId)
+                        .userId(testUserId)
+                        .instanceDate(testDate)
+                        .status(ExecutionStatus.COMPLETED)
+                        .towerSeat(seat)
+                        .build();
+        when(dailyMissionInstanceService.completeInstanceByMission(
+                        testMissionId, testUserId, testDate, null, FeedVisibility.PUBLIC))
+                .thenReturn(completed);
+
+        // when
+        MissionExecutionResponse response =
+                strategy.completeExecution(
+                        testMissionId, testUserId, testDate, null, FeedVisibility.PUBLIC);
+
+        // then
+        assertThat(response.getTowerSeat()).isEqualTo(seat);
     }
 
     @Test

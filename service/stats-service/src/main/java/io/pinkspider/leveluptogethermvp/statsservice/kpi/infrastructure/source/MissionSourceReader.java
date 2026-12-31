@@ -1,6 +1,7 @@
 package io.pinkspider.leveluptogethermvp.statsservice.kpi.infrastructure.source;
 
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.ExcludedUsers;
+import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.GuildWeeklyCompletions;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.MissionCompletedGroup;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.MissionCreatedGroup;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.MissionDailyCounts;
@@ -147,6 +148,65 @@ public class MissionSourceReader {
                     + " AND d.completed_at < :to AND p.user_id NOT IN (:excluded)"
                     + ") t GROUP BY t.user_id";
 
+    /**
+     * LUT-1000: 길드 주간 성과 5/6 — (유저, 길드)당 그 주·기준일까지 30일의 미션 완료 수. 운영 집계 스크립트(SQL 레포 {@code
+     * guild_weekly_report/05_mission_db_completions.sql})를 그대로 옮겼다 — 바뀐 곳은 psql 변수 대신 바인딩 값({@code
+     * :weekStart}, 기준 주의 월요일)뿐이다. 고칠 때는 그 파일과 함께 고칠 것(같은 DB·같은 주면 같은 숫자여야 한다).
+     *
+     * <p>완료의 정의는 {@link #COUNT_COMPLETIONS} 와 같다(일반 + 고정 미션의 COMPLETED, 완료 시각 기준). 길드 미션 = {@code
+     * mission.type = 'GUILD'}, 길드는 {@code mission.guild_id}(문자열). {@code guild_id} 가 비어 있는 줄은 길드
+     * 미션이 아닌 미션의 합이다. 지운 미션의 기록도 센다. <b>제외 유저를 SQL 에서 빼지 않는다</b> — 합치는 쪽({@code
+     * GuildWeeklyCalculator})이 테스트 계정·탈퇴한 사람과 함께 한 곳에서 뺀다.
+     */
+    static final String GUILD_WEEKLY_COMPLETIONS =
+            """
+WITH params AS (
+    SELECT (d.week_start::timestamp AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'UTC'
+               AS week_from_utc,
+           ((d.week_start + 7)::timestamp AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'UTC'
+               AS week_to_utc,
+           ((d.week_start - 23)::timestamp AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'UTC'
+               AS d30_from_utc
+      FROM (SELECT CAST(:weekStart AS date) AS week_start) d
+),
+completed AS (
+    SELECT mp.user_id,
+           CASE WHEN m.type = 'GUILD' THEN m.guild_id END AS guild_id,
+           e.completed_at,
+           COALESCE(e.is_auto_completed, FALSE) AS auto_completed
+      FROM mission_execution e
+      JOIN mission_participant mp ON mp.id = e.participant_id
+      JOIN mission m ON m.id = mp.mission_id
+     CROSS JOIN params p
+     WHERE e.status = 'COMPLETED'
+       AND e.completed_at >= p.d30_from_utc
+       AND e.completed_at < p.week_to_utc
+    UNION ALL
+    SELECT mp.user_id,
+           CASE WHEN m.type = 'GUILD' THEN m.guild_id END,
+           i.completed_at,
+           COALESCE(i.is_auto_completed, FALSE)
+      FROM daily_mission_instance i
+      JOIN mission_participant mp ON mp.id = i.participant_id
+      JOIN mission m ON m.id = mp.mission_id
+     CROSS JOIN params p
+     WHERE i.status = 'COMPLETED'
+       AND i.completed_at >= p.d30_from_utc
+       AND i.completed_at < p.week_to_utc
+)
+SELECT c.user_id,
+       c.guild_id,
+       COUNT(*) FILTER (WHERE c.completed_at >= p.week_from_utc) AS week_completions,
+       COUNT(*) FILTER (WHERE c.completed_at >= p.week_from_utc AND c.auto_completed)
+           AS week_auto_completions,
+       COUNT(*) AS d30_completions,
+       COUNT(*) FILTER (WHERE c.auto_completed) AS d30_auto_completions
+  FROM completed c
+ CROSS JOIN params p
+ GROUP BY c.user_id, c.guild_id
+ ORDER BY c.guild_id NULLS FIRST, c.user_id
+""";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public MissionSourceReader(NamedParameterJdbcTemplate jdbc) {
@@ -233,6 +293,23 @@ public class MissionSourceReader {
                                 rs.getInt("completions"),
                                 rs.getLong("timer_minutes"),
                                 rs.getObject("last_completed_at", LocalDateTime.class)));
+    }
+
+    /**
+     * LUT-1000: 기준 주(월요일 {@code weekStart}, KST)와 기준일까지 30일의 (유저, 길드)별 완료 수 — 길드 미션이 아니면 길드가 null
+     */
+    public List<GuildWeeklyCompletions> findGuildWeeklyCompletions(LocalDate weekStart) {
+        return jdbc.query(
+                GUILD_WEEKLY_COMPLETIONS,
+                Map.of("weekStart", weekStart),
+                (rs, i) ->
+                        new GuildWeeklyCompletions(
+                                rs.getString("user_id"),
+                                rs.getString("guild_id"),
+                                rs.getInt("week_completions"),
+                                rs.getInt("week_auto_completions"),
+                                rs.getInt("d30_completions"),
+                                rs.getInt("d30_auto_completions")));
     }
 
     private static Map<String, Object> range(

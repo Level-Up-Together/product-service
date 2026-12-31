@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import io.pinkspider.global.facade.dto.SeasonDto;
 import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
-import io.pinkspider.global.facade.dto.SeasonMvpPlayerDto;
 import io.pinkspider.leveluptogethermvp.userservice.home.api.dto.MvpGuildResponse;
 import io.pinkspider.leveluptogethermvp.userservice.home.api.dto.TodayPlayerResponse;
 import java.util.List;
@@ -30,8 +29,11 @@ public class HomeMvpDataResponse {
     /** 현재 시즌 정보 (null이면 활성 시즌 없음) */
     private SeasonDto currentSeason;
 
-    /** 시즌 MVP 유저 랭킹 (시즌 기간 EXP 획득 기준) */
-    private List<SeasonMvpPlayerDto> seasonMvpPlayers;
+    /**
+     * 시즌 MVP 유저 랭킹 (시즌 기간 EXP 획득 기준). LUT-1037: 파사드 DTO(SeasonMvpPlayerDto)와 같은 모양에 구독자 여부 {@code
+     * is_subscriber} 를 더한 BFF 응답.
+     */
+    private List<BffSeasonPlayerResponse> seasonMvpPlayers;
 
     /** 시즌 MVP 길드 랭킹 (시즌 기간 EXP 획득 기준) */
     private List<SeasonMvpGuildDto> seasonMvpGuilds;

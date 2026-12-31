@@ -6,6 +6,7 @@ import io.pinkspider.leveluptogethermvp.userservice.preference.domain.dto.UserUi
 import io.pinkspider.leveluptogethermvp.userservice.preference.domain.dto.UserUiPreferenceResponse;
 import io.pinkspider.leveluptogethermvp.userservice.preference.domain.entity.UserUiPreference;
 import io.pinkspider.leveluptogethermvp.userservice.preference.infrastructure.UserUiPreferenceRepository;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -27,6 +28,18 @@ public class UserUiPreferenceService {
 
     /** LUT-877: 접어 둔 길드 묶음 상한 — 컬럼(1000자) 안에 들어가게 */
     static final int MAX_COLLAPSED_GUILDS = 50;
+
+    /** 레벨업 구독 권유의 "나중에" 횟수 상한 — 웹은 2 이상인지만 본다. 터무니없는 값이 저장되지 않게 맞춘다 */
+    static final int MAX_SUBSCRIPTION_OFFER_DISMISS_COUNT = 9_999;
+
+    /** 레벨로 받는 가장 큰 값 — 이보다 크면 레벨이 아닌 값으로 보고 뺀다 (다섯 자리) */
+    static final long MAX_SUBSCRIPTION_OFFER_LEVEL = 99_999L;
+
+    /**
+     * 권유한 레벨 목록 상한 — 레벨 1000 까지 10 단위로 다 권유해도 100개쯤이다. 다섯 자리 × 300개 + 쉼표 = 1,799자라 컬럼(2000자) 안에
+     * 들어간다.
+     */
+    static final int MAX_SUBSCRIPTION_OFFER_LEVELS = 300;
 
     /** 조회는 행을 만들지 않는다 — 나의 미션 진입마다 호출되므로 순수 읽기 유지 */
     public UserUiPreferenceResponse getPreferences(String userId) {
@@ -75,8 +88,49 @@ public class UserUiPreferenceService {
         if (request.getAutoTranslate() != null) {
             preference.setAutoTranslate(request.getAutoTranslate());
         }
+        // 레벨업 구독 권유 기록 — 판정은 웹이 하고 서버는 계정 기준으로 저장만 한다. 숫자·시각은 보낸 값으로, 목록은 통째로 바꾼다
+        if (request.getSubscriptionOfferDismissCount() != null) {
+            preference.setSubscriptionOfferDismissCount(
+                    clampDismissCount(request.getSubscriptionOfferDismissCount()));
+        }
+        if (request.getSubscriptionOfferLastAutoAt() != null) {
+            preference.setSubscriptionOfferLastAutoAt(
+                    request.getSubscriptionOfferLastAutoAt().truncatedTo(ChronoUnit.SECONDS));
+        }
+        if (request.getSubscriptionOfferShownLevels() != null) {
+            preference.setSubscriptionOfferShownLevels(
+                    sanitizeOfferLevels(request.getSubscriptionOfferShownLevels()));
+        }
         log.info("UI 환경설정 수정: userId={}", userId);
         return UserUiPreferenceResponse.from(preference);
+    }
+
+    /**
+     * "나중에" 횟수 — 범위 밖 값을 거절하지 않고 맞춘다(음수 → 0, 상한 초과 → 상한). 이 저장은 화면 흐름 뒤에서 조용히 돌기 때문에, 값 하나로 저장 전체를
+     * 400 으로 끊지 않는다.
+     */
+    private int clampDismissCount(long requested) {
+        return (int) Math.max(0L, Math.min(requested, MAX_SUBSCRIPTION_OFFER_DISMISS_COUNT));
+    }
+
+    /**
+     * 권유한 레벨 목록 — 레벨로 볼 수 없는 값(null·0 이하·{@link #MAX_SUBSCRIPTION_OFFER_LEVEL} 초과)과 중복을 빼고 오름차순으로
+     * 둔다. {@link #MAX_SUBSCRIPTION_OFFER_LEVELS} 개를 넘으면 <b>높은 레벨 쪽</b>을 남긴다 — 레벨은 올라가기만 하므로 낮은 레벨의
+     * 기록은 다시 쓰이지 않는다. 거절하지 않고 다듬는다.
+     */
+    private List<Long> sanitizeOfferLevels(List<Long> requested) {
+        List<Long> levels =
+                requested.stream()
+                        .filter(
+                                level ->
+                                        level != null
+                                                && level > 0
+                                                && level <= MAX_SUBSCRIPTION_OFFER_LEVEL)
+                        .distinct()
+                        .sorted()
+                        .collect(Collectors.toCollection(ArrayList::new));
+        int overflow = levels.size() - MAX_SUBSCRIPTION_OFFER_LEVELS;
+        return overflow > 0 ? new ArrayList<>(levels.subList(overflow, levels.size())) : levels;
     }
 
     /**

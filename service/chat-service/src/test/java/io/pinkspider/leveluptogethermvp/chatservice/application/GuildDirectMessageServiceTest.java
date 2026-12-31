@@ -894,6 +894,142 @@ class GuildDirectMessageServiceTest {
     }
 
     @Nested
+    @DisplayName("LUT-1037 상대방 구독자 여부(other_user_is_subscriber) 테스트")
+    class OtherUserSubscriberTest {
+
+        private static final String USER_ID_3 = "user-ccc";
+
+        /** USER_ID_1 의 대화방 둘(상대 USER_ID_2 · USER_ID_3)이 보이는 대화 목록 준비 */
+        private void givenTwoVisibleConversations() {
+            GuildDirectConversation second =
+                    GuildDirectConversation.create(1L, USER_ID_1, USER_ID_3);
+            setId(second, GuildDirectConversation.class, 2L);
+            List<String> others = List.of(USER_ID_2, USER_ID_3);
+
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(conversationRepository.findAllByGuildIdAndUserId(1L, USER_ID_1))
+                    .thenReturn(List.of(testConversation, second));
+            when(guildQueryFacadeService.getActiveMemberUserIds(1L))
+                    .thenReturn(List.of(USER_ID_1, USER_ID_2, USER_ID_3));
+            when(userQueryFacadeService.getActiveUserIds(others)).thenReturn(others);
+            when(userQueryFacadeService.getUserProfiles(others)).thenReturn(java.util.Map.of());
+        }
+
+        /** USER_ID_1 ↔ USER_ID_2 대화방 조회(이미 있는 방) 준비 */
+        private void givenExistingConversation() {
+            when(guildQueryFacadeService.guildExists(1L)).thenReturn(true);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_2)).thenReturn(true);
+            when(userQueryFacadeService.getActiveUserIds(List.of(USER_ID_2)))
+                    .thenReturn(List.of(USER_ID_2));
+            when(conversationRepository.findConversationIncludingInactive(1L, USER_ID_1, USER_ID_2))
+                    .thenReturn(Optional.of(testConversation));
+            when(userQueryFacadeService.getUserProfile(USER_ID_2))
+                    .thenReturn(
+                            new UserProfileInfo(USER_ID_2, NICKNAME_2, null, 1, null, null, null));
+        }
+
+        @Test
+        @DisplayName("대화 목록: 상대가 구독자면 true, 아니면 false — 구독 조회는 상대 전체로 한 번")
+        void getConversations_setsOtherUserIsSubscriber_withSingleBatchLookup() {
+            // given
+            givenTwoVisibleConversations();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(USER_ID_2, USER_ID_3)))
+                    .thenReturn(java.util.Set.of(USER_ID_3));
+
+            // when
+            List<DirectConversationResponse> result = dmService.getConversations(1L, USER_ID_1);
+
+            // then
+            assertThat(result)
+                    .extracting(DirectConversationResponse::getOtherUserId)
+                    .containsExactly(USER_ID_2, USER_ID_3);
+            assertThat(result)
+                    .extracting(DirectConversationResponse::getOtherUserIsSubscriber)
+                    .containsExactly(false, true);
+            // 대화방마다 부르지 않는다
+            verify(gamificationQueryFacadeService, org.mockito.Mockito.times(1))
+                    .getSubscribedUserIds(List.of(USER_ID_2, USER_ID_3));
+            verify(gamificationQueryFacadeService, never()).isSubscriptionEntitled(anyString());
+        }
+
+        @Test
+        @DisplayName("대화 목록: 구독 조회가 실패해도 목록은 정상 반환되고 false 다")
+        void getConversations_subscriberLookupFails_keepsFalse() {
+            // given
+            givenTwoVisibleConversations();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(USER_ID_2, USER_ID_3)))
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            List<DirectConversationResponse> result = dmService.getConversations(1L, USER_ID_1);
+
+            // then
+            assertThat(result).hasSize(2);
+            assertThat(result)
+                    .extracting(DirectConversationResponse::getOtherUserIsSubscriber)
+                    .containsExactly(false, false);
+        }
+
+        @Test
+        @DisplayName("대화 목록: 보이는 대화가 없으면 구독 조회를 하지 않는다")
+        void getConversations_noVisibleConversations_skipsSubscriberLookup() {
+            // given - 상대가 길드를 떠나 목록에서 빠진다
+            when(guildQueryFacadeService.isActiveMember(1L, USER_ID_1)).thenReturn(true);
+            when(conversationRepository.findAllByGuildIdAndUserId(1L, USER_ID_1))
+                    .thenReturn(List.of(testConversation));
+            when(guildQueryFacadeService.getActiveMemberUserIds(1L)).thenReturn(List.of(USER_ID_1));
+            when(userQueryFacadeService.getActiveUserIds(List.of(USER_ID_2)))
+                    .thenReturn(List.of(USER_ID_2));
+
+            // when
+            List<DirectConversationResponse> result = dmService.getConversations(1L, USER_ID_1);
+
+            // then
+            assertThat(result).isEmpty();
+            verify(gamificationQueryFacadeService, never()).getSubscribedUserIds(any());
+        }
+
+        @Test
+        @DisplayName("대화방 조회/생성: 상대가 구독자면 true (구독 조회는 한 번)")
+        void getOrCreateConversation_subscriber_true() {
+            // given
+            givenExistingConversation();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(USER_ID_2)))
+                    .thenReturn(java.util.Set.of(USER_ID_2));
+
+            // when
+            DirectConversationResponse result =
+                    dmService.getOrCreateConversation(1L, USER_ID_1, USER_ID_2);
+
+            // then
+            assertThat(result.getOtherUserIsSubscriber()).isTrue();
+            verify(gamificationQueryFacadeService).getSubscribedUserIds(List.of(USER_ID_2));
+        }
+
+        @Test
+        @DisplayName("대화방 조회/생성: 구독자가 아니거나 구독 조회가 실패하면 false 이고 대화방은 정상 반환된다")
+        void getOrCreateConversation_nonSubscriberOrLookupFails_false() {
+            // given - 첫 조회는 비구독자, 두 번째 조회는 조회 실패
+            givenExistingConversation();
+            when(gamificationQueryFacadeService.getSubscribedUserIds(List.of(USER_ID_2)))
+                    .thenReturn(java.util.Set.of())
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            DirectConversationResponse nonSubscriber =
+                    dmService.getOrCreateConversation(1L, USER_ID_1, USER_ID_2);
+            DirectConversationResponse lookupFailed =
+                    dmService.getOrCreateConversation(1L, USER_ID_1, USER_ID_2);
+
+            // then
+            assertThat(nonSubscriber.getOtherUserIsSubscriber()).isFalse();
+            assertThat(lookupFailed.getOtherUserIsSubscriber()).isFalse();
+            assertThat(lookupFailed.getOtherUserNickname()).isEqualTo(NICKNAME_2);
+        }
+    }
+
+    @Nested
     @DisplayName("대화 생성/조회 테스트")
     class GetOrCreateConversationTest {
 

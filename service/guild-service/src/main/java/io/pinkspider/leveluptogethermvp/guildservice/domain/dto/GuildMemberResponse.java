@@ -47,6 +47,9 @@ public class GuildMemberResponse {
     // LUT-424: 장착 아이템 타입·희귀도 (썸네일 등급 표식용). 미장착이면 빈 배열.
     @Setter @Builder.Default private List<EquippedItemRarityDto> equippedItemRarities = List.of();
 
+    // LUT-1037: 구독자 여부 (썸네일 테두리용) — 구독 권한(활성·체험·유예 기간)이 있으면 true. 조회 실패·미조회 경로는 false.
+    @Setter @Builder.Default private Boolean isSubscriber = false;
+
     public static GuildMemberResponse from(GuildMember member) {
         return GuildMemberResponse.builder()
                 .id(member.getId())

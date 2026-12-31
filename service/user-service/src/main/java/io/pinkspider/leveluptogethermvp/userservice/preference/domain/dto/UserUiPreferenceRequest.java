@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.userservice.preference.domain.dto;
 
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -35,4 +36,22 @@ public class UserUiPreferenceRequest {
 
     /** LUT-893: 자동 번역 — 사용자 글의 번역문을 기본으로 보여 줄지 (null=변경 없음) */
     private Boolean autoTranslate;
+
+    /**
+     * 레벨업 구독 권유 — 구독 화면의 "나중에" 를 누른 횟수. null=변경 없음, 보낸 값으로 바꾼다. 범위 밖 값은 거절하지 않고 맞춘다(음수 → 0, 상한 초과 →
+     * 상한).
+     */
+    private Long subscriptionOfferDismissCount;
+
+    /**
+     * 레벨업 구독 권유 — 마지막으로 구독 화면에 자동 이동한 시각. UTC, 시간대 표시 없이({@code 2026-12-18T01:23:45}, 끝의 {@code Z}
+     * 는 받는다). null=변경 없음(지울 수 없다). 초 아래는 버리고 저장한다.
+     */
+    private LocalDateTime subscriptionOfferLastAutoAt;
+
+    /**
+     * 레벨업 구독 권유 — 이미 권유한 레벨 목록. null=변경 없음, 빈 배열=없음. 통째로 바꾼다. 레벨로 볼 수 없는 값(null·0 이하·상한 초과)과 중복은 빼고
+     * 오름차순으로 저장한다.
+     */
+    private List<Long> subscriptionOfferShownLevels;
 }

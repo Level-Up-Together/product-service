@@ -329,8 +329,10 @@ public class GuildExperienceService {
         guild.setCurrentLevel(Math.max(1, newLevel));
         guild.setCurrentPoint(Math.max(0, totalPoint - cumulativeForLevel));
 
-        // LUT-526: 최대 정원 = 기본 인원(10) + (길드 레벨 - 1). 레벨당 +1, 관리자 per-level 설정보다 공식 우선.
-        guild.updateMaxMembersByLevel(Guild.maxMembersForLevel(guild.getCurrentLevel()));
+        // LUT-526: 레벨 정원 = 기본 인원(10) + (길드 레벨 - 1). 레벨당 +1, 관리자 per-level 설정보다 공식 우선.
+        // LUT-962: 정원 = 레벨 정원 + 추가 정원(어드민이 길드마다 정한 값) — 레벨이 올라도 추가 정원은 그대로 얹는다.
+        // 위의 강등하지 않는 두 경로는 레벨이 그대로라 정원도 손대지 않는다(다시 판정한 낮은 레벨로 정원을 줄이지 않는다).
+        guild.recalculateMaxMembers();
     }
 
     private GuildExperienceResponse getGuildExperienceInfo(Guild guild) {

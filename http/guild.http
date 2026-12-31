@@ -353,3 +353,21 @@ Accept: application/json
 DELETE {{baseUrl}}/api/v1/guilds/1/posts/1/comments/1
 Authorization: Bearer {{accessToken}}
 Accept: application/json
+
+### ==========================================================
+### [Internal] 길드 추가 정원 설정 — admin-service 패스스루 대상
+### 로컬은 internal api key 미설정(fail-open)이라 X-Internal-Api-Key 헤더 불필요
+### 정원 = 레벨 정원(10 + (길드 레벨 - 1)) + 추가 정원. 거절: 404 040101 · 400 040102(범위 밖) · 400 040103(길드원 수보다 작은 정원)
+### ==========================================================
+PATCH {{baseUrl}}/api/internal/guilds/1/extra-max-members
+Content-Type: application/json
+Accept: application/json
+Accept-Language: ko
+
+{
+  "extra_max_members": 40
+}
+
+### 길드 상세 (어드민) — extra_max_members · level_max_members 포함
+GET {{baseUrl}}/api/internal/guilds/1
+Accept: application/json

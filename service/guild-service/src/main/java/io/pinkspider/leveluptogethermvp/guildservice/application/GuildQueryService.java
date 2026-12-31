@@ -25,6 +25,7 @@ import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildReposit
 import io.pinkspider.leveluptogethermvp.supportservice.report.application.ReportService;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -483,6 +484,20 @@ public class GuildQueryService {
         }
         Map<String, List<EquippedItemRarityDto>> equippedItemRarityMap = itemRarityMap;
 
+        // 구독자 여부 배치 조회 (LUT-1037: 썸네일 테두리용 — 피드·프로필과 같은 판정, 실패 시 false 유지)
+        Set<String> subscribedIds;
+        try {
+            subscribedIds =
+                    activeMemberUserIds.isEmpty()
+                            ? Collections.emptySet()
+                            : gamificationQueryFacadeService.getSubscribedUserIds(
+                                    activeMemberUserIds);
+        } catch (Exception e) {
+            log.warn("구독자 여부 배치 조회 실패: guildId={}, error={}", guildId, e.getMessage());
+            subscribedIds = Collections.emptySet();
+        }
+        Set<String> subscribedMemberIds = subscribedIds;
+
         // 멤버 정보에 사용자 정보 추가
         return members.stream()
                 .map(
@@ -513,6 +528,8 @@ public class GuildQueryService {
                             response.setEquippedItemRarities(
                                     equippedItemRarityMap.getOrDefault(
                                             member.getUserId(), List.of()));
+                            response.setIsSubscriber(
+                                    subscribedMemberIds.contains(member.getUserId()));
                             return response;
                         })
                 .toList();

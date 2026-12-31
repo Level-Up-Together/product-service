@@ -322,6 +322,11 @@ public class MissionCompletionSaga {
             if (ctx.getExpDeducted() > 0) {
                 response.setExpDeducted(ctx.getExpDeducted());
             }
+            boolean leveledUp = ctx.isLeveledUp();
+            response.setLeveledUp(leveledUp);
+            if (leveledUp) {
+                response.setNewLevel(ctx.getUserLevelAfter());
+            }
             return response;
         }
         return null;
@@ -342,6 +347,11 @@ public class MissionCompletionSaga {
             }
             if (ctx.getExpDeducted() > 0) {
                 response.setExpDeducted(ctx.getExpDeducted());
+            }
+            boolean leveledUp = ctx.isLeveledUp();
+            response.setLeveledUp(leveledUp);
+            if (leveledUp) {
+                response.setNewLevel(ctx.getUserLevelAfter());
             }
             return response;
         }

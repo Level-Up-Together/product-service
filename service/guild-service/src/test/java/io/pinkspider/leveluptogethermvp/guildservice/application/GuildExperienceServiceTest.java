@@ -201,6 +201,108 @@ class GuildExperienceServiceTest {
         }
 
         @Test
+        @DisplayName("LUT-962: 레벨이 올라도 추가 정원은 유지된다 — 정원 = 새 레벨 정원 + 추가 정원")
+        void addExperience_levelUpKeepsExtraMaxMembers() {
+            testGuild.changeExtraMaxMembers(40); // 레벨 1: 10 + 40 = 50
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildLevelConfigCacheService.getAllLevelConfigs())
+                    .thenReturn(List.of(level1Config, level2Config));
+            when(guildLevelConfigCacheService.getLevelConfigByLevel(2)).thenReturn(level2Config);
+            when(historyRepository.save(any(GuildExperienceHistory.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+            when(guildPointService.accruePoints(any(Guild.class), any(), anyInt()))
+                    .thenAnswer(
+                            inv -> {
+                                Guild g = inv.getArgument(0);
+                                g.addPoint(30);
+                                return 30;
+                            });
+
+            guildExperienceService.addExperience(
+                    1L, 60, GuildExpSourceType.GUILD_MISSION_EXECUTION, 1L, testUserId, "미션 완료 보상");
+
+            assertThat(testGuild.getCurrentLevel()).isEqualTo(2);
+            assertThat(testGuild.getExtraMaxMembers()).isEqualTo(40);
+            assertThat(testGuild.getMaxMembers()).isEqualTo(51); // 레벨 2 정원 11 + 추가 40
+        }
+
+        @Test
+        @DisplayName("LUT-962: 레벨이 그대로인 경험치 적립도 추가 정원을 지우지 않는다 (정원을 레벨 정원으로 덮어쓰지 않는다)")
+        void addExperience_withoutLevelUpKeepsExtraMaxMembers() {
+            testGuild.changeExtraMaxMembers(5); // 레벨 1: 10 + 5 = 15
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildLevelConfigCacheService.getAllLevelConfigs())
+                    .thenReturn(List.of(level1Config, level2Config));
+            when(guildLevelConfigCacheService.getLevelConfigByLevel(anyInt()))
+                    .thenReturn(level1Config);
+            when(historyRepository.save(any(GuildExperienceHistory.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            guildExperienceService.addExperience(
+                    1L, 10, GuildExpSourceType.ADMIN_GRANT, null, testUserId, "운영 지급");
+
+            assertThat(testGuild.getCurrentLevel()).isEqualTo(1);
+            assertThat(testGuild.getExtraMaxMembers()).isEqualTo(5);
+            assertThat(testGuild.getMaxMembers()).isEqualTo(15);
+        }
+
+        @Test
+        @DisplayName("LUT-962: 강등하지 않는 경로(재판정 레벨이 낮음)에서도 정원은 지금 레벨 정원 + 추가 정원 그대로다")
+        void addExperience_noDemotionKeepsMaxMembersWithExtra() {
+            // 레벨 2(정원 11) + 추가 40 = 51 인 길드. 어드민이 레벨 2 기준을 50 으로 올려 재판정 결과가 레벨 1 이다.
+            testGuild.setCurrentLevel(2);
+            testGuild.setCurrentPoint(0);
+            testGuild.setTotalPoint(30);
+            testGuild.changeExtraMaxMembers(40);
+            GuildLevelConfig raisedL2 =
+                    GuildLevelConfig.builder()
+                            .level(2)
+                            .requiredPoint(50)
+                            .cumulativePoint(50)
+                            .maxMembers(30)
+                            .build();
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildLevelConfigCacheService.getAllLevelConfigs())
+                    .thenReturn(List.of(level1Config, raisedL2));
+            when(guildLevelConfigCacheService.getLevelConfigByLevel(anyInt()))
+                    .thenReturn(level1Config);
+            when(historyRepository.save(any(GuildExperienceHistory.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            guildExperienceService.addExperience(
+                    1L, 10, GuildExpSourceType.GUILD_MISSION_EXECUTION, 1L, testUserId, "미션 완료 보상");
+
+            assertThat(testGuild.getCurrentLevel()).isEqualTo(2);
+            assertThat(testGuild.getExtraMaxMembers()).isEqualTo(40);
+            // 재판정한 레벨 1 의 정원(10 + 40 = 50)으로 줄이지 않는다
+            assertThat(testGuild.getMaxMembers()).isEqualTo(51);
+        }
+
+        @Test
+        @DisplayName("LUT-962: 설정 캐시가 스테일해 레벨을 유지하는 경로에서도 정원(레벨 정원 + 추가 정원)은 그대로다")
+        void addExperience_staleConfigKeepsMaxMembersWithExtra() {
+            testGuild.setCurrentLevel(3);
+            testGuild.setCurrentPoint(57);
+            testGuild.setTotalPoint(147);
+            testGuild.changeExtraMaxMembers(20); // 레벨 3 정원 12 + 20 = 32
+            GuildLevelConfig staleL1 =
+                    GuildLevelConfig.builder().level(1).requiredExp(0).cumulativeExp(0).build();
+            when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));
+            when(guildLevelConfigCacheService.getAllLevelConfigs()).thenReturn(List.of(staleL1));
+            when(guildLevelConfigCacheService.getLevelConfigByLevel(anyInt()))
+                    .thenReturn(level1Config);
+            when(historyRepository.save(any(GuildExperienceHistory.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            guildExperienceService.addExperience(
+                    1L, 28, GuildExpSourceType.GUILD_MISSION_EXECUTION, 1L, testUserId, "미션 완료 보상");
+
+            assertThat(testGuild.getCurrentLevel()).isEqualTo(3);
+            assertThat(testGuild.getExtraMaxMembers()).isEqualTo(20);
+            assertThat(testGuild.getMaxMembers()).isEqualTo(32);
+        }
+
+        @Test
         @DisplayName("상위 레벨 설정이 없으면 레벨이 더 오르지 않는다")
         void addExperience_noHigherConfigStaysLevel1() {
             when(guildRepository.findByIdAndIsActiveTrue(1L)).thenReturn(Optional.of(testGuild));

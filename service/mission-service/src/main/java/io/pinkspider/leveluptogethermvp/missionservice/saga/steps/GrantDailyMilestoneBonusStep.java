@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.missionservice.saga.steps;
 
 import io.pinkspider.global.enums.ExpSourceType;
 import io.pinkspider.global.facade.GamificationQueryFacade;
+import io.pinkspider.global.facade.dto.UserExperienceDto;
 import io.pinkspider.global.saga.SagaStep;
 import io.pinkspider.global.saga.SagaStepResult;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.policy.MissionExpPolicy;
@@ -55,14 +56,20 @@ public class GrantDailyMilestoneBonusStep implements SagaStep<MissionCompletionC
         int milestone = context.getMilestoneCount();
 
         try {
-            gamificationQueryFacade.addExperience(
-                    userId,
-                    bonus,
-                    ExpSourceType.DAILY_MISSION_MILESTONE,
-                    (long) milestone,
-                    description(milestone),
-                    null,
-                    MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+            UserExperienceDto granted =
+                    gamificationQueryFacade.addExperience(
+                            userId,
+                            bonus,
+                            ExpSourceType.DAILY_MISSION_MILESTONE,
+                            (long) milestone,
+                            description(milestone),
+                            null,
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+            // 보너스로 레벨이 오를 수 있다 — 완료 응답의 레벨업 판정이 보너스까지 반영하게 지급 뒤 레벨을 고친다.
+            // 결과에 레벨이 없으면 미션 경험치 지급 Step 이 남긴 값을 그대로 둔다.
+            if (granted != null && granted.currentLevel() != null) {
+                context.setUserLevelAfter(granted.currentLevel());
+            }
 
             log.info(
                     "Daily milestone bonus granted: userId={}, milestone={}, exp={}, pinned={}",

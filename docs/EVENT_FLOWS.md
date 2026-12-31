@@ -58,7 +58,7 @@
 | 〃                            | `MissionFeedNoteChangedEvent`      | `MissionFeedEventListener`           | 수행 기록 노트 → 피드 description 동기화             |
 | 〃 · MissionExecutionCancelTxService | `MissionFeedUnsharedEvent`  | `MissionFeedEventListener`           | 피드 공유 취소 → 피드 삭제. 완료한 수행을 취소할 때도 낸다 (LUT-860) |
 | GuildMemberService·GuildInvitationService | `GuildMemberJoinedChatNotifyEvent` | `ChatEventListener`         | 채팅방 입장 알림                               |
-| GuildMemberService           | `GuildMemberLeftChatNotifyEvent`   | `ChatEventListener`                  | 채팅방 퇴장 알림 (회원 탈퇴 정리·마스터 승계 포함)            |
+| GuildMemberService           | `GuildMemberLeftChatNotifyEvent`   | `ChatEventListener`                  | 단체채팅 '길드를 떠났습니다' 메시지 — 직접 나갈 때(`leaveGuild`)만. 회원 탈퇴 정리(마스터 승계 포함)에서는 내지 않는다 — 탈퇴한 유저의 정보는 길드원에게 알리지 않는다(LUT-972: 예전엔 익명화된 닉네임으로 `탈퇴한 사용자님이 길드를 떠났습니다.` 가 쌓였다) |
 | GuildMemberService           | `GuildMemberKickedChatNotifyEvent` | `ChatEventListener`                  | 채팅방 추방 알림                               |
 | Oauth2Service·TestLoginService | `UserSignedUpEvent`              | `UserSignedUpEventListener`          | 기본 칭호 부여·장착 + 기본 아이템 지급 (LUT-296) + 성장의 새싹 지급 (LUT-607) |
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `*ProfileSnapshotEventListener` (x4) | 비정규화 프로필 동기화 — chat·guild 닉네임 / feed 닉네임·이미지·**공개 국가**(LUT-904) / mission 댓글 닉네임·이미지·레벨. 국기 설정(`PUT /api/v1/mypage/country`)도 이 이벤트를 낸다 — 발행하는 쪽은 늘 지금 공개 국가(`countryCode`, 표시를 켠 경우에만 코드)를 싣는다 |

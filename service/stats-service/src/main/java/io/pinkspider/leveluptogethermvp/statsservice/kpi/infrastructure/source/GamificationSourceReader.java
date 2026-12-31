@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.statsservice.kpi.infrastructure.source;
 
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.ExcludedUsers;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.AttendanceDay;
+import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.GuildWeeklyAttendance;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.RevenueAggregate;
 import io.pinkspider.leveluptogethermvp.statsservice.kpi.domain.dto.source.SubscriptionDailyCounts;
 import java.math.BigDecimal;
@@ -120,6 +121,32 @@ public class GamificationSourceReader {
     static final String FIND_LEVELS =
             "SELECT user_id, current_level FROM user_experience WHERE user_id IN (:ids)";
 
+    /**
+     * LUT-1000: 길드 주간 성과 6/6 — 기준일까지 30일 안에 출석한 유저 한 명당 한 줄(7일·30일 출석 날 수). 운영 집계 스크립트(SQL 레포
+     * {@code guild_weekly_report/06_gamification_db_attendance.sql})를 그대로 옮겼다 — 바뀐 곳은 psql 변수 대신
+     * 바인딩 값({@code :weekStart}, 기준 주의 월요일)뿐이다. 고칠 때는 그 파일과 함께 고칠 것(같은 DB·같은 주면 같은 숫자여야 한다).
+     *
+     * <p>{@code attendance_date} 는 유저 시간대의 날짜이고 KPI 출석 지표처럼 그대로 KST 날짜와 비교한다. <b>제외 유저를 SQL 에서 빼지
+     * 않는다</b>({@link #EXCLUDE_USERS} 없음) — 출석은 이미 뺄 계정을 뺀 길드원과 겹치는지만 보므로 합치는 쪽({@code
+     * GuildWeeklyCalculator})에서 빠진다.
+     */
+    static final String GUILD_WEEKLY_ATTENDANCE =
+            """
+            WITH params AS (
+                SELECT d.week_start + 6 AS ref_date
+                  FROM (SELECT CAST(:weekStart AS date) AS week_start) d
+            )
+            SELECT a.user_id,
+                   COUNT(*) FILTER (WHERE a.attendance_date >= p.ref_date - 6) AS days_7d,
+                   COUNT(*) AS days_30d
+              FROM attendance_record a
+             CROSS JOIN params p
+             WHERE a.attendance_date >= p.ref_date - 29
+               AND a.attendance_date <= p.ref_date
+             GROUP BY a.user_id
+             ORDER BY a.user_id
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public GamificationSourceReader(NamedParameterJdbcTemplate jdbc) {
@@ -227,6 +254,18 @@ public class GamificationSourceReader {
                     }
                 });
         return levels;
+    }
+
+    /** LUT-1000: 기준 주(월요일 {@code weekStart}, KST)의 일요일까지 30일 안에 출석한 유저별 7일·30일 출석 날 수 */
+    public List<GuildWeeklyAttendance> findGuildWeeklyAttendance(LocalDate weekStart) {
+        return jdbc.query(
+                GUILD_WEEKLY_ATTENDANCE,
+                Map.of("weekStart", weekStart),
+                (rs, i) ->
+                        new GuildWeeklyAttendance(
+                                rs.getString("user_id"),
+                                rs.getInt("days_7d"),
+                                rs.getInt("days_30d")));
     }
 
     private Map<String, BigDecimal> amountsByCurrency(String sql, Map<String, Object> params) {

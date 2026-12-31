@@ -26,6 +26,7 @@ import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
 import io.pinkspider.global.facade.dto.SeasonMvpPlayerDto;
 import io.pinkspider.global.facade.dto.SeasonMyRankingDto;
 import io.pinkspider.global.facade.dto.SeasonRankRewardDto;
+import io.pinkspider.leveluptogethermvp.bffservice.api.dto.BffSeasonPlayerResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.SeasonDetailResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.exception.SeasonNotFoundException;
 import io.pinkspider.leveluptogethermvp.bffservice.application.BffSeasonService;
@@ -132,21 +133,24 @@ class BffSeasonControllerTest {
                         "https://example.com/items/golden-wings.png"));
     }
 
-    private SeasonMvpPlayerDto createMockPlayerRankingDto(int rank) {
-        return new SeasonMvpPlayerDto(
-                "user-" + rank,
-                "플레이어" + rank,
-                "https://example.com/profile" + rank + ".jpg",
-                10 + rank,
-                "모험가",
-                TitleRarity.RARE,
-                null,
-                null,
-                null,
-                null,
-                10000L - (rank * 100L),
-                rank,
-                List.of(new EquippedItemRarityDto("HEAD", TitleRarity.EPIC)));
+    /** LUT-1037: 1위만 구독자 — is_subscriber 가 true·false 둘 다 문서 예시에 나오게 */
+    private BffSeasonPlayerResponse createMockPlayerRankingDto(int rank) {
+        return BffSeasonPlayerResponse.of(
+                new SeasonMvpPlayerDto(
+                        "user-" + rank,
+                        "플레이어" + rank,
+                        "https://example.com/profile" + rank + ".jpg",
+                        10 + rank,
+                        "모험가",
+                        TitleRarity.RARE,
+                        null,
+                        null,
+                        null,
+                        null,
+                        10000L - (rank * 100L),
+                        rank,
+                        List.of(new EquippedItemRarityDto("HEAD", TitleRarity.EPIC))),
+                rank == 1);
     }
 
     private SeasonMvpGuildDto createMockGuildRankingDto(int rank) {
@@ -611,6 +615,16 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("오른쪽 칭호 등급")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.player_rankings[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.player_rankings[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
@@ -1199,6 +1213,16 @@ class BffSeasonControllerTest {
                                                                         .type(JsonFieldType.STRING)
                                                                         .description("오른쪽 칭호 등급")
                                                                         .optional(),
+                                                                fieldWithPath(
+                                                                                "value.player_rankings[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
                                                                 fieldWithPath(
                                                                                 "value.player_rankings[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)

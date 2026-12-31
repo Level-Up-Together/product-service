@@ -134,6 +134,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 | attendance_dau, ATTENDANCE 리텐션, 미션, 미션 통계(LUT-790) | X | **O** (`user_id NOT IN`, 미션 생성은 `creator_id NOT IN`) | — |
 | 구독, 결제 유저, 매출(일별) | X | **O** (`user_id NOT IN`) | **O** (LUT-666) |
 | 코호트 매출 | X | O (모수에서 빠짐 — 매출 SQL 은 `user_id IN (:ids)` 기준) | **O** |
+| 길드 주간 성과(§3.11) | O | O — SQL 이 아니라 계산(`GuildWeeklyCalculator`)에서 뺀다. **탈퇴한 사람·user_db 에 없는 ID 도 뺀다** | — |
 
 - 테스트 로그인(`/api/test/**`) 호출 자체는 수집에서 빠진다. 하지만 그 토큰으로 이후 보낸 `/api/**` 요청은 DAU 에 들어간다. 그래서 봇·테스트 계정은 `excluded-user-ids` 에 등록해야 DAU 에서 빠진다.
 - LUT-678 전에는 `excluded-user-ids` 가 DAU·REQUEST 리텐션에만 걸려 팀 계정이 가입·코호트·출석·미션·구독·매출에 그대로 들어갔다. 지금은 `ExcludedUsers`(`kpi/domain`) 가 모든 리더 SQL 에 `NOT IN (:excluded)` 로 들어간다 — 빈 목록은 `IN ()` 문법 오류를 피하려고 센티널 `__none__` 하나를 바인딩한다. 새 리더 쿼리를 추가하면 제외 조건을 붙이고 각 `*SourceReaderTest` 의 목록 가드에 넣을 것.
@@ -263,6 +264,72 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - **헤더 없는 기본 언어 사용자도 센다**(분모): 기본 언어 밖 언어 비율 = 그 언어 users ÷ total_users.
 - 쿼리는 JPQL(`UserDailyLanguageRepository`)이고 app `UserDailyLanguageQueryIntegrationTest`(H2)가 실제로 돌린다.
 
+### 3.11 길드 주간 성과 (`statsservice/guildstats`)
+
+어드민 길드 주간 성과 화면이 읽는다. 길드별 새 길드원·활동 길드원·재방문·길드 미션 완료·데려온 가입을 KST 한 주(월~일)로 센다. 스냅샷·캐시·표 없이 요청 때 DB 4곳(user_db·guild_db·mission_db·gamification_db)을 읽어 계산한다.
+
+**운영 집계 스크립트와 같은 숫자다.** 이 숫자는 원래 SQL 레포 `queries/utils/psql/guild_weekly_report/`(LUT-961 — 화면이 없어 셸에서 돌리던 스크립트)만 낼 수 있었고, 이 API 는 그 스크립트를 그대로 옮긴 것이다. 값의 정의는 그 스크립트가 기준이고, 같은 DB·같은 주면 두 쪽의 숫자가 같아야 한다.
+
+| 스크립트 | product-service |
+|---|---|
+| `01_user_db_users.sql` ~ `06_gamification_db_attendance.sql` (DB 마다 SELECT 하나) | 원천 리더의 `GUILD_WEEKLY_*` 상수 6개 — `UserSourceReader`(유저) · `GuildSourceReader`(길드·가입 행·포인트) · `MissionSourceReader`(완료) · `GamificationSourceReader`(출석). 바뀐 곳은 psql 변수 대신 바인딩 값(`CAST(:weekStart AS date)`)뿐 |
+| `merge_guild_weekly.py` (여섯 결과를 유저 ID·길드 ID 로 합친다) | `GuildWeeklyCalculator` — 스프링·DB 에 기대지 않는 순수 계산 |
+| 기준 주 계산·끝나지 않은 주 안내(`guild_weekly_report.sh`) | `GuildWeeklyPeriod` |
+
+- **한쪽을 고치면 다른 쪽도 함께 고친다.** `GuildWeeklyGoldenTest` 가 같은 원천으로 스크립트가 만든 CSV 2개(`service/stats-service/src/test/resources/fixture/statsservice/guildweekly/`)와 응답의 모든 칸을 견준다.
+- SQL 6개는 PostgreSQL 전용 문법(`AT TIME ZONE`·`FILTER`·`to_char`)이라 H2 로 돌릴 수 없다. SQL 을 고치면 그 견본 폴더의 `seed/` 로 로컬 PostgreSQL 을 띄워 원본 `.sql` 파일과 결과를 견준다(방법은 폴더의 README).
+- 응답의 칸은 스크립트 CSV 2개의 칸(`week_start`·`ref_date` 는 맨 위로)에 `current_level` 을 더한 것이다.
+
+**기준 주** — `week`(KST 날짜, 선택)가 든 주의 월요일 00:00 ~ 다음 월요일 00:00(KST). 기준일(`ref_date`) = 그 주 일요일. 날짜 칸이 아닌 시각 칸은 SQL 안에서 UTC 구간으로 바꿔 견준다(§3.3 과 같은 경계).
+
+- `week` 가 없으면 **지난주**(오늘(KST)이 든 주의 바로 앞 주). 그 주의 월요일이 오늘 뒤면 400 `100101`(아직 시작하지 않은 주). 오늘이 든 주는 받는다.
+- `week_complete` = 오늘(KST) > 기준일. false 면 끝나지 않은 주라 값이 계속 바뀐다.
+- `attribution_final` = 오늘(KST) > 기준일 + 7일. 데려온 가입은 가입 뒤 7일이 지나야 굳으므로 그 전에는 다시 조회할 때 늘 수 있다. `attribution_final_date` = 기준일 + 8일(더 늘지 않는 첫 날).
+
+**뺄 계정** — 모든 값의 분자·분모에서 뺀다(`total_point` 만 예외 — 저장된 누적 값 그대로다). SQL 에서 빼지 않고 계산 한 곳에서 뺀다. 뺀 수를 응답에 싣기 때문이다.
+
+| 뺄 까닭 | 판정 | `excluded_accounts` |
+|---|---|---|
+| user_db 에 없는 ID | 완전 삭제됐거나 기준일 뒤에 가입 | (세지 않는다) |
+| 제외 목록 | `app.stats.activity.excluded-user-ids` | `excluded_list` |
+| 테스트 계정 | `users.provider = 'test'` | `test` |
+| 탈퇴한 사람 | `withdrawn_at` 이 있거나 `status = 'WITHDRAWN'` — **조회 시점 기준** | `withdrawn` |
+
+- 여러 까닭에 걸리는 계정은 표의 위쪽 까닭 하나로만 센다. `excluded_accounts` 는 기준일까지 가입한 유저 중 뺀 수이고, `total.eligible_users`(대상 유저) = 기준일까지 가입한 유저 − 뺀 수다.
+- 조회 시점에 탈퇴한 사람을 빼는 것은 이 집계만의 규칙이다 — KPI 스냅샷·미션 통계(§3.4)는 탈퇴 여부로 빼지 않는다.
+
+**길드별 값** (`guilds[]` — 활성 길드(`guild.is_active = TRUE`) 중 기준일 끝까지 만들어진 길드, 길드 번호 순. 정지된 길드는 `banned: true` 로 표에 남는다)
+
+| 필드 | 정의 |
+|---|---|
+| `members` | 길드원 — 기준일 끝에 그 길드에 든 사람. `guild_member`: `joined_at` < 기준일 끝 AND (`status = 'ACTIVE'` 또는 `left_at` ≥ 기준일 끝) |
+| `new_members` | 길드원 중 `joined_at` 이 그 주 안인 사람. 그 주에 들었다가 그 주에 떠난 사람은 빠진다 |
+| `active_members` | 길드원 중 그 주에 미션을 1번 이상 완료한 사람(**개인 미션 포함**). 완료는 KPI `mission_completions` 와 같은 정의(일반 + 고정 미션의 COMPLETED, 완료 시각 기준) |
+| `attended_7d`·`attended_30d` | 길드원 중 기준일까지 7일(= 그 주)·30일 안에 출석(`attendance_record.attendance_date`)한 사람. 출석 날짜는 유저 시간대 날짜를 그대로 KST 날짜와 견준다(§3.3) |
+| `old_members`·`old_members_back_30d` | 가입한 지 31일이 넘은 길드원(`users.created_at` 의 KST 날짜 ≤ 기준일 − 31일)과, 그중 기준일까지 30일 안에 출석한 사람. 30일 창에 가입일이 들지 않아 새로 가입한 사람의 첫 방문이 빠진다 |
+| `week_points` | 그 주(`point_date` 월~일) `guild_member_daily_point.points` 합 — 뺄 계정 제외, 길드원이 아닌 사람이 쌓은 몫 포함 |
+| `total_point`·`current_level` | `guild.total_point`·`guild.current_level` — **조회 시점 값**(지난 주를 조회해도 지금 값) |
+| `guild_mission_completions`·`guild_mission_users`·`guild_mission_auto_completions` | 그 주에 그 길드의 길드 미션(`mission.type = 'GUILD'`, `mission.guild_id`)을 완료한 수 · 완료한 사람 수 · 그중 4시간 자동 종료. 지금은 길드를 떠난 사람·길드원이 아닌 사람의 완료도 센다. 지운 미션의 기록도 센다 |
+| `…_30d` | 같은 세 값을 기준일까지 30일(기준일 − 29 ~ 기준일)로 센 것 |
+| `attributed_signups` | 데려온 가입 — 그 주에 가입한 사람 중, **가입 뒤 7일 안에 든 첫 길드**가 이 길드인 사람. 첫 길드 = `guild_member.created_at` 이 가장 이른 행(같으면 길드 번호가 작은 쪽). 정확히 7일이면 세지 않는다 |
+| 비율(`*_rate`) | 0~1, 소수 넷째 자리. 분모는 `members`(31일+ 재방문만 `old_members`), 분모가 0 이면 null |
+
+- 데려온 가입에서 세지 않는 사람: 그 길드를 직접 만든 사람(가입 행이 길드 생성 뒤 1분 안에 만들어졌다) · 첫 길드가 표에 없는 사람(해체된 길드, 기준 주 뒤에 만들어진 길드). 나중에 든 다른 길드로 넘기지 않는다.
+- `guild_member` 는 (길드, 유저)당 한 행이고 다시 가입하면 `joined_at` 이 새 시각으로 바뀐다(`created_at` 은 그대로). 그래서 다시 가입한 사람은 그 주의 새 길드원으로 세어지고, 기준일 뒤에 떠났다가 다시 가입한 사람은 지난 주를 다시 조회할 때 길드원에서 빠진다(드문 경우). 첫 길드는 바뀌지 않는 `created_at` 으로 찾는다.
+
+**전체 한 줄** (`total`) — 사람은 중복 없이 센다(두 길드에 든 사람은 한 명). `memberships` 만 가입 건수(길드별 길드원 수의 합)다.
+
+- `guild_join_rate` = 길드원 ÷ 대상 유저. `weekly_active_guild_members` = 길드에 들어 있고 그 주에 미션을 완료한 사람.
+- `guild_mission_guilds`(`_30d`) = 길드 미션 완료가 있는 길드 수. 표에 없는 길드(해체 등)의 길드 미션 완료·포인트는 전체에 넣지 않는다.
+- `week_signups` = 그 주에 가입한 사람(뺄 계정 제외), `attributed_signups` = 길드별 값의 합.
+
+**알아 둘 것**
+
+- 지난 주를 다시 조회하면 값이 조금 달라질 수 있다. 탈퇴·길드 해체·길드 미션 수행 취소가 조회 시점 기준으로 반영되기 때문이다(해체된 길드는 해체 시각이 없어 표에서 통째로 빠진다).
+- 비율의 반올림은 스크립트의 `"%.4f" % (part / whole)` 와 같다(`GuildWeeklyRates`) — 나눈 값(double)을 넷째 자리로 반올림하되 정확히 가운데인 값은 짝수 쪽으로 보낸다(1/32 = 0.03125 → 0.0312). 분수를 그대로 올림 반올림하면 넷째 자리가 스크립트와 1 어긋나는 값이 생긴다.
+- `guild_name` 은 저장된 이름 그대로다(유저가 쓴 글). 스크립트는 CSV 에 쓸 때 수식으로 읽히는 첫 글자·제어 문자를 다듬지만 API 는 다듬지 않는다 — CSV 로 내보내는 화면이 다듬는다.
+- 유저 전원과 길드 가입 행 전부를 읽으므로 유저 수에 비례해 느려진다. 느려지면 그때 스냅샷을 둔다.
+
 ## 4. 내부 API (`X-Internal-Api-Key`)
 
 모든 날짜는 ISO `yyyy-MM-dd`, 월은 `yyyy-MM` 이다. 조회 API 는 from>to 면 바꿔서 처리한다. 응답은 전역 snake_case 다. 어드민은 admin-service `MvpKpiFeignClient` 로 `/api/admin/kpi/*`(`KPI_READ`, rebuild 는 `KPI_MANAGE`)에 그대로 패스스루한다.
@@ -280,6 +347,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 | `GET /api/internal/mission-stats/summary` (LUT-790) | `from`, `to` | `{from, to, created{total, deleted, pinned, regular}, completions{total, auto_completed, users, avg_per_user}, completion_rate{scheduled, completed, rate}, daily[{date, created, completed, scheduled, scheduled_completed, completion_rate}], by_type[], by_mode[], by_category[]}` — 분류 행 `{key, name, name_en, created, completed, scheduled, scheduled_completed, completion_rate}`, §3.9 |
 | `GET /api/internal/kpi/languages` (LUT-900) | `from`, `to` | `{from, to, data_since, total_users, languages[{language, users, share, avg_dau, ui_language}], daily[{date, language, users}]}` — §3.10 |
 | `GET /api/internal/mission-stats/users` (LUT-790) | `from`, `to`, `page`(0부터, 기본 0), `size`(1~100, 기본 20), `sort`(기본 `completions,desc`), `keyword` | `{from, to, keyword, sort, page, size, total_users, total_pages, distribution[{bucket, min, max, users}], users[{user_id, nickname, level, withdrawn, completions, timer_minutes, last_completed_date}]}` — §3.9 |
+| `GET /api/internal/guild-stats/weekly` | `week`(선택 — 기준 주 안의 KST 날짜, 없으면 지난주) | `{week_start, ref_date, week_complete, attribution_final, attribution_final_date, excluded_accounts{excluded_list, test, withdrawn}, total{…25개}, guilds[{guild_id, guild_name, banned, current_level, members, …}]}` — 필드 전체와 정의는 §3.11 |
 
 **파라미터 오류는 400** (LUT-616, `statsservice/api/exception/StatsRequestExceptionHandler`)
 
@@ -287,7 +355,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 |---|---|---|
 | `MethodArgumentTypeMismatchException`: 날짜·월 형식 오류, enum 허용값 밖 | `100101` | `error.stats.param.invalid` (파라미터명, 기대 형식 `yyyy-MM-dd`/`yyyy-MM`/enum 목록) |
 | `MissingServletRequestParameterException`: 필수 파라미터 누락 | `100102` | `error.stats.param.missing` (파라미터명) |
-| `StatsInvalidParamException`: 문자열 파라미터 허용값 밖 (`range=5w` 등, LUT-779 · 미션 통계 기간 400일 초과·`page`·`size`·`sort`, LUT-790 · 언어별 사용자 수 기간 400일 초과, LUT-900) | `100101` | `error.stats.param.invalid` (파라미터명, 허용값 목록) |
+| `StatsInvalidParamException`: 문자열 파라미터 허용값 밖 (`range=5w` 등, LUT-779 · 미션 통계 기간 400일 초과·`page`·`size`·`sort`, LUT-790 · 언어별 사용자 수 기간 400일 초과, LUT-900 · 길드 주간 성과의 아직 시작하지 않은 주) | `100101` | `error.stats.param.invalid` (파라미터명, 허용값 목록) |
 
 - 플랫폼 `RestExceptionHandler` 의 `@ExceptionHandler(Exception.class)` 가 Spring 기본 400 보다 먼저 잡아 500 `000500` 을 낸다. 그래서 `@RestControllerAdvice(basePackages = "...statsservice")` + `@Order(HIGHEST_PRECEDENCE)` 로 가로챈다. 다른 서비스 응답은 영향이 없다(LUT-577 미션 어드바이스와 같은 구조).
 - `@WebMvcTest` 슬라이스에는 플랫폼 핸들러가 없으므로, 테스트만으로는 500 이 보이지 않는다.

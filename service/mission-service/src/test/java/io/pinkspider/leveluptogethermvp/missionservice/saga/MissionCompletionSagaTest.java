@@ -845,6 +845,199 @@ class MissionCompletionSagaTest {
     }
 
     @Nested
+    @DisplayName("완료 응답의 레벨업 정보 (leveled_up · new_level)")
+    class LevelUpResponseTest {
+
+        /** 미션 경험치 지급 Step 이 전후 레벨을 남기는 일반 미션 흐름 */
+        private void stubRegularFlow(
+                Integer levelBefore, Integer levelAfterMission, boolean markMilestone) {
+            when(loadMissionDataStep.execute(any(MissionCompletionContext.class)))
+                    .thenAnswer(
+                            invocation -> {
+                                MissionCompletionContext ctx = invocation.getArgument(0);
+                                ctx.setExecution(execution);
+                                ctx.setParticipant(participant);
+                                ctx.setMission(mission);
+                                return SagaStepResult.success("데이터 로드 성공");
+                            });
+            when(completeExecutionStep.execute(any(MissionCompletionContext.class)))
+                    .thenAnswer(
+                            invocation -> {
+                                MissionCompletionContext ctx = invocation.getArgument(0);
+                                ctx.setUserExpEarned(10);
+                                if (markMilestone) {
+                                    ctx.markDailyMilestone(3);
+                                }
+                                return SagaStepResult.success("완료 처리 성공");
+                            });
+            when(grantUserExperienceStep.execute(any(MissionCompletionContext.class)))
+                    .thenAnswer(
+                            invocation -> {
+                                MissionCompletionContext ctx = invocation.getArgument(0);
+                                ctx.setUserLevelBefore(levelBefore);
+                                ctx.setUserLevelAfter(levelAfterMission);
+                                return SagaStepResult.success("경험치 지급 성공");
+                            });
+            when(updateParticipantProgressStep.execute(any(MissionCompletionContext.class)))
+                    .thenReturn(SagaStepResult.success("진행도 업데이트 성공"));
+            when(updateUserStatsStep.execute(any(MissionCompletionContext.class)))
+                    .thenReturn(SagaStepResult.success("통계 업데이트 성공"));
+            when(createFeedFromMissionStep.execute(any(MissionCompletionContext.class)))
+                    .thenReturn(SagaStepResult.success("피드 생성 스킵"));
+        }
+
+        private MissionExecutionResponse completeRegular() {
+            return missionCompletionSaga.toResponse(
+                    missionCompletionSaga.execute(EXECUTION_ID, TEST_USER_ID, null));
+        }
+
+        @Test
+        @DisplayName("이번 완료로 레벨이 오르면 leveled_up=true, new_level=새 레벨")
+        void regular_leveledUp() {
+            stubRegularFlow(1, 2, false);
+
+            MissionExecutionResponse response = completeRegular();
+
+            assertThat(response.getLeveledUp()).isTrue();
+            assertThat(response.getNewLevel()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("한 번에 두 레벨 이상 오르면 new_level 은 최종 레벨이다")
+        void regular_multiLevel_finalLevel() {
+            stubRegularFlow(1, 3, false);
+
+            MissionExecutionResponse response = completeRegular();
+
+            assertThat(response.getLeveledUp()).isTrue();
+            assertThat(response.getNewLevel()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("레벨이 그대로면 leveled_up=false 이고 new_level 은 싣지 않는다")
+        void regular_notLeveledUp() {
+            stubRegularFlow(2, 2, false);
+
+            MissionExecutionResponse response = completeRegular();
+
+            assertThat(response.getLeveledUp()).isFalse();
+            assertThat(response.getNewLevel()).isNull();
+        }
+
+        @Test
+        @DisplayName("미션 경험치로는 그대로였어도 일일 마일스톤 보너스로 오르면 leveled_up=true")
+        void regular_milestoneBonusLevelsUp() {
+            stubRegularFlow(1, 1, true);
+            when(grantDailyMilestoneBonusStep.execute(any(MissionCompletionContext.class)))
+                    .thenAnswer(
+                            invocation -> {
+                                MissionCompletionContext ctx = invocation.getArgument(0);
+                                ctx.setUserLevelAfter(2);
+                                return SagaStepResult.success("마일스톤 보너스 지급");
+                            });
+
+            MissionExecutionResponse response = completeRegular();
+
+            assertThat(response.getMilestoneBonusExp()).isEqualTo(20);
+            assertThat(response.getLeveledUp()).isTrue();
+            assertThat(response.getNewLevel()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("전후 레벨을 알 수 없어도 완료 응답은 만들어진다 — leveled_up=false")
+        void regular_levelUnknown_stillResponds() {
+            stubRegularFlow(1, null, false);
+
+            MissionExecutionResponse response = completeRegular();
+
+            assertThat(response).isNotNull();
+            assertThat(response.getId()).isEqualTo(EXECUTION_ID);
+            assertThat(response.getLeveledUp()).isFalse();
+            assertThat(response.getNewLevel()).isNull();
+        }
+
+        @Test
+        @DisplayName("고정 미션 완료 결과도 같은 값을 싣고, MissionExecutionResponse 로 옮겨도 남는다")
+        void pinned_leveledUpAndNot() {
+            // given
+            Mission pinnedMission =
+                    Mission.builder()
+                            .title("매일 운동")
+                            .description("운동하기")
+                            .creatorId(TEST_USER_ID)
+                            .status(MissionStatus.IN_PROGRESS)
+                            .visibility(MissionVisibility.PRIVATE)
+                            .type(MissionType.PERSONAL)
+                            .expPerCompletion(50)
+                            .isPinned(true)
+                            .build();
+            setId(pinnedMission, 10L);
+            MissionParticipant pinnedParticipant =
+                    MissionParticipant.builder()
+                            .mission(pinnedMission)
+                            .userId(TEST_USER_ID)
+                            .status(ParticipantStatus.ACCEPTED)
+                            .build();
+            setId(pinnedParticipant, 10L);
+            DailyMissionInstance instance =
+                    DailyMissionInstance.createFrom(pinnedParticipant, LocalDate.now());
+            setId(instance, INSTANCE_ID);
+
+            when(loadPinnedMissionDataStep.execute(any(MissionCompletionContext.class)))
+                    .thenAnswer(
+                            invocation -> {
+                                MissionCompletionContext ctx = invocation.getArgument(0);
+                                ctx.setInstance(instance);
+                                ctx.setParticipant(pinnedParticipant);
+                                ctx.setMission(pinnedMission);
+                                ctx.setUserExpEarned(50);
+                                return SagaStepResult.success("데이터 로드 성공");
+                            });
+            when(completePinnedInstanceStep.execute(any()))
+                    .thenReturn(SagaStepResult.success("완료"));
+            // 첫 완료는 4 → 5 로 오르고, 두 번째 완료는 5 그대로다
+            java.util.concurrent.atomic.AtomicInteger levelBefore =
+                    new java.util.concurrent.atomic.AtomicInteger(4);
+            when(grantUserExperienceStep.execute(any(MissionCompletionContext.class)))
+                    .thenAnswer(
+                            invocation -> {
+                                MissionCompletionContext ctx = invocation.getArgument(0);
+                                ctx.setUserLevelBefore(levelBefore.getAndSet(5));
+                                ctx.setUserLevelAfter(5);
+                                return SagaStepResult.success("경험치");
+                            });
+            when(updateUserStatsStep.execute(any())).thenReturn(SagaStepResult.success("통계"));
+            when(createFeedFromMissionStep.execute(any())).thenReturn(SagaStepResult.success("피드"));
+            when(createNextPinnedInstanceStep.execute(any()))
+                    .thenReturn(SagaStepResult.success("다음"));
+
+            // when
+            var leveled =
+                    missionCompletionSaga.toPinnedResponse(
+                            missionCompletionSaga.executePinned(INSTANCE_ID, TEST_USER_ID, null));
+            var same =
+                    missionCompletionSaga.toPinnedResponse(
+                            missionCompletionSaga.executePinned(INSTANCE_ID, TEST_USER_ID, null));
+
+            // then
+            assertThat(leveled.getLeveledUp()).isTrue();
+            assertThat(leveled.getNewLevel()).isEqualTo(5);
+            assertThat(same.getLeveledUp()).isFalse();
+            assertThat(same.getNewLevel()).isNull();
+
+            // 완료 API 는 고정 미션 결과를 MissionExecutionResponse 로 옮겨 내린다
+            MissionExecutionResponse converted =
+                    MissionExecutionResponse.fromDailyInstance(leveled);
+            assertThat(converted.getLeveledUp()).isTrue();
+            assertThat(converted.getNewLevel()).isEqualTo(5);
+            MissionExecutionResponse convertedSame =
+                    MissionExecutionResponse.fromDailyInstance(same);
+            assertThat(convertedSame.getLeveledUp()).isFalse();
+            assertThat(convertedSame.getNewLevel()).isNull();
+        }
+    }
+
+    @Nested
     @DisplayName("LUT-632 탑 연동")
     class TowerIntegrationTest {
 

@@ -382,6 +382,16 @@ class HomeControllerTest {
                                                                         .type(JsonFieldType.NUMBER)
                                                                         .description("순위"),
                                                                 fieldWithPath(
+                                                                                "value[].is_subscriber")
+                                                                        .type(JsonFieldType.BOOLEAN)
+                                                                        .description(
+                                                                                "구독자 여부 — 구독"
+                                                                                    + " 권한(활성·체험·유예"
+                                                                                    + " 기간)이 있으면"
+                                                                                    + " true (썸네일"
+                                                                                    + " 테두리용,"
+                                                                                    + " LUT-1037)"),
+                                                                fieldWithPath(
                                                                                 "value[].equipped_item_rarities")
                                                                         .type(JsonFieldType.ARRAY)
                                                                         .description(

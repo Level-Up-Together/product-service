@@ -21,7 +21,7 @@ allowed-tools: Agent, Read, Write, Grep, Glob, Bash
 
 `.claude/agents/` 디렉토리의 기존 에이전트를 참고한다.
 
-### 기존 에이전트 목록 (21개)
+### 기존 에이전트 목록 (23개)
 
 | 에이전트 | 용도 | model | tools 특징 |
 |---------|------|-------|-----------|
@@ -46,6 +46,8 @@ allowed-tools: Agent, Read, Write, Grep, Glob, Bash
 | `tech-doc-writer` | 기술 문서(ADR·런북·docs·CLAUDE.md) 작성·현행화 (maxTurns 60) | inherit | Read,Write,Edit,Grep,Glob,Bash (문서만 수정) |
 | `business-advisor` | 사업 관점 판단(매출·리텐션·유입·비용·위험) — 우선순위·가격·KPI 해석 권고 (maxTurns 40) | inherit | Read,Grep,Glob,Bash,WebSearch,WebFetch (읽기 전용, DB 없음) |
 | `product-planner` | 기획서 초안·티켓 분해·빠진 경우 찾기 (maxTurns 50) | inherit | Read,Grep,Glob,Bash,WebSearch,WebFetch (읽기 전용, Jira·Notion 쓰기 없음) |
+| `nextjs-expert` | Next.js 웹(level-up-together-frontend) 티켓 구현 — 5개 언어·하이드레이션·앱 브릿지·테스트·실제 브라우저 확인까지 (maxTurns 120) | inherit | Read,Write,Edit,Grep,Glob,Bash (웹 레포만 수정, 커밋 안 함) |
+| `postgres-expert` | PostgreSQL SQL 작성·검토 — Flyway 마이그레이션·데이터 보정 SQL 과 적용 스크립트·쿼리 튜닝, 로컬 임시 PostgreSQL 리허설 (maxTurns 60) | inherit | Read,Write,Edit,Grep,Glob,Bash + dev DB MCP 9개(읽기 전용, 운영 DB 없음, 적용·커밋 안 함) |
 
 ### 작업 로그 분석 (`prompt_log/claude_log_*.log`)
 

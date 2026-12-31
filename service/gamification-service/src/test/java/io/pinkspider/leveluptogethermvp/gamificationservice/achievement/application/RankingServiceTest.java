@@ -33,6 +33,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserE
 import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserStatsRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure.UserTitleRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.application.UserItemService;
+import io.pinkspider.leveluptogethermvp.gamificationservice.subscription.application.SubscriptionService;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
 import java.util.Collections;
 import java.util.List;
@@ -73,6 +74,8 @@ class RankingServiceTest {
     @Mock private UserItemService userItemService;
 
     @Mock private GuildQueryFacade guildQueryFacade;
+
+    @Mock private SubscriptionService subscriptionService;
 
     @InjectMocks private RankingService rankingService;
 
@@ -1162,6 +1165,276 @@ class RankingServiceTest {
 
             // then
             assertThat(result.getEquippedTitleName()).isEqualTo("용감한 전사");
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-1037 구독자 여부(is_subscriber) 테스트")
+    class SubscriberFlagTest {
+
+        private static final java.time.LocalDateTime NOW =
+                java.time.LocalDateTime.of(2026, 12, 29, 12, 0);
+
+        private InProgressMissionDto mission(long id, java.time.LocalDateTime startedAt) {
+            return new InProgressMissionDto(id, 1L, "운동", "달리기", "PUBLIC", null, startedAt);
+        }
+
+        /** user1(구독자)·user2(비구독자) 두 명이 든 전체 레벨 랭킹 */
+        private void givenLevelRankingOfTwoUsers() {
+            when(userExperienceRepository.findAllByOrderByCurrentLevelDescTotalExpDesc())
+                    .thenReturn(
+                            List.of(
+                                    createTestUserExperience(1L, "user1", 20, 5000),
+                                    createTestUserExperience(2L, "user2", 15, 3000)));
+            when(userQueryFacadeService.getActiveUserIds(List.of("user1", "user2")))
+                    .thenReturn(List.of("user1", "user2"));
+            when(userQueryFacadeService.getUserProfiles(List.of("user1", "user2")))
+                    .thenReturn(Map.of());
+        }
+
+        /** TEST_USER_ID 의 주간 내 랭킹(하단 내 랭킹)에 필요한 조회 */
+        private void givenMyWeeklyRanking() {
+            when(experienceHistoryRepository.findUserExpRankingByPeriod(any(), any()))
+                    .thenReturn(
+                            List.of(
+                                    new Object[] {"top", 1000L},
+                                    new Object[] {TEST_USER_ID, 500L}));
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of("top", TEST_USER_ID));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(new UserProfileInfo(TEST_USER_ID, "나", null, 3, null, null, null));
+            when(userTitleRepository.findEquippedTitlesByUserId(TEST_USER_ID))
+                    .thenReturn(Collections.emptyList());
+            when(userExperienceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(createTestUserExperience(1L, TEST_USER_ID, 3, 3500)));
+        }
+
+        @Test
+        @DisplayName("전체 레벨 랭킹: 구독자는 true, 아니면 false — 구독 조회는 페이지 유저 전체로 한 번")
+        void getLevelRanking_setsIsSubscriber_withSingleBatchLookup() {
+            givenLevelRankingOfTwoUsers();
+            when(subscriptionService.getEntitledUserIds(List.of("user1", "user2")))
+                    .thenReturn(Set.of("user1"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getLevelRanking(PageRequest.of(0, 10));
+
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getIsSubscriber)
+                    .containsExactly(true, false);
+            // 유저마다 부르지 않는다
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of("user1", "user2"));
+            verify(subscriptionService, never()).isEntitled(anyString());
+        }
+
+        @Test
+        @DisplayName("구독 조회가 실패해도 랭킹은 정상 반환되고 false 다")
+        void getLevelRanking_subscriberLookupFails_keepsFalse() {
+            givenLevelRankingOfTwoUsers();
+            when(subscriptionService.getEntitledUserIds(anyList()))
+                    .thenThrow(new RuntimeException("gamification-db unavailable"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getLevelRanking(PageRequest.of(0, 10));
+
+            assertThat(result.getContent()).hasSize(2);
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getIsSubscriber)
+                    .containsExactly(false, false);
+            assertThat(result.getContent().get(0).getRank()).isEqualTo(1L);
+        }
+
+        @Test
+        @DisplayName("실시간 랭킹(지금 미션 중): 구독자는 true, 아니면 false — 구독 조회는 한 번")
+        void getRealtimeRanking_setsIsSubscriber_withSingleBatchLookup() {
+            when(missionQueryFacade.findAllInProgressMissions(any()))
+                    .thenReturn(
+                            Map.of(
+                                    "user1", mission(11L, NOW.minusHours(3)),
+                                    "user2", mission(22L, NOW.minusHours(1))));
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of("user1", "user2"));
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(Map.of());
+            when(subscriptionService.getEntitledUserIds(List.of("user1", "user2")))
+                    .thenReturn(Set.of("user2"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getRealtimeRanking(PageRequest.of(0, 10), null, null);
+
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getUserId)
+                    .containsExactly("user1", "user2");
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getIsSubscriber)
+                    .containsExactly(false, true);
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of("user1", "user2"));
+        }
+
+        @Test
+        @DisplayName("주간 랭킹: 구독자는 true, 아니면 false — 구독 조회는 한 번")
+        void getWeeklyLevelRanking_setsIsSubscriber_withSingleBatchLookup() {
+            when(experienceHistoryRepository.findUserExpRankingByPeriod(any(), any()))
+                    .thenReturn(
+                            List.of(new Object[] {"user1", 800L}, new Object[] {"user2", 300L}));
+            when(userQueryFacadeService.getActiveUserIds(anyList()))
+                    .thenReturn(List.of("user1", "user2"));
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(Map.of());
+            when(subscriptionService.getEntitledUserIds(List.of("user1", "user2")))
+                    .thenReturn(Set.of("user1"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getWeeklyLevelRanking(
+                            PageRequest.of(0, 10), null, null, "Asia/Seoul");
+
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getIsSubscriber)
+                    .containsExactly(true, false);
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of("user1", "user2"));
+        }
+
+        @Test
+        @DisplayName("월간 랭킹도 같은 경로로 채운다")
+        void getMonthlyLevelRanking_setsIsSubscriber() {
+            when(experienceHistoryRepository.findUserExpRankingByPeriod(any(), any()))
+                    .thenReturn(List.<Object[]>of(new Object[] {"user1", 800L}));
+            when(userQueryFacadeService.getActiveUserIds(anyList())).thenReturn(List.of("user1"));
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(Map.of());
+            when(subscriptionService.getEntitledUserIds(List.of("user1")))
+                    .thenReturn(Set.of("user1"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getMonthlyLevelRanking(
+                            PageRequest.of(0, 10), null, null, "Asia/Seoul");
+
+            assertThat(result.getContent().get(0).getIsSubscriber()).isTrue();
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of("user1"));
+        }
+
+        @Test
+        @DisplayName("친구 랭킹: 나와 친구의 구독 여부를 한 번에 채운다")
+        void getFriendsLevelRanking_setsIsSubscriber_withSingleBatchLookup() {
+            when(userQueryFacadeService.getFriendIds("me")).thenReturn(List.of("f1", "f2"));
+            when(userQueryFacadeService.getBlockedUserIds("me")).thenReturn(List.of());
+            when(userQueryFacadeService.getActiveUserIds(List.of("f1", "f2")))
+                    .thenReturn(List.of("f1", "f2"));
+            when(userQueryFacadeService.getUserProfiles(anyList())).thenReturn(Map.of());
+            when(experienceHistoryRepository.findUserExpByPeriodAndUserIdIn(
+                            org.mockito.ArgumentMatchers.anyCollection(), any(), any()))
+                    .thenReturn(List.of(new Object[] {"f2", 900L}, new Object[] {"me", 400L}));
+            when(subscriptionService.getEntitledUserIds(List.of("f2", "me", "f1")))
+                    .thenReturn(Set.of("me", "f1"));
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getFriendsLevelRanking(
+                            "me", false, PageRequest.of(0, 20), null, "Asia/Seoul");
+
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getUserId)
+                    .containsExactly("f2", "me", "f1");
+            assertThat(result.getContent())
+                    .extracting(LevelRankingResponse::getIsSubscriber)
+                    .containsExactly(false, true, true);
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of("f2", "me", "f1"));
+        }
+
+        @Test
+        @DisplayName("하단 내 랭킹(주간): 내가 구독자면 true — 구독 조회는 나 한 명으로 한 번")
+        void getMyWeeklyLevelRanking_subscriber_true() {
+            givenMyWeeklyRanking();
+            when(subscriptionService.getEntitledUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(Set.of(TEST_USER_ID));
+
+            LevelRankingResponse result =
+                    rankingService.getMyWeeklyLevelRanking(TEST_USER_ID, null, "Asia/Seoul");
+
+            assertThat(result.getIsSubscriber()).isTrue();
+            assertThat(result.getRank()).isEqualTo(2L);
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of(TEST_USER_ID));
+        }
+
+        @Test
+        @DisplayName("하단 내 랭킹(월간): 구독자가 아니면 false, 구독 조회가 실패해도 false 이고 순위는 그대로다")
+        void getMyMonthlyLevelRanking_nonSubscriberOrLookupFails_false() {
+            givenMyWeeklyRanking();
+            when(subscriptionService.getEntitledUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(Set.of())
+                    .thenThrow(new RuntimeException("gamification-db unavailable"));
+
+            LevelRankingResponse nonSubscriber =
+                    rankingService.getMyMonthlyLevelRanking(TEST_USER_ID, null, "Asia/Seoul");
+            LevelRankingResponse lookupFailed =
+                    rankingService.getMyMonthlyLevelRanking(TEST_USER_ID, null, "Asia/Seoul");
+
+            assertThat(nonSubscriber.getIsSubscriber()).isFalse();
+            assertThat(lookupFailed.getIsSubscriber()).isFalse();
+            assertThat(lookupFailed.getRank()).isEqualTo(2L);
+        }
+
+        @Test
+        @DisplayName("내 레벨 랭킹(전체): 내가 구독자면 true")
+        void getMyLevelRanking_subscriber_true() {
+            UserExperience exp = createTestUserExperience(1L, TEST_USER_ID, 15, 5000);
+            when(userExperienceRepository.findAll()).thenReturn(List.of(exp));
+            when(userQueryFacadeService.getActiveUserIds(any())).thenReturn(List.of(TEST_USER_ID));
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(new UserProfileInfo(TEST_USER_ID, "나", null, 15, null, null, null));
+            when(userExperienceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.of(exp));
+            when(userExperienceRepository.calculateLevelRankAmongActiveUsers(
+                            eq(15), eq(5000), any()))
+                    .thenReturn(1L);
+            when(subscriptionService.getEntitledUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(Set.of(TEST_USER_ID));
+
+            LevelRankingResponse result = rankingService.getMyLevelRanking(TEST_USER_ID);
+
+            assertThat(result.getIsSubscriber()).isTrue();
+            verify(subscriptionService, times(1)).getEntitledUserIds(List.of(TEST_USER_ID));
+        }
+
+        @Test
+        @DisplayName("카테고리 랭킹·카테고리 내 랭킹도 같은 경로로 채운다")
+        void categoryRankings_setIsSubscriber() {
+            String category = "HEALTH";
+            when(experienceHistoryRepository.countUsersByCategory(category)).thenReturn(1L);
+            when(experienceHistoryRepository.findUserExpRankingByCategory(
+                            eq(category), any(Pageable.class)))
+                    .thenReturn(
+                            new PageImpl<>(
+                                    Collections.singletonList(new Object[] {TEST_USER_ID, 500L})));
+            when(userQueryFacadeService.getActiveUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(List.of(TEST_USER_ID));
+            when(userQueryFacadeService.getUserProfiles(List.of(TEST_USER_ID)))
+                    .thenReturn(Map.of());
+            when(userQueryFacadeService.getUserProfile(TEST_USER_ID))
+                    .thenReturn(new UserProfileInfo(TEST_USER_ID, "나", null, 3, null, null, null));
+            when(userTitleRepository.findEquippedTitlesByUserId(TEST_USER_ID))
+                    .thenReturn(Collections.emptyList());
+            when(userExperienceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.of(createTestUserExperience(1L, TEST_USER_ID, 3, 500)));
+            when(subscriptionService.getEntitledUserIds(List.of(TEST_USER_ID)))
+                    .thenReturn(Set.of(TEST_USER_ID));
+
+            Page<LevelRankingResponse> list =
+                    rankingService.getLevelRankingByCategory(category, PageRequest.of(0, 10));
+            LevelRankingResponse mine =
+                    rankingService.getMyLevelRankingByCategory(TEST_USER_ID, category);
+
+            assertThat(list.getContent().get(0).getIsSubscriber()).isTrue();
+            assertThat(mine.getIsSubscriber()).isTrue();
+            // 목록 한 번 + 내 랭킹 한 번
+            verify(subscriptionService, times(2)).getEntitledUserIds(List.of(TEST_USER_ID));
+        }
+
+        @Test
+        @DisplayName("랭킹이 비면 구독 조회를 하지 않는다")
+        void emptyRanking_skipsSubscriberLookup() {
+            when(missionQueryFacade.findAllInProgressMissions(any())).thenReturn(Map.of());
+
+            Page<LevelRankingResponse> result =
+                    rankingService.getRealtimeRanking(PageRequest.of(0, 10), null, null);
+
+            assertThat(result).isEmpty();
+            verifyNoInteractions(subscriptionService);
         }
     }
 

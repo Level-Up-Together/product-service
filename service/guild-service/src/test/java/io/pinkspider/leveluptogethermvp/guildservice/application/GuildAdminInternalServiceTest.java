@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import io.pinkspider.global.exception.CustomException;
 import io.pinkspider.global.facade.UserQueryFacade;
 import io.pinkspider.global.facade.dto.UserProfileInfo;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildAdminResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.admin.GuildMemberAdminResponse;
@@ -37,11 +38,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class GuildAdminInternalServiceTest {
@@ -53,6 +56,11 @@ class GuildAdminInternalServiceTest {
     @Mock private MissionCategoryService missionCategoryService;
 
     @Mock private UserQueryFacade userQueryFacadeService;
+
+    // LUT-962: 추가 정원 상한(기본 500) — 실제 설정 객체를 주입한다
+    @Spy
+    private GuildExtraMaxMembersProperties extraMaxMembersProperties =
+            new GuildExtraMaxMembersProperties();
 
     @InjectMocks private GuildAdminInternalService service;
 
@@ -317,6 +325,10 @@ class GuildAdminInternalServiceTest {
 
             // then
             assertThat(result.name()).isEqualTo("테스트 길드");
+            // LUT-962: 상세 응답에 추가 정원·레벨 정원을 싣는다 (기본 길드 = 추가 0, 레벨 1 정원 10)
+            assertThat(result.maxMembers()).isEqualTo(10);
+            assertThat(result.extraMaxMembers()).isZero();
+            assertThat(result.levelMaxMembers()).isEqualTo(10);
         }
 
         @Test
@@ -560,6 +572,185 @@ class GuildAdminInternalServiceTest {
 
             assertThatThrownBy(() -> service.toggleActive(999L))
                     .isInstanceOf(CustomException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("updateExtraMaxMembers — 길드 추가 정원 설정 (LUT-962)")
+    class UpdateExtraMaxMembersTest {
+
+        private Guild guildAtLevel(int level, int members) {
+            Guild guild = createTestGuild(1L);
+            guild.setCurrentLevel(level);
+            guild.recalculateMaxMembers();
+            when(guildRepository.findById(1L)).thenReturn(Optional.of(guild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn((long) members);
+            return guild;
+        }
+
+        private void stubSaveAndLookups(Guild guild) {
+            when(guildRepository.save(any(Guild.class))).thenReturn(guild);
+            when(missionCategoryService.getCategory(1L)).thenReturn(null);
+            when(userQueryFacadeService.getUserProfile("master-1")).thenReturn(null);
+        }
+
+        @Test
+        @DisplayName("추가 정원을 정하면 정원이 그만큼 늘어난다 — 응답에 정원·추가 정원·레벨 정원을 싣는다")
+        void increasesMaxMembers() {
+            Guild guild = guildAtLevel(3, 12); // 레벨 정원 12, 가득 참
+            when(guildRepository.save(any(Guild.class))).thenReturn(guild);
+            when(missionCategoryService.getCategory(1L))
+                    .thenReturn(
+                            MissionCategoryResponse.builder()
+                                    .id(1L)
+                                    .name("운동")
+                                    .icon("dumbbell")
+                                    .build());
+            when(userQueryFacadeService.getUserProfile("master-1"))
+                    .thenReturn(
+                            new UserProfileInfo("master-1", "마스터", null, null, null, null, null));
+
+            GuildAdminResponse result = service.updateExtraMaxMembers(1L, 40);
+
+            assertThat(guild.getExtraMaxMembers()).isEqualTo(40);
+            assertThat(guild.getMaxMembers()).isEqualTo(52);
+            assertThat(result.maxMembers()).isEqualTo(52);
+            assertThat(result.extraMaxMembers()).isEqualTo(40);
+            assertThat(result.levelMaxMembers()).isEqualTo(12);
+            assertThat(result.currentMemberCount()).isEqualTo(12);
+            assertThat(result.categoryName()).isEqualTo("운동");
+            assertThat(result.categoryIcon()).isEqualTo("dumbbell");
+            assertThat(result.masterNickname()).isEqualTo("마스터");
+            verify(guildRepository).save(guild);
+        }
+
+        @Test
+        @DisplayName("추가 정원을 줄여도 정원이 길드원 수 이상이면 받아들인다 — 정원이 길드원 수와 같아지는 경계 포함")
+        void decreasesDownToMemberCount() {
+            Guild guild = guildAtLevel(1, 15);
+            guild.changeExtraMaxMembers(40); // 정원 50
+            stubSaveAndLookups(guild);
+
+            GuildAdminResponse result = service.updateExtraMaxMembers(1L, 5); // 정원 15 = 길드원 15
+
+            assertThat(result.maxMembers()).isEqualTo(15);
+            assertThat(result.extraMaxMembers()).isEqualTo(5);
+            assertThat(result.categoryName()).isNull();
+            assertThat(result.masterNickname()).isNull();
+        }
+
+        @Test
+        @DisplayName("정원이 지금 길드원 수보다 작아지면 400 040103 — 문구 인자·세부 값으로 지금 인원을 알린다")
+        void rejectsBelowMemberCount() {
+            Guild guild = guildAtLevel(1, 15);
+            guild.changeExtraMaxMembers(40);
+
+            assertThatThrownBy(() -> service.updateExtraMaxMembers(1L, 4)) // 정원 14 < 길드원 15
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class,
+                            e -> {
+                                assertThat(e.getCode())
+                                        .isEqualTo(GuildCapacityException.BELOW_MEMBER_COUNT);
+                                assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                                assertThat(e.getMessage())
+                                        .isEqualTo(
+                                                "error.guild.extra_max_members.below_member_count");
+                                // {0} 지금 길드원 수, {1} 요청대로면 정원, {2} 가장 작은 추가 정원 — 문자열로 넘긴다
+                                assertThat(e.getMessageArgs()).containsExactly("15", "14", "5");
+                                assertThat(e.getDetail())
+                                        .isEqualTo(
+                                                Map.of(
+                                                        "current_member_count", 15,
+                                                        "level_max_members", 10,
+                                                        "requested_max_members", 14,
+                                                        "min_extra_max_members", 5));
+                            });
+
+            assertThat(guild.getExtraMaxMembers()).isEqualTo(40);
+            assertThat(guild.getMaxMembers()).isEqualTo(50);
+            verify(guildRepository, never()).save(any(Guild.class));
+        }
+
+        @Test
+        @DisplayName("길드원이 이미 레벨 정원을 넘은 길드는 0 으로 되돌릴 수 없다")
+        void rejectsResetToZeroWhenOverLevelCapacity() {
+            Guild guild = guildAtLevel(2, 30); // 레벨 정원 11
+            guild.changeExtraMaxMembers(40);
+
+            assertThatThrownBy(() -> service.updateExtraMaxMembers(1L, 0))
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class,
+                            e -> assertThat(e.getMessageArgs()).containsExactly("30", "11", "19"));
+            verify(guildRepository, never()).save(any(Guild.class));
+        }
+
+        @Test
+        @DisplayName("범위 경계: 0 과 상한(기본 500)은 받아들인다")
+        void acceptsBounds() {
+            Guild guild = guildAtLevel(1, 3);
+            stubSaveAndLookups(guild);
+
+            assertThat(service.updateExtraMaxMembers(1L, 500).maxMembers()).isEqualTo(510);
+            assertThat(service.updateExtraMaxMembers(1L, 0).maxMembers()).isEqualTo(10);
+            assertThat(guild.getExtraMaxMembers()).isZero();
+        }
+
+        @Test
+        @DisplayName("값이 비었거나 0 미만·상한 초과면 400 040102 — 길드를 읽지 않는다")
+        void rejectsOutOfRange() {
+            for (Integer invalid : new Integer[] {null, -1, 501}) {
+                assertThatThrownBy(() -> service.updateExtraMaxMembers(1L, invalid))
+                        .isInstanceOfSatisfying(
+                                GuildCapacityException.class,
+                                e -> {
+                                    assertThat(e.getCode())
+                                            .isEqualTo(GuildCapacityException.EXTRA_OUT_OF_RANGE);
+                                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                                    assertThat(e.getMessage())
+                                            .isEqualTo(
+                                                    "error.guild.extra_max_members.out_of_range");
+                                    assertThat(e.getMessageArgs()).containsExactly("0", "500");
+                                    assertThat(e.getDetail())
+                                            .isEqualTo(
+                                                    Map.of(
+                                                            "min_extra_max_members", 0,
+                                                            "max_extra_max_members", 500));
+                                });
+            }
+            verify(guildRepository, never()).findById(any());
+            verify(guildRepository, never()).save(any(Guild.class));
+        }
+
+        @Test
+        @DisplayName("상한은 설정값(guild.extra-max-members.max)을 따른다")
+        void maxFollowsProperty() {
+            extraMaxMembersProperties.setMax(20);
+            Guild guild = guildAtLevel(1, 3);
+            stubSaveAndLookups(guild);
+
+            assertThat(service.updateExtraMaxMembers(1L, 20).maxMembers()).isEqualTo(30);
+            assertThatThrownBy(() -> service.updateExtraMaxMembers(1L, 21))
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class,
+                            e -> assertThat(e.getMessageArgs()).containsExactly("0", "20"));
+        }
+
+        @Test
+        @DisplayName("길드가 없으면 404 040101")
+        void notFound() {
+            when(guildRepository.findById(999L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.updateExtraMaxMembers(999L, 10))
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class,
+                            e -> {
+                                assertThat(e.getCode())
+                                        .isEqualTo(GuildCapacityException.GUILD_NOT_FOUND);
+                                assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                                assertThat(e.getMessage()).isEqualTo("error.guild.not_found");
+                                assertThat(e.getMessageArgs()).isNull();
+                                assertThat(e.getDetail()).isNull();
+                            });
         }
     }
 

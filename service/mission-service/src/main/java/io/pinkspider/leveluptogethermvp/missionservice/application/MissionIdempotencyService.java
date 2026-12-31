@@ -242,13 +242,25 @@ public class MissionIdempotencyService {
                 "mission idempotency key completed without mission: id=" + existing.getId());
     }
 
-    /** LUT-803: 저장된 원탭 완료 결과. 본문을 못 읽으면 미션만 다시 읽어 돌려준다(수행은 null) */
+    /**
+     * LUT-803: 저장된 원탭 완료 결과. 본문을 못 읽으면 미션만 다시 읽어 돌려준다(수행은 null).
+     *
+     * <p>재생은 이번 요청에서 경험치를 주지 않았으므로 레벨업 표시를 내린다({@code leveled_up: false}, {@code new_level} 없음) —
+     * 저장된 본문에는 처음 완료 때의 값이 들어 있다. 나머지 필드는 저장된 그대로다.
+     */
     private RecommendedMissionCompleteResponse replayRecommendedComplete(
             MissionIdempotencyKey existing) {
         if (existing.getResponseBody() != null) {
             try {
-                return objectMapper.readValue(
-                        existing.getResponseBody(), RecommendedMissionCompleteResponse.class);
+                RecommendedMissionCompleteResponse stored =
+                        objectMapper.readValue(
+                                existing.getResponseBody(),
+                                RecommendedMissionCompleteResponse.class);
+                if (stored.execution() != null) {
+                    stored.execution().setLeveledUp(false);
+                    stored.execution().setNewLevel(null);
+                }
+                return stored;
             } catch (JsonProcessingException e) {
                 log.warn("추천 미션 완료 멱등 응답 역직렬화 실패 — mission_id 로 재조회: id={}", existing.getId(), e);
             }

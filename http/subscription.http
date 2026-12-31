@@ -6,7 +6,10 @@
 ### 내 구독 상태(entitlement) 조회
 ### 응답: status(NONE|ACTIVE|GRACE_PERIOD|EXPIRED), is_entitled,
 ###       plan(MONTHLY|ANNUAL), expires_at, grace_period_expires_at,
-###       auto_renew, trial_used
+###       auto_renew, trial_used, trial,
+###       payment_issue(GRACE_PERIOD|ON_HOLD|null — 결제가 밀린 상태, 키는 늘 있다.
+###         Android 유예 기간은 status 가 ACTIVE 로 나가므로 유예는 이 값으로 본다),
+###       platform(ios|android|null — 구독한 스토어)
 ### ----------------------------------------------------------
 GET {{baseUrl}}/api/v1/subscriptions/me
 Authorization: Bearer {{accessToken}}

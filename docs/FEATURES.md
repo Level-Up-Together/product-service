@@ -81,6 +81,83 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
 - 길드 EXP 는 유저 EXP 와 같은 값(체크 10)이라 길드 포인트(`floor(min(일 EXP,60)/10)`)는 체크 6개로 상한 6점. 마일스톤 보너스는 길드 EXP 에 포함하지 않는다.
 - 어드민 미션북 템플릿 `target_duration_minutes` 도 유저 생성과 동일하게 `@Max(240)`.
 
+## 미션 완료 응답의 레벨업 정보 — `leveled_up` · `new_level`
+
+웹이 "레벨이 오른 순간" 축하 화면을 띄우는 근거. 완료 응답(`MissionExecutionResponse`)에 싣는다.
+
+| API | 필드 자리 |
+|---|---|
+| `PATCH /api/v1/missions/{missionId}/executions/{executionDate}/complete` | `value.leveled_up`, `value.new_level` |
+| `POST /api/v1/missions/recommended/{recommendedId}/complete` | `value.execution.leveled_up`, `value.execution.new_level` |
+
+- `leveled_up`(boolean) — 이번 요청에서 준 경험치 **전부**(미션 경험치 + 체크 일일 마일스톤 보너스)의 전후 레벨로 판정한다. 완료 응답에는 늘 있고(true·false),
+  같은 DTO 를 쓰는 다른 응답(시작·조회·메모·오늘 목록 등)에는 없다. 클라이언트는 정확히 `true` 일 때만 레벨업으로 본다 — 필드가 없는 구 서버 응답은 레벨업 아님.
+- `new_level`(number) — `leveled_up` 이 true 일 때만 있다. 한 번에 두 레벨 이상 올랐으면 최종 레벨.
+- 일반 미션·고정 미션(일일 인스턴스) 모두 같다(고정 미션은 `DailyMissionInstanceResponse` 에 채운 값을 `fromDailyInstance` 가 옮긴다). 목표 시간 자동 종료(`autoEnded=true`)도 같은 완료다.
+  웹의 완료 호출은 첫 번째 API 하나다 — 미션 탭 체크, 수행 화면, 탑 안 완료, 추천 미션 카드(시작 API 뒤 완료 API).
+- **판정은 Saga 컨텍스트의 전후 레벨**(`MissionCompletionContext.isLeveledUp`): 지급 전 레벨은 `GrantUserExperienceStep` 이 지급 직전에 읽고, 지급 뒤 레벨은
+  **지급 결과**(`GamificationQueryFacade.addExperience` 반환 값)의 레벨이다. `GrantDailyMilestoneBonusStep` 이 보너스 지급 결과로 한 번 더 고친다. 응답을 만들려고 경험치를 다시 조회하지 않는다.
+  - 지급 뒤에 다시 조회하지 않는 이유: 지급은 이미 커밋됐는데 그 뒤의 조회가 실패하면 Step 이 실패로 끝나고, 재시도(최대 2회)가 경험치를 다시 준다. 지급 뒤에 실패할 수 있는 호출을 이 Step 에 더하지 말 것.
+  - 지급 전 레벨을 읽지 못하거나 지급 결과에 레벨이 없으면 완료는 그대로 성공하고 `leveled_up: false` 다(판정 실패가 완료를 막지 않는다).
+- 경우별 값:
+
+  | 경우 | `leveled_up` | `new_level` |
+  |---|---|---|
+  | 이번 완료로 레벨이 오름 | true | 새 레벨 |
+  | 두 레벨 이상 오름 | true | 최종 레벨 |
+  | 미션 경험치로는 모자라고 마일스톤 보너스(3·5개째 +20)로 오름 | true | 새 레벨 |
+  | 레벨 그대로 (체크 일일 한도로 경험치 0 인 완료 포함) | false | 없음 |
+  | 누적 마이너스 경험치(`exp_debt`)를 갚느라 실제로 오른 양이 모자람 — 받을 금액(`exp_earned`)으로는 닿아도 | false | 없음 |
+  | 추천 미션 원탭 완료의 멱등 재생(같은 `Idempotency-Key`) — 이번 요청에서 준 경험치가 없다 | false | 없음 |
+  | 전후 레벨을 알 수 없음 | false | 없음 |
+
+  이미 완료한 수행을 다시 완료하면 응답이 아니라 오류다(예전 그대로).
+- 서버가 혼자 끝내는 완료(4시간 자동 종료 스케줄러·자정 자동 완료)는 응답이 없어 대상이 아니다. 레벨업 알림(`LEVEL_UP`)은 어느 경로든 지금처럼 나간다.
+- 한계: 지급 전 레벨 읽기와 지급이 서로 다른 트랜잭션이라, 같은 유저의 완료 두 건이 거의 동시에 처리되면 둘 다 true 가 될 수 있다.
+- 검증: app `MissionCompletionLevelUpIntegrationTest`(H2 — 실제 완료 Saga 로 일반·고정·마일스톤 보너스·누적 마이너스 경험치를 저장된 레벨과 대조).
+
+## 레벨업 구독 권유 기록 — UI 환경설정의 `subscription_offer_*` 3개
+
+웹은 구독하지 않은 유저가 레벨 2·10 에 닿으면 구독 화면으로 자동 이동하고, 20·30… 에서는 축하 화면에 버튼만 보인다("나중에" 를 2번 누르면 자동 이동을 끄고, 마지막 자동 이동 뒤 30일 안에는 버튼으로 낮춘다).
+**그 판정은 전부 웹이 한다.** 서버는 판정에 쓰는 기록 3개를 계정에 저장하고 돌려주기만 한다 — 기기에만 두면 재설치·다른 기기에서 다시 권유한다.
+레벨이 올랐다는 신호는 위 절의 완료 응답(`leveled_up`)이다.
+
+`GET` · `PUT /api/v1/users/me/preferences`(`UserUiPreferenceService`, 표 `user_ui_preference`, Flyway user `V1_2_2_001`)
+
+| 필드 | 타입 | 기본값 | 칸 |
+|---|---|---|---|
+| `subscription_offer_dismiss_count` | number | 0 | `INTEGER NOT NULL DEFAULT 0` |
+| `subscription_offer_last_auto_at` | string 또는 null | null | `TIMESTAMP` (UTC) |
+| `subscription_offer_shown_levels` | number[] | `[]` | `VARCHAR(2000)` — 쉼표 구분(`LongListConverter`), 비면 NULL |
+
+- **응답에는 세 필드가 늘 있다**(GET·PUT 모두, 행이 없는 유저도). 시각이 null 이어도 키를 뺀 채로 내리지 않는다:
+  `{"subscription_offer_dismiss_count":0,"subscription_offer_last_auto_at":null,"subscription_offer_shown_levels":[]}`.
+  웹(`level-up-offer-state.ts`)은 세 필드 중 하나라도 있으면 이 값을 아는 서버로 보고, 하나도 없으면 구 서버로 보아 `PUT` 을 보내지 않고 기기 저장만 쓴다. 응답 DTO 에 NON_NULL 을 걸면 안 된다.
+- `PUT` 은 다른 필드와 같은 부분 수정이다. 웹이 보내는 본문:
+
+  | 때 | 본문 | 바뀌는 것 |
+  |---|---|---|
+  | 레벨 2 자동 이동 | `{"subscription_offer_shown_levels":[2],"subscription_offer_last_auto_at":"2026-12-18T01:23:45"}` | 목록·시각 (횟수 그대로) |
+  | 레벨 20 버튼이 보임 | `{"subscription_offer_shown_levels":[2,10,20]}` | 목록만 |
+  | "나중에" 첫 번째 | `{"subscription_offer_dismiss_count":1}` | 횟수만 |
+
+  - null 이거나 보내지 않은 필드는 바꾸지 않는다. 그래서 시각은 지울 수 없다(지울 일이 없다).
+  - 횟수·시각은 **보낸 값으로 바꾼다** — 서버가 더하거나 큰 쪽을 고르지 않는다. 목록은 **통째로** 바꾼다(빈 배열 = 비움).
+    기기 값과 서버 값을 합치는 일(횟수는 큰 쪽 + 1, 레벨은 합집합)은 웹이 하고 그 결과를 보낸다.
+- **범위 밖 값은 거절하지 않고 다듬는다.** 이 저장은 화면 흐름 뒤에서 조용히 돌기 때문에, 값 하나 때문에 저장 전체가 400 으로 끊기지 않게 한다.
+
+  | 값 | 다듬는 규칙 |
+  |---|---|
+  | 횟수 | 음수 → 0, 9,999 초과 → 9,999 (웹은 2 이상인지만 본다) |
+  | 레벨 목록 | null·0 이하·99,999 초과·중복을 빼고 오름차순. 300개를 넘으면 **높은 레벨 쪽 300개**를 남긴다 — 레벨은 올라가기만 하므로 낮은 레벨의 기록은 다시 쓰이지 않는다. 다섯 자리 × 300개 + 쉼표 = 1,799자라 칸(2000자) 안에 든다 |
+  | 시각 | 초 아래를 버린다 |
+
+  거절(400)은 형식 오류뿐이다 — 읽을 수 없는 시각(`+09:00` 같은 오프셋이 붙은 값 포함), 숫자가 아닌 횟수.
+- **시각 형식**: `LocalDateTime` 으로 받는다 — UTC, 시간대 표시 없이 초까지(`2026-12-18T01:23:45`). 끝에 `Z` 가 붙어 있어도 받는다(서버가 내려 준 모양 그대로 되돌려 보내도 된다).
+  응답은 이 프로젝트의 다른 시각 필드와 같이 `2026-12-18T01:23:45Z` 다(`LmObjectMapper` 가 모든 `LocalDateTime` 에 `Z` 를 붙인다). 미래 시각인지는 보지 않는다 — 보낸 값 그대로다.
+- 탈퇴는 이 표를 건드리지 않는다(예전 그대로 행이 남는다). 완전 삭제 스크립트(`docs/scripts/delete_user`)는 `user_ui_preference` 를 유저 단위로 지우므로 새 칸도 함께 지워진다.
+- 검증: app `UserUiPreferenceSubscriptionOfferIntegrationTest`(H2 — 요청마다 커밋하고 다시 읽어 칸 매핑·변환기·칸 길이·시각 왕복, 서버 ObjectMapper 로 본 응답 모양).
+
 ## User Level Curve (LUT-570) — `meta_db.user_level_config`
 
 `required_exp(L)` = 레벨 L-1 → L 비용, `cumulative_exp(L)` = 레벨 L 도달 누적(= Σ required 2..L), 레벨 1 = 0/0.
@@ -142,7 +219,7 @@ SIMPLE  // 수행 여부 — 즉시 완료, 고정 +10 EXP (LUT-568: 5 → 10)
   - 순서: ① 생성 + 시작(한 트랜잭션, **먼저 커밋**) → ② 기존 완료 Saga. 한 트랜잭션으로 묶지 못한다 — Saga step 이 `REQUIRES_NEW` 라 커밋된 수행만 읽는다. ②가 실패하면 ①을 되돌린다(수행 취소 + 미션 삭제) → 수행 중인 미션이 남지 않는다.
     ①과 ② 사이(한 요청 안, 수십 ms)에는 수행 중이 잠깐 커밋돼 있고 시작·종료 이벤트도 기존 체크 미션(시작 API → 완료 API)과 똑같이 나간다.
   - 경험치·체크 일일 한도(`daily_simple_exp_capped`)·마일스톤 보너스는 기존 완료와 같은 Saga 가 판정한다. 피드는 만들지 않는다(공개범위 미지정 = PRIVATE). 완료 횟수 제한은 기존 완료 API 와 같은 한도(`missionCompletion`, 1분 10회)를 함께 센다.
-  - 응답 `{mission, execution}` — `execution` 은 기존 완료 응답 모양(`exp_earned`·`daily_simple_exp_capped` 등). 타이머 추천이면 **400** `050503`, 없거나 꺼진 추천 404 `050501`, 진행 중인 미션이 있으면 기존 시작과 같은 오류.
+  - 응답 `{mission, execution}` — `execution` 은 기존 완료 응답 모양(`exp_earned`·`daily_simple_exp_capped`·`leveled_up`·`new_level` 등 — 멱등 재생은 `leveled_up: false`). 타이머 추천이면 **400** `050503`, 없거나 꺼진 추천 404 `050501`, 진행 중인 미션이 있으면 기존 시작과 같은 오류.
   - 멱등 키는 시작과 같은 표·규칙. 완료가 Saga 라 키 완료를 같은 트랜잭션에 못 묶어 **완료가 끝난 뒤** 표시한다(`MissionIdempotencyTxService.complete`) — 표시가 실패해도 완료 결과는 돌려준다.
   - 코드: `RecommendedMissionCompleteService`(트랜잭션을 열지 않는다 — `RecommendedMissionService` 안에 두면 자기 호출이라 `start` 의 트랜잭션이 걸리지 않는다).
 - 만든 미션에 `mission.recommended_mission_id` 를 남겨 어드민 성과(시작 수 = 만든 미션 수, 완료 = 그중 COMPLETED 수행이 있는 미션 수, 유저가 지운 미션 제외)를 낸다.
@@ -361,7 +438,7 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 - 초대 상태: `PENDING`, `ACCEPTED`, `REJECTED`, `CANCELLED`, `EXPIRED`. 만료 7일(`GuildInvitation.DEFAULT_EXPIRATION_DAYS`) — 받은 목록은
   조회 시점에 만료분을 걸러내고, 수락 시 만료면 거부
 - 발송·취소·길드별 대기 목록은 **마스터/부마스터**(`validateMasterOrSubMaster`). **공개·비공개 길드 모두** 초대 가능(LUT-519 — 예전엔 비공개 전용)
-- 발송 거부: 대상 없음 · **양방향 차단 관계**(`isBlockedBetween`, LUT-519) · 이미 멤버 · 같은 길드 PENDING 초대 존재 · 정원 초과
+- 발송 거부: 대상 없음 · **양방향 차단 관계**(`isBlockedBetween`, LUT-519) · 이미 멤버 · 같은 길드 PENDING 초대 존재 · 정원 초과(400 `040104` — 수락 때도 같다, 아래 "Guild 창설 · 정원")
 - **카테고리당 1길드 가입 제한은 폐지**(LUT-523) — 초대 발송·수락·가입 어디서도 카테고리 중복을 보지 않는다
 - 수락 시 탈퇴 이력 멤버는 `rejoin()`, `GuildJoinedEvent`(→ 고정 미션 자동 참가) + 채팅방 가입 알림 발행
 - 받은 초대 응답(`GuildInvitationResponse.fromReceived`)은 카드용 `guild_current_member_count`·`guild_current_level` 을 추가로 채운다(그 외 응답은 생략, LUT-519)
@@ -386,7 +463,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 |---|---|---|
 | `GET /api/v1/guilds/{guildId}/invite-link` | 길드원 | 코드 조회, 없으면 지연 발급. `invite_path` = `/guild/invite/{code}` |
 | `GET /api/v1/guild-invite-links/{code}` | **비로그인 허용** | 미리보기. 잘못된·비활성 길드 코드는 예외가 아니라 `valid=false`. 정원 초과면 `joinable=false`·`reason=FULL`(이미 멤버면 joinable). 길드 이름·소개 번역은 `guild.translation`(읽는 사람 언어, 비로그인 포함 — 내가 마스터인 길드와 번역 실패는 원문) |
-| `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.addActiveMember` — 이미 멤버면 멱등 성공, 정원 초과 거부, 탈퇴 이력은 `rejoin()` |
+| `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.addActiveMember` — 이미 멤버면 멱등 성공, 정원 초과 거부(400 `040104`), 탈퇴 이력은 `rejoin()` |
 
 초대 링크로 들어온 신규 가입은 가입 완료 요청의 `invite_code` 로 유입 채널 `invite` 가 기록된다(LUT-599, 아래 "Signup Token Flow").
 
@@ -395,8 +472,13 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 - 창설 조건(`GuildService.createGuild`): 유저 레벨 ≥ `GUILD_CREATION_MIN_LEVEL`(2), **1인 1길드 마스터**(이미 다른 길드 마스터면 거부), 활성 카테고리, 활성 길드명 중복 불가.
   레벨이 2 미만 → 2 이상이 되는 순간 `GuildCreationEligibleEvent` 로 창설 가능 알림 — 문구의 레벨은 실제 도달 레벨 `{0}`(LUT-626, 예전엔 옛 요구 레벨 20 리터럴)
 - 비공개 길드 창설은 홈 활동 피드(`GUILD_CREATED`)를 만들지 않는다 — `GuildCreatedEvent.isPublic` 을 `FeedProjectionEventListener` 가 보고 스킵(LUT-517, 길드명 노출 방지)
-- **최대 정원 = 10 + (길드 레벨 − 1)** (`Guild.maxMembersForLevel`, LUT-526). 창설 시 10, 이후 `GuildExperienceService.processLevelUp` 이 레벨 재판정 때마다
-  공식값으로 갱신한다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching")
+- **최대 정원 = 레벨 정원 + 추가 정원**. 레벨 정원 = 10 + (길드 레벨 − 1)(`Guild.maxMembersForLevel`, LUT-526), 추가 정원 = 어드민이 길드마다 정하는 `guild.extra_max_members`(기본 0, 0 ~ 500).
+  창설 시 10, 이후 `GuildExperienceService.processLevelUp` 이 레벨 재판정 때마다, 어드민이 추가 정원을 바꿀 때마다 `guild.max_members` 를 공식값으로 갱신한다(`Guild.recalculateMaxMembers`) — 길드 레벨이 올라도 추가 정원은 유지된다.
+  가입·초대·초대 링크의 정원 검사와 사용자 응답 `max_members` 는 이 `max_members` 를 읽는다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching").
+  추가 정원 설정(어드민 내부 API·거절 코드)은 CLAUDE.md "길드 정원" 절과 `docs/INTERNAL_API.md` guild-service 절
+- **정원이 차 있으면 400 `040104`**(`error.guild.full`, `value` 없음 — `GuildCapacityException.guildFull()` → `GuildExceptionHandler`). `message` 는 요청 언어(`Accept-Language`: ko·en·ja·ar·zh, 없거나 그 밖이면 en) 문구이고 웹은 그대로 전역 오류 모달에 띄운다.
+  내는 곳 여섯: 가입 신청 `POST /guilds/{guildId}/join-requests` · 가입 승인 `POST /guilds/join-requests/{requestId}/approve` · 멤버 직접 초대 `POST /guilds/{guildId}/members/{inviteeId}` · 초대 발송 `POST /guilds/{guildId}/invitations` · 초대 수락 `POST /guild-invitations/{id}/accept` · 초대 링크 합류 `POST /guild-invite-links/{code}/join`.
+  예전엔 같은 400 이지만 `code` 가 `000710` 이고 문구가 언어와 상관없이 한국어였다(LUT-1005). 길드 가입·초대의 다른 거절(이미 멤버·비공개 길드·대기 중인 초대 등)은 지금도 400 `000710` + 한국어 고정 문구다.
 
 ## Guild 마스터 자동 승계 — `GuildMasterSuccessionService`
 
@@ -405,7 +487,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 | 경우 | 언제 | 동작 |
 |---|---|---|
 | 3개월 미출석 | 매일 10:00 KST 배치 | 마스터에게 예고 알림 → 7일 뒤에도 출석이 없으면 승계(앞선 마스터는 일반 길드원). 그사이 출석하면 취소. 넘겨받을 길드원이 없으면 예고하지 않는다 |
-| 마스터 회원 탈퇴 | 탈퇴 처리 직후 | 예고 없이 바로 승계. 활동으로 고를 길드원이 없으면 부길드마스터 → 먼저 가입한 순. 길드원이 마스터뿐이면 길드 해체 |
+| 마스터 회원 탈퇴 | 탈퇴 처리 직후 | 예고 없이 바로 승계. 활동으로 고를 길드원이 없으면 부길드마스터 → 먼저 가입한 순. 길드원이 마스터뿐이면 길드 해체. 단체채팅에 '길드를 떠났습니다' 메시지는 남기지 않는다(회원 탈퇴로 빠지는 일반 길드원도 같다) |
 
 - **승계 대상자**(두 경우 공용, `GuildMasterSuccessorSelector`): 최근 3개월의 **그 길드 길드 미션 참여 횟수** → 같으면 **그 참여로 얻은 경험치** → 먼저 가입한 순.
   지금의 마스터, 정지·탈퇴 계정, 최근 3개월에 한 번도 출석하지 않은 길드원은 후보가 아니다. 다른 길드의 마스터여도 넘겨받는다(1인 1길드 마스터는 창설 때만 본다).
@@ -430,8 +512,8 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 /api/v1/rankings, /rankings/{missions,streaks,achievements,realtime}, /rankings/level, /rankings/level/** (LUT-297)
 /api/v1/shop-items (LUT-350), /api/v1/diamond-bundles (LUT-356)
 /api/v1/bff/season/current, /api/v1/bff/season/{seasonId} (LUT-804)
-/api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/chat, /tower/chat/reactions,
-/tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
+/api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/mission-translations,
+/tower/instances/*/chat, /tower/chat/reactions, /tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
 /api/v1/support/inquiries/types (비로그인 문의 접수 폼)
 ```
 

@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.bffservice.application;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.SeasonMvpDataDto;
 import io.pinkspider.global.translation.ContentLocaleContextHolder;
+import io.pinkspider.leveluptogethermvp.bffservice.api.dto.BffSeasonPlayerResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse.FeedPageData;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.HomeDataResponse.GuildPageData;
@@ -434,7 +435,16 @@ public class BffHomeService {
                         },
                         bffExecutor);
 
-        CompletableFuture.allOf(rankingsFuture, mvpGuildsFuture, seasonMvpFuture).join();
+        // LUT-1037: 시즌 랭킹 플레이어의 구독자 여부(썸네일 테두리) — 시즌 조회가 끝나면 이어서 한 번에 채운다(조회 실패 시 false)
+        CompletableFuture<List<BffSeasonPlayerResponse>> seasonPlayersFuture =
+                seasonMvpFuture.thenApply(
+                        data ->
+                                BffSeasonPlayers.withSubscriberFlags(
+                                        gamificationQueryFacade,
+                                        data.map(SeasonMvpDataDto::seasonMvpPlayers)
+                                                .orElse(Collections.emptyList())));
+
+        CompletableFuture.allOf(rankingsFuture, mvpGuildsFuture, seasonPlayersFuture).join();
 
         Optional<SeasonMvpDataDto> seasonMvpData = seasonMvpFuture.join();
 
@@ -444,10 +454,7 @@ public class BffHomeService {
                         .mvpGuilds(mvpGuildsFuture.join())
                         .currentSeason(
                                 seasonMvpData.map(SeasonMvpDataDto::currentSeason).orElse(null))
-                        .seasonMvpPlayers(
-                                seasonMvpData
-                                        .map(SeasonMvpDataDto::seasonMvpPlayers)
-                                        .orElse(Collections.emptyList()))
+                        .seasonMvpPlayers(seasonPlayersFuture.join())
                         .seasonMvpGuilds(
                                 seasonMvpData
                                         .map(SeasonMvpDataDto::seasonMvpGuilds)

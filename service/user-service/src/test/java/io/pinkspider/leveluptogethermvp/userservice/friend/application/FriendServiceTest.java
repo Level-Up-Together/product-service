@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +32,7 @@ import io.pinkspider.leveluptogethermvp.userservice.unit.user.infrastructure.Use
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1092,6 +1094,160 @@ class FriendServiceTest {
 
             // then
             assertThat(result).hasSize(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("LUT-1037 구독자 여부(friend_is_subscriber) 테스트")
+    class SubscriberFlagTest {
+
+        private static final String SECOND_FRIEND_ID = "friend-user-789";
+
+        /** 나 → FRIEND_USER_ID, SECOND_FRIEND_ID → 나 (방향이 섞인 친구 두 명) */
+        private List<Friendship> twoFriendships() {
+            return List.of(
+                    createTestFriendship(
+                            1L, TEST_USER_ID, FRIEND_USER_ID, FriendshipStatus.ACCEPTED),
+                    createTestFriendship(
+                            2L, SECOND_FRIEND_ID, TEST_USER_ID, FriendshipStatus.ACCEPTED));
+        }
+
+        @Test
+        @DisplayName("친구 목록(페이지): 구독자는 true, 아니면 false — 구독 조회는 친구 전체로 한 번")
+        void getFriends_setsFriendIsSubscriber_withSingleBatchLookup() {
+            // given
+            Pageable pageable = PageRequest.of(0, 10);
+            List<String> friendIds = List.of(FRIEND_USER_ID, SECOND_FRIEND_ID);
+            when(friendshipRepository.findFriends(TEST_USER_ID, pageable))
+                    .thenReturn(new PageImpl<>(twoFriendships(), pageable, 2));
+            when(gamificationQueryFacadeService.getSubscribedUserIds(friendIds))
+                    .thenReturn(Set.of(SECOND_FRIEND_ID));
+
+            // when
+            Page<FriendResponse> result = friendService.getFriends(TEST_USER_ID, pageable);
+
+            // then
+            assertThat(result.getContent())
+                    .extracting(FriendResponse::getFriendId)
+                    .containsExactly(FRIEND_USER_ID, SECOND_FRIEND_ID);
+            assertThat(result.getContent())
+                    .extracting(FriendResponse::getFriendIsSubscriber)
+                    .containsExactly(false, true);
+            // 친구마다 부르지 않는다
+            verify(gamificationQueryFacadeService, times(1)).getSubscribedUserIds(friendIds);
+            verify(gamificationQueryFacadeService, never()).isSubscriptionEntitled(any());
+        }
+
+        @Test
+        @DisplayName("전체 친구 목록: 구독자는 true, 아니면 false — 구독 조회는 한 번")
+        void getAllFriends_setsFriendIsSubscriber_withSingleBatchLookup() {
+            // given
+            List<String> friendIds = List.of(FRIEND_USER_ID, SECOND_FRIEND_ID);
+            when(friendshipRepository.findAllFriends(TEST_USER_ID)).thenReturn(twoFriendships());
+            when(gamificationQueryFacadeService.getSubscribedUserIds(friendIds))
+                    .thenReturn(Set.of(FRIEND_USER_ID));
+
+            // when
+            List<FriendResponse> result = friendService.getAllFriends(TEST_USER_ID);
+
+            // then
+            assertThat(result)
+                    .extracting(FriendResponse::getFriendIsSubscriber)
+                    .containsExactly(true, false);
+            verify(gamificationQueryFacadeService, times(1)).getSubscribedUserIds(friendIds);
+        }
+
+        @Test
+        @DisplayName("차단 목록: 차단한 상대가 구독자면 true, 아니면 false — 구독 조회는 한 번")
+        void getBlockedUsers_setsFriendIsSubscriber_withSingleBatchLookup() {
+            // given
+            List<String> targetIds = List.of(FRIEND_USER_ID, SECOND_FRIEND_ID);
+            when(friendshipRepository.findBlockedUsers(TEST_USER_ID))
+                    .thenReturn(
+                            List.of(
+                                    createTestFriendship(
+                                            1L,
+                                            TEST_USER_ID,
+                                            FRIEND_USER_ID,
+                                            FriendshipStatus.BLOCKED),
+                                    createTestFriendship(
+                                            2L,
+                                            TEST_USER_ID,
+                                            SECOND_FRIEND_ID,
+                                            FriendshipStatus.BLOCKED)));
+            when(gamificationQueryFacadeService.getSubscribedUserIds(targetIds))
+                    .thenReturn(Set.of(FRIEND_USER_ID));
+
+            // when
+            List<FriendResponse> result = friendService.getBlockedUsers(TEST_USER_ID);
+
+            // then
+            assertThat(result)
+                    .extracting(FriendResponse::getFriendIsSubscriber)
+                    .containsExactly(true, false);
+            verify(gamificationQueryFacadeService, times(1)).getSubscribedUserIds(targetIds);
+        }
+
+        @Test
+        @DisplayName("구독 조회가 실패해도 친구·차단 목록은 정상 반환되고 false 다")
+        void subscriberLookupFails_keepsFalse() {
+            // given
+            Pageable pageable = PageRequest.of(0, 10);
+            when(friendshipRepository.findFriends(TEST_USER_ID, pageable))
+                    .thenReturn(new PageImpl<>(twoFriendships(), pageable, 2));
+            when(friendshipRepository.findAllFriends(TEST_USER_ID)).thenReturn(twoFriendships());
+            when(friendshipRepository.findBlockedUsers(TEST_USER_ID))
+                    .thenReturn(
+                            List.of(
+                                    createTestFriendship(
+                                            3L,
+                                            TEST_USER_ID,
+                                            FRIEND_USER_ID,
+                                            FriendshipStatus.BLOCKED)));
+            when(gamificationQueryFacadeService.getSubscribedUserIds(any()))
+                    .thenThrow(new RuntimeException("gamification_db down"));
+
+            // when
+            Page<FriendResponse> page = friendService.getFriends(TEST_USER_ID, pageable);
+            List<FriendResponse> all = friendService.getAllFriends(TEST_USER_ID);
+            List<FriendResponse> blocked = friendService.getBlockedUsers(TEST_USER_ID);
+
+            // then
+            assertThat(page.getContent()).hasSize(2);
+            assertThat(page.getContent()).allMatch(f -> !f.getFriendIsSubscriber());
+            assertThat(all).hasSize(2).allMatch(f -> !f.getFriendIsSubscriber());
+            assertThat(blocked).hasSize(1).allMatch(f -> !f.getFriendIsSubscriber());
+        }
+
+        @Test
+        @DisplayName("친구·차단한 상대가 없으면 구독 조회를 하지 않는다")
+        void emptyLists_skipSubscriberLookup() {
+            // given
+            Pageable pageable = PageRequest.of(0, 10);
+            when(friendshipRepository.findFriends(TEST_USER_ID, pageable))
+                    .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+            when(friendshipRepository.findAllFriends(TEST_USER_ID)).thenReturn(List.of());
+            when(friendshipRepository.findBlockedUsers(TEST_USER_ID)).thenReturn(List.of());
+
+            // when
+            friendService.getFriends(TEST_USER_ID, pageable);
+            friendService.getAllFriends(TEST_USER_ID);
+            friendService.getBlockedUsers(TEST_USER_ID);
+
+            // then
+            verify(gamificationQueryFacadeService, never()).getSubscribedUserIds(any());
+        }
+
+        @Test
+        @DisplayName("친구 요청 수락 응답처럼 구독 여부를 채우지 않는 경로는 false 다 (null 이 아니다)")
+        void simpleFrom_friendIsSubscriberFalse() {
+            FriendResponse response =
+                    FriendResponse.simpleFrom(
+                            createTestFriendship(
+                                    1L, FRIEND_USER_ID, TEST_USER_ID, FriendshipStatus.ACCEPTED),
+                            TEST_USER_ID);
+
+            assertThat(response.getFriendIsSubscriber()).isFalse();
         }
     }
 

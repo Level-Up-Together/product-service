@@ -61,6 +61,11 @@ public class DirectConversationResponse {
     @JsonProperty("other_user_equipped_item_rarities")
     private List<EquippedItemRarityDto> otherUserEquippedItemRarities = List.of();
 
+    /** LUT-1037: 상대방 구독자 여부 (썸네일 테두리용) — 구독 권한(활성·체험·유예 기간)이 있으면 true, 조회 실패 시 false */
+    @Builder.Default
+    @JsonProperty("other_user_is_subscriber")
+    private Boolean otherUserIsSubscriber = false;
+
     public static DirectConversationResponse from(
             GuildDirectConversation conversation,
             String currentUserId,

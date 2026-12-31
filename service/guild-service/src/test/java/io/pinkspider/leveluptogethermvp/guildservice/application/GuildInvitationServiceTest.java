@@ -17,6 +17,7 @@ import io.pinkspider.global.facade.dto.UserProfileInfo;
 import io.pinkspider.global.translation.dto.TranslationInfo;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.message.UserMessageTranslator;
+import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitationResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildInvitation;
@@ -41,6 +42,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class GuildInvitationServiceTest {
@@ -120,6 +122,18 @@ class GuildInvitationServiceTest {
                         .joinedAt(LocalDateTime.now())
                         .build();
         setId(testSubMasterMember, 2L);
+    }
+
+    /**
+     * 정원 초과 거절 — 400 040104. 예외 문구는 메시지 키이고, 요청 언어 문구는 {@code GuildExceptionHandler} 가 푼다. 문구 인자·세부
+     * 값은 없다.
+     */
+    private static void assertGuildFull(GuildCapacityException e) {
+        assertThat(e.getCode()).isEqualTo("040104");
+        assertThat(e.getMessage()).isEqualTo("error.guild.full");
+        assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(e.getMessageArgs()).isNull();
+        assertThat(e.getDetail()).isNull();
     }
 
     @Nested
@@ -381,8 +395,9 @@ class GuildInvitationServiceTest {
                             () ->
                                     invitationService.sendInvitation(
                                             1L, testMasterId, testInviteeId, null))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("길드 인원이 가득 찼습니다");
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class,
+                            GuildInvitationServiceTest::assertGuildFull);
         }
 
         @Test
@@ -581,8 +596,9 @@ class GuildInvitationServiceTest {
 
             // when & then
             assertThatThrownBy(() -> invitationService.acceptInvitation(1L, testInviteeId))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("길드 인원이 가득 찼습니다");
+                    .isInstanceOfSatisfying(
+                            GuildCapacityException.class,
+                            GuildInvitationServiceTest::assertGuildFull);
         }
     }
 

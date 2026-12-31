@@ -94,6 +94,9 @@ public class SubscriptionGrantTxService {
         subscription.setPlan(plan);
         subscription.renew(expiresAt);
         subscription.setAutoRenew(result.autoRenew());
+        // LUT-1013: 더 늦은 만료의 결제가 검증됐다 — 결제를 기다리던 보류 상태가 아니다. 스토어가 아직 보류 중인데 만료만 늦은
+        // 값이 온 경우(권한 없음 + 자동갱신)는 다음 조회의 자가 치유가 스토어 상태로 다시 맞춘다
+        subscription.setPaymentHold(false);
         if (result.originalTransactionId() != null) {
             subscription.setOriginalTransactionId(result.originalTransactionId());
         }
@@ -165,6 +168,8 @@ public class SubscriptionGrantTxService {
         previousOwner.setOriginalTransactionId(null);
         previousOwner.setPurchaseToken(null);
         previousOwner.setAutoRenew(false);
+        // LUT-1013: 스토어 구독이 다른 계정으로 넘어갔다 — 옛 주인이 고칠 결제는 더 없다(보류 안내를 남기지 않는다)
+        previousOwner.setPaymentHold(false);
         userSubscriptionRepository.saveAndFlush(previousOwner);
     }
 

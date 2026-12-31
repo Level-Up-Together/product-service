@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +18,7 @@ import io.pinkspider.global.facade.dto.SeasonMvpGuildDto;
 import io.pinkspider.global.facade.dto.SeasonMvpPlayerDto;
 import io.pinkspider.global.facade.dto.SeasonMyRankingDto;
 import io.pinkspider.global.facade.dto.SeasonRankRewardDto;
+import io.pinkspider.leveluptogethermvp.bffservice.api.dto.BffSeasonPlayerResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.dto.SeasonDetailResponse;
 import io.pinkspider.leveluptogethermvp.bffservice.api.exception.SeasonNotFoundException;
 import io.pinkspider.leveluptogethermvp.metaservice.application.MissionCategoryService;
@@ -446,6 +448,101 @@ class BffSeasonServiceTest {
     }
 
     @Nested
+    @DisplayName("LUT-1037 시즌 랭킹 플레이어 구독자 여부(is_subscriber) 테스트")
+    class PlayerSubscriberTest {
+
+        private SeasonMvpPlayerDto player(String userId, int rank) {
+            return new SeasonMvpPlayerDto(
+                    userId,
+                    "닉-" + userId,
+                    null,
+                    10,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    1000L,
+                    rank,
+                    List.of(),
+                    "KR");
+        }
+
+        private void givenPlayers(List<SeasonMvpPlayerDto> players) {
+            when(gamificationQueryFacade.getSeasonById(1L)).thenReturn(Optional.of(testSeasonDto));
+            when(gamificationQueryFacade.getSeasonPlayerRankings(anyLong(), any(), anyInt(), any()))
+                    .thenReturn(players);
+        }
+
+        @Test
+        @DisplayName("구독자는 true, 아니면 false — 구독 조회는 랭킹 유저 전체로 한 번이고 나머지 값은 그대로 옮긴다")
+        void getSeasonDetail_setsIsSubscriber_withSingleBatchLookup() {
+            // given
+            givenPlayers(List.of(player("user-1", 1), player("user-2", 2)));
+            when(gamificationQueryFacade.getSubscribedUserIds(List.of("user-1", "user-2")))
+                    .thenReturn(java.util.Set.of("user-2"));
+
+            // when
+            SeasonDetailResponse response = bffSeasonService.getSeasonDetail(1L, null, null, "ko");
+
+            // then
+            assertThat(response.playerRankings())
+                    .extracting(BffSeasonPlayerResponse::userId)
+                    .containsExactly("user-1", "user-2");
+            assertThat(response.playerRankings())
+                    .extracting(BffSeasonPlayerResponse::subscriber)
+                    .containsExactly(false, true);
+            BffSeasonPlayerResponse second = response.playerRankings().get(1);
+            assertThat(second.nickname()).isEqualTo("닉-user-2");
+            assertThat(second.rank()).isEqualTo(2);
+            assertThat(second.seasonExp()).isEqualTo(1000L);
+            assertThat(second.countryCode()).isEqualTo("KR");
+            // 유저마다 부르지 않는다
+            verify(gamificationQueryFacade, times(1))
+                    .getSubscribedUserIds(List.of("user-1", "user-2"));
+            verify(gamificationQueryFacade, never()).isSubscriptionEntitled(anyString());
+        }
+
+        @Test
+        @DisplayName("구독 조회가 실패해도 랭킹은 정상 반환되고 false 다")
+        void getSeasonDetail_subscriberLookupFails_keepsFalse() {
+            // given
+            givenPlayers(List.of(player("user-1", 1), player("user-2", 2)));
+            when(gamificationQueryFacade.getSubscribedUserIds(any()))
+                    .thenThrow(new RuntimeException("gamification down"));
+
+            // when
+            SeasonDetailResponse response = bffSeasonService.getSeasonDetail(1L, null, null, "ko");
+
+            // then
+            assertThat(response.playerRankings()).hasSize(2);
+            assertThat(response.playerRankings())
+                    .extracting(BffSeasonPlayerResponse::subscriber)
+                    .containsExactly(false, false);
+        }
+
+        @Test
+        @DisplayName("랭킹이 비었거나 랭킹 조회가 실패하면 구독 조회를 하지 않는다")
+        void getSeasonDetail_noPlayers_skipsSubscriberLookup() {
+            // given - 첫 조회는 빈 랭킹, 두 번째 조회는 랭킹 조회 실패
+            when(gamificationQueryFacade.getSeasonById(1L)).thenReturn(Optional.of(testSeasonDto));
+            when(gamificationQueryFacade.getSeasonPlayerRankings(anyLong(), any(), anyInt(), any()))
+                    .thenReturn(List.of())
+                    .thenThrow(new RuntimeException("DB 오류"));
+
+            // when
+            SeasonDetailResponse empty = bffSeasonService.getSeasonDetail(1L, null, null, "ko");
+            SeasonDetailResponse failed = bffSeasonService.getSeasonDetail(1L, null, null, "ko");
+
+            // then
+            assertThat(empty.playerRankings()).isEmpty();
+            assertThat(failed.playerRankings()).isEmpty();
+            verify(gamificationQueryFacade, never()).getSubscribedUserIds(any());
+        }
+    }
+
+    @Nested
     @DisplayName("SeasonDetailResponse 테스트")
     class SeasonDetailResponseTest {
 
@@ -470,7 +567,7 @@ class BffSeasonServiceTest {
                     SeasonDetailResponse.of(
                             seasonDto,
                             Collections.emptyList(),
-                            List.of(testPlayerRanking),
+                            List.of(BffSeasonPlayerResponse.of(testPlayerRanking, false)),
                             List.of(testGuildRanking),
                             testMyRanking,
                             List.of(testCategory));
