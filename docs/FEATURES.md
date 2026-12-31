@@ -586,7 +586,7 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 ## 내 아바타 — `gamificationservice/avatar` (`UserAvatarService`)
 
 몸이 있는 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 표가 다르다. 부위(`avatar_part`)와 색 목록(`avatar_palette`)은 어드민이 등록하고(`docs/INTERNAL_API.md` "아바타 아이템"·"아바타 색 목록"), 유저는 성별·피부색·입을 부위를 골라 저장한다.
-입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다. 다이아로 사는 길은 아래 "아바타 상점"이고, 레벨로 받는 길과 묶음(한 벌) 판매는 아직 없다.
+입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다. 다이아로 사는 길(낱개·묶음)은 아래 "아바타 상점"이고, 레벨로 받는 길은 아직 없다.
 
 | API | 인증 | 하는 일 |
 |---|---|---|
@@ -690,7 +690,7 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 
 ## 아바타 상점 — `gamificationservice/avatar` (`AvatarShopService`·`AvatarPurchaseService`)
 
-다이아로 아바타 부위를 한 개씩 산다. 구매 규칙은 프로필 상점과 같다 — **블루 다이아를 먼저 쓰고 모자란 만큼 핑크 다이아를 쓴다.** 선물 대상이 아니고 산 것은 되돌릴 수 없다. 묶음(한 벌) 판매는 아직 없다(`bundles` 는 늘 빈 배열).
+다이아로 아바타 부위를 한 개씩, 또는 묶음(한 벌)으로 산다. 구매 규칙은 프로필 상점과 같다 — **블루 다이아를 먼저 쓰고 모자란 만큼 핑크 다이아를 쓴다.** 선물 대상이 아니고 산 것은 되돌릴 수 없다.
 
 부위마다 얻는 방법은 하나다: 기본 제공(`DEFAULT` — 모든 유저가 가진 것) · 레벨 획득(`LEVEL` — 살 수 없다) · 다이아 구매(`PURCHASE` — "필요한 레벨"이 있으면 그 레벨 전에는 잠긴다. 입어 보기는 되고 구매는 안 된다).
 
@@ -698,6 +698,7 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 |---|---|---|
 | `GET /api/v1/avatar/catalog?slot=` | **비로그인 허용** | 상점 목록 — 판매 중인 부위 전부 + 내가 가진 부위, 입혀 보기용 성별별 기본 구성 |
 | `POST /api/v1/avatar/parts/{partId}/purchase` | 로그인 | 부위 구매. 본문 없음, 헤더 `Idempotency-Key` 선택 |
+| `POST /api/v1/avatar/bundles/{bundleId}/purchase` | 로그인 | 묶음(한 벌) 구매. 본문 없음, 헤더 `Idempotency-Key` 선택 |
 
 잔액은 여기 없다 — `GET /api/v1/diamonds/me`(`blue_balance`·`pink_balance`·`balance`)를 쓴다. 산 부위는 바로 입을 수 있다(`PUT /api/v1/avatar/me`).
 
@@ -714,7 +715,11 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
      "layers": [{"gender": "UNISEX", "direction": "FRONT", "layer_position": "TOP", "z_order": 90, "image_url": "https://…", "tint": null,
                  "content_bounds": {"left": 120, "top": 96, "right": 270, "bottom": 190}}]}
   ],
-  "bundles": [],
+  "bundles": [
+    {"id": 4, "name": "봄 나들이 한 벌", "description": "…", "price": 80, "my_price": 50,
+     "parts": [{"part_id": 31, "price": 30, "owned": true}, {"part_id": 44, "price": 40, "owned": false}],
+     "owned_all": false, "locked": false, "purchasable": true}
+  ],
   "palettes": {"SKIN": [{"id": 1, "color": "#f6d7c3"}]}
 }
 ```
@@ -726,6 +731,10 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
   - `owned`: 기본 제공 부위는 늘 true. 비로그인은 기본 제공만 true.
   - `locked`: `PURCHASE` 이고 내 레벨 < `required_level`. 비로그인은 레벨 1 로 판정한다.
   - `purchasable`: 로그인했고 · `PURCHASE` · 판매 중 · 가지지 않음 · 잠기지 않음. 다이아가 모자란지는 넣지 않는다(화면이 잔액과 견준다).
+- `bundles`: **판매 중인 묶음 중 든 부위가 모두 판매 중인 것만**(든 부위 하나라도 판매가 끝났으면 그 묶음은 빠진다). `slot` 과 상관없이 늘 전체, 순서는 `sort_order` → `id`.
+  - `price` = 묶음 가격. `my_price` = 내가 낼 값 — 묶음 가격에서 **이미 가진 부위의 낱개 가격**을 뺀 값(0 아래로는 안 내려간다). 비로그인은 `price` 와 같다.
+  - `parts[]` = 묶음에 든 부위 `{part_id, price(낱개 가격), owned}`(부위 순서). 그림은 위 `parts` 에서 `part_id` 로 찾는다 — **묶음에 든 부위는 `slot` 필터와 상관없이 `parts` 에 실린다**.
+  - `owned_all`: 모두 가졌다. `locked`: 든 부위 중 하나라도 내 레벨이 모자라다. `purchasable`: 로그인했고 · `owned_all` 아님 · `locked` 아님.
 - `palettes`: 고를 수 있는 색 — 내 아바타 응답과 같은 모양·같은 순서(`SKIN` 키 하나, 비어 있을 수 있다). 비로그인·아바타를 만들지 않은 사람의 입혀 보기는 **첫 색**으로 몸을 물들인다(목록이 비면 그대로 그린다).
 - 캐시하지 않는다 — 어드민에서 바꾼 값이 다음 조회부터 나온다.
 
@@ -753,6 +762,30 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 | 400 | `121102` | `error.avatar.request.invalid` | 부위 ID 가 숫자가 아님 · 모르는 `slot` 값 |
 
 먼저 걸리는 사유가 나간다(표의 `121150` → `121152` → `121153` → `121154` → `121155` → `121156` → `121157` 순). 로그인하지 않은 구매는 401.
+
+### 묶음 구매
+
+성공 응답 `{"bundle_id": 4, "granted_part_ids": [44], "paid_price": 50, "blue_spent": 10, "pink_spent": 40, "balance": {"blue": 0, "pink": 15, "total": 15}}`.
+
+- **낼 값**은 목록의 `my_price` 와 같은 규칙으로 **그 순간 다시 계산**한다(묶음 가격 − 이미 가진 부위의 낱개 가격, 0 이상). **0 이면 잔액과 상관없이 지급한다**(원장에는 0 인 행이 남는다).
+- **아직 안 가진 부위만 받는다** — `granted_part_ids` 가 이번에 새로 받은 부위다(ID 가 작은 것부터). 보유 행은 `acquire_source = BUNDLE` 이고 낸 값은 구매 기록(`avatar_purchase.bundle_id`·`price`)에 있다.
+- 같은 `Idempotency-Key` 의 재요청은 차감 없이 그때 받은 부위와 **지금** 잔액으로 응답한다. 낱개 구매에 쓴 키를 묶음에 다시 쓰면(또는 반대) 400 `121150`.
+- 묶음과 그 안의 낱개를 동시에 사도 한 부위를 두 번 사지 않는다 — 낱개가 먼저면 묶음은 그 부위를 뺀 값으로 나머지만 사고, 묶음이 먼저면 낱개는 "이미 보유" 409 다.
+- 구매 알림 `AVATAR_PART_PURCHASED` 가 묶음 이름으로 한 번 온다.
+
+거절은 낱개 구매와 같은 모양이다(모두 차감 전):
+
+| HTTP | code | message 키 | 언제 · `value` |
+|---|---|---|---|
+| 400 | `121150` | `error.avatar.shop.key_invalid` | `Idempotency-Key` 형식 오류 · 다른 것을 살 때 쓴 키 |
+| 409 | `121151` | `error.avatar.shop.in_progress` | 같은 키의 요청이 처리 중(다른 구매와 세 번 겹친 경우 포함) · `{in_progress: true}` |
+| 404 | `121170` | `error.avatar.shop.bundle_not_found` | 없는 묶음·준비 중인 묶음 |
+| 400 | `121171` | `error.avatar.shop.bundle_not_on_sale` | 판매가 끝난 묶음 · 든 부위 중 판매 중이 아닌 것이 있다 |
+| 409 | `121172` | `error.avatar.shop.bundle_all_owned` | 든 부위를 모두 가졌다 · `{owned: true}` |
+| 403 | `121156` | `error.avatar.shop.level_locked` | 든 부위 중 내 레벨이 모자란 것이 있다 · `{required_level(그중 가장 높은 것), level}` |
+| 400 | `121157` | `error.avatar.shop.insufficient_diamonds` | 블루 + 핑크가 낼 값보다 적다 · `{shortage, price(= 내가 낼 값), balance}` |
+
+검사 순서는 표의 순서와 같다(같은 키의 저장된 구매 확인은 키 형식 다음).
 
 ## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
 

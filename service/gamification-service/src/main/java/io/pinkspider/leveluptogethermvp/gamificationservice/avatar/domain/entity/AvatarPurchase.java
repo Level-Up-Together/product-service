@@ -96,6 +96,14 @@ public class AvatarPurchase {
         return purchase;
     }
 
+    /** 묶음을 사는 기록을 연다 — {@code price} 는 묶음 가격이 아니라 이 유저가 낼 값(가진 부위의 낱개 가격을 뺀 값)이다 */
+    public static AvatarPurchase beginBundle(
+            String userId, Long bundleId, int price, String idempotencyKey) {
+        AvatarPurchase purchase = beginPart(userId, null, price, idempotencyKey);
+        purchase.bundleId = bundleId;
+        return purchase;
+    }
+
     /** 다이아를 뺀 결과를 적는다 — 블루에서 나간 양과 핑크에서 나간 양의 합이 가격이다 */
     public void settle(int blueSpent, int pinkSpent) {
         this.blueSpent = blueSpent;

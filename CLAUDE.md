@@ -880,8 +880,8 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 ## 아바타 아이템 (gamificationservice/avatar)
 
 "내 아바타"는 몸이 있는 새 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 **섞지 않는다** — 표가 따로다(`avatar_part` 부위 + `avatar_part_layer` 그림, Flyway gamification `V1_3_0_002`).
-어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록)의 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
-유저용 API(내 아바타 조회·저장, 남의 아바타 조회)는 아래 "유저의 아바타" 와 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타". 다이아로 사는 길(상점 목록·구매)은 아래 "아바타 상점". 레벨로 받는 길과 묶음(한 벌) 판매는 아직 없다.
+어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록, `/api/internal/avatar/bundles` — 묶음(한 벌))의 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
+유저용 API(내 아바타 조회·저장, 남의 아바타 조회)는 아래 "유저의 아바타" 와 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타". 다이아로 사는 길(상점 목록·부위 구매·묶음 구매)은 아래 "아바타 상점". 레벨로 받는 길은 아직 없다.
 
 - **그림 규격**: 그림 한 장은 **캔버스 전체 크기**(`avatar.part.canvas-width`·`canvas-height`, 기본 391x300)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다 — 자리 값이 없고 같은 캔버스를 포개면 맞는다. 그래서 그림 행에는 좌표가 없고 (성별, 방향, 겹치는 자리)마다 한 장이다.
 - **그림의 보이는 범위 `content_bounds`** (`avatar_part_layer.content_left·top·right·bottom`, Flyway gamification `V1_3_0_005` — NULL 허용): 그 그림에서 보이는 픽셀(알파 > 0)이 있는 범위(캔버스 좌표, 양끝 포함). 웹이 목록 칸에 그 부위만 잘라 크게 보여 주는 데 쓴다(모자·신발이 점처럼 작게 보이지 않게). **모든 아바타 응답의 그림 객체에 `content_bounds`(`{left, top, right, bottom}` 또는 null — 키는 늘 싣는다)** 가 나간다: 어드민 아이템 응답의 `layers[]`, 내 아바타의 `parts[].layers[]`·`render.*[]`, 남의 아바타의 `render.*[]`, 상점 목록. 요청에서는 받지 않는다.
@@ -927,9 +927,9 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 
 ### 아바타 상점 (`AvatarShopService`·`AvatarPurchaseService`·`AvatarPurchaseTxService`)
 
-다이아로 아바타 부위를 한 개씩 산다. 선물 대상이 아니고 산 것은 되돌릴 수 없다. 응답 모양·오류 표는 `docs/FEATURES.md` "아바타 상점". 묶음(한 벌)은 아직 없다 — 목록의 `bundles` 는 늘 빈 배열이고, 구매 기록 표의 `bundle_id` 칸과 응답 DTO `AvatarCatalogBundleResponse` 는 자리만 잡아 둔 것이다.
+다이아로 아바타 부위를 한 개씩, 또는 묶음(한 벌)으로 산다. 선물 대상이 아니고 산 것은 되돌릴 수 없다. 응답 모양·오류 표는 `docs/FEATURES.md` "아바타 상점". 묶음은 아래 "아바타 묶음".
 
-- **API**: `GET /api/v1/avatar/catalog?slot=`(**비로그인 허용** — `SecurityConfig` GET permitAll + `@CurrentUser(required = false)`, `SecurityConfigPublicEndpointTest` 등록) · `POST /api/v1/avatar/parts/{partId}/purchase`(로그인, 본문 없음, 헤더 `Idempotency-Key` 선택). 목록은 캐시하지 않는다(쿼리: 부위+그림 1번 `AvatarPartRepository.findCatalogWithLayers`, 피부색 목록 1번, 로그인했으면 가진 부위 1번·레벨 1번). 응답의 `palettes`(`{SKIN: [{id, color}]}` — 내 아바타 응답과 같은 모양·같은 순서)는 입혀 보기용이다: 비로그인·아바타를 만들지 않은 사람은 첫 색으로 몸을 물들인다.
+- **API**: `GET /api/v1/avatar/catalog?slot=`(**비로그인 허용** — `SecurityConfig` GET permitAll + `@CurrentUser(required = false)`, `SecurityConfigPublicEndpointTest` 등록) · `POST /api/v1/avatar/parts/{partId}/purchase`·`POST /api/v1/avatar/bundles/{bundleId}/purchase`(로그인, 본문 없음, 헤더 `Idempotency-Key` 선택). 목록은 캐시하지 않는다(쿼리: 부위+그림 1번 `AvatarPartRepository.findCatalogWithLayers`, 피부색 목록 1번, 로그인했으면 가진 부위 1번·레벨 1번). 응답의 `palettes`(`{SKIN: [{id, color}]}` — 내 아바타 응답과 같은 모양·같은 순서)는 입혀 보기용이다: 비로그인·아바타를 만들지 않은 사람은 첫 색으로 몸을 물들인다.
 - **규칙은 한 곳** (`AvatarShopRule` 순수 함수 — 목록의 표시와 구매의 판정이 같은 함수를 쓴다): `owned`(기본 제공 부위는 모두가 가졌고 그 밖은 `user_avatar_part` 행) · `listed`(판매 중인 부위 전부 + 가진 부위는 판매가 끝났어도, 준비 중은 없음) · `locked`(`PURCHASE` 이고 내 레벨 < `required_level`, 비로그인은 레벨 1) · `purchasable`(로그인·`PURCHASE`·판매 중·가지지 않음·잠기지 않음 — 다이아가 모자란지는 넣지 않는다, 웹이 잔액과 견준다). 레벨은 `UserExperienceService.getUserLevel`.
   응답의 `price`·`required_level` 은 `PURCHASE` 부위만, `acquire_level` 은 `LEVEL` 부위만 싣고 그 밖은 null 이다(키는 늘 있다). 레벨 획득 부위의 레벨은 잠금이 아니다("그 레벨이 되면 받는다").
 - **구매의 확인은 전부 차감 전**이고 순서가 곧 화면에 먼저 보이는 사유다(`AvatarPurchaseTxService.purchasePart`): 키 형식 `121150` → (같은 키의 저장된 구매가 있으면 차감 없이 그 값과 **지금** 잔액으로 응답) → 없는 부위·준비 중 `121152`(404) → 판매 끝 `121153` → 다이아로 사는 종류가 아님 `121154` → 이미 가짐 `121155`(409, `value.owned`) → 레벨 부족 `121156`(403, `value.required_level`·`level`) → 다이아 부족 `121157`(400, `value.shortage`·`price`·`balance`). **웹은 코드 번호가 아니라 `value` 의 키로 화면을 가른다** — 이 키를 바꾸지 말 것.
@@ -937,9 +937,26 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **한 트랜잭션**: 구매 기록(`avatar_purchase` — 먼저 넣어 ID 를 얻는다) → 다이아 차감 + 원장(`DiamondService.spendForAvatar` — **블루 먼저, 모자란 만큼 핑크**. 프로필 상점 구매와 같은 `UserDiamond.spendCombined`. 원장 타입 `AVATAR_SHOP`, `source_id` = **구매 기록 ID**, `pink_amount` = −핑크에서 나간 양) → 구매 기록에 블루·핑크에서 나간 양 적기 → 보유 행(`user_avatar_part`, `PURCHASE`·`paid_price`). 하나라도 실패하면 전부 되돌아간다.
 - **두 번 결제되지 않게 하는 것은 유니크 제약 둘**이고, 진 쪽은 500 이 아니라 409 다: 같은 키가 겹치면 `avatar_purchase (user_id, idempotency_key)` 가 한 건만 통과시키고 진 쪽은 `121151`(`value.in_progress`), 키 없이 두 번 누르면 `uk_user_avatar_part` 가 한 건만 통과시키고 진 쪽은 `121155`. 같은 유저의 다이아 지출이 겹쳐 `UserDiamond` 낙관적 락이 충돌하면 `AvatarPurchaseService` 가 처음 시도를 포함해 3번까지 처음부터 다시 돌린다(선물하기와 같은 구조 — 다시 돌 때는 확인부터 다시 한다).
   다른 것을 살 때 쓴 키를 다시 쓰면 저장된 구매를 그 부위의 결과로 돌려주지 않고 `121150` 으로 거절한다.
-- **구매 기록 `avatar_purchase`**(Flyway gamification `V1_3_0_005`): 한 번 결제에 한 행 — `part_id`(묶음 구매면 NULL)·`bundle_id`(FK 없음)·`price`·`blue_spent`·`pink_spent`·`idempotency_key`. 구매 이력·통계가 읽을 표다. 유저 ID 가 든 표지만 완전 삭제 스크립트(`docs/scripts/delete_user`)에는 아직 없다 — 유저의 아바타 표들과 함께 넣을 때 다이아로 산 기록을 지울지(프로필 상점의 구매는 원장 `diamond_history` 로만 남는다)부터 정한다.
+- **구매 기록 `avatar_purchase`**(Flyway gamification `V1_3_0_005`): 한 번 결제에 한 행 — `part_id`(묶음 구매면 NULL)·`bundle_id`(부위 하나를 샀으면 NULL)·`price`(낸 값)·`blue_spent`·`pink_spent`·`idempotency_key`. 구매로 얻은 보유 행은 `user_avatar_part.purchase_id` 로 이 행을 가리킨다(낱개·묶음 모두 — 같은 키의 재요청에 "그때 새로 받은 부위"를 돌려주는 데 쓴다). 구매 이력·통계가 읽을 표다. 유저 ID 가 든 표지만 완전 삭제 스크립트(`docs/scripts/delete_user`)에는 아직 없다 — 유저의 아바타 표들과 함께 넣을 때 다이아로 산 기록을 지울지(프로필 상점의 구매는 원장 `diamond_history` 로만 남는다)부터 정한다. 그때 보유 행(`user_avatar_part`)을 구매 기록보다 먼저 지운다(`purchase_id` 외래 키).
 - **구매 알림** `AVATAR_PART_PURCHASED`(ITEM 카테고리 — 항상 발송): 커밋 뒤 kernel `AvatarPartPurchasedEvent`(이름 5개 언어) → `NotificationEventListener.handleAvatarPartPurchased` 가 받는 사람 언어의 등록된 이름으로 문장을 만든다. `referenceId` = 구매 기록 ID. **누르면 받는 사람 프로필의 '내 아바타' 탭** `/profile/{받는 사람 userId}?tab=avatar` — 링크 패턴이 `/profile/{1}?tab=avatar` 라 문구 인자의 두 번째(`{1}`)로 받는 사람 유저 ID 를 넘긴다(문구에는 쓰지 않는다). 사지 않고 받은 부위의 알림 `AVATAR_PART_GRANTED`(`AvatarPartGrantedEvent` — `referenceId` = 부위 ID, 리스너는 `fallbackExecution`)는 타입·이벤트·문구·리스너만 있고 아직 내는 곳이 없다(레벨 보상이 쓴다).
+- **두 구매는 뼈대가 같다** (`AvatarPurchaseTxService` 의 `begin`·`pay`·`grant` — 부위 구매와 묶음 구매가 함께 쓴다): 구매 기록 → 차감 + 원장 → 보유 행 → 알림 이벤트. 새 구매 종류를 더하면 이 셋을 다시 쓸 것(구매 기록·원장·보유 행을 따로 쓰는 길을 새로 만들지 않는다).
 - 테스트: 규칙 `AvatarShopRuleTest`, 구매 `AvatarPurchaseTxServiceTest`·`AvatarPurchaseServiceTest`, 실제 DB app `AvatarShopFlowIntegrationTest`(H2 — 구매 → 보유·잔액·원장·구매 기록 → 입고 저장 → 같은 키 재요청 → 키 없이 다시 사면 409 → 레벨 잠금·다이아 부족 → 겹친 구매 세 가지 → 구매 알림).
+
+### 아바타 묶음 — 한 벌 (`AvatarBundleAdminService`·`AvatarBundleRule`)
+
+묶음은 부위 여러 개를 한 번에 사는 상품이다. 표 둘(Flyway gamification `V1_3_0_006`): `avatar_bundle`(이름·설명 5개 언어, `price` = 묶음 가격, 판매 상태, 정렬 순서) · `avatar_bundle_part`(든 부위, 유니크 `(bundle_id, part_id)`). 어드민 API 의 요청·응답·오류 표는 `docs/INTERNAL_API.md` "아바타 묶음", 유저 쪽은 `docs/FEATURES.md` "아바타 상점".
+
+- **어드민** `/api/internal/avatar/bundles`(목록·등록·상세·수정·삭제·판매 상태 — 아바타 아이템과 같은 틀): 판매 상태 전환과 "준비 중만 지울 수 있다"는 부위와 같다. 수정·삭제·판매 상태 변경은 그 행을 잠그고 읽는다(`findByIdForUpdate`).
+  - **담을 수 있는 부위**(`AvatarBundleRule.validateParts`, 저장할 때): 10개까지 `121161` · 같은 부위 두 번 `121162` · 없는 부위 `121163` · 다이아 구매(`PURCHASE`) 부위만 `121164` · 슬롯마다 하나 `121165`(`value.part_ids`). 준비 중인 부위도 준비 중인 묶음에는 담을 수 있다.
+  - **든 부위가 2개 미만인 것은 저장을 막지 않는다** — 판매 조건이다. `ON_SALE` 로 바꿀 때와 판매 중인 묶음을 수정할 때 `missingForSale` 을 본다(400 `121167`, `value.missing`: `NAME_KO`·`NAME_EN`·`PRICE`·`PARTS`·`PARTS_ON_SALE` — 뒤의 것은 `value.part_ids` 에 그 부위들).
+  - 든 부위는 지우고 다시 넣지 않는다(`AvatarBundle.replaceParts` — 그대로인 부위의 행은 두고, 빠진 것만 지우고, 새 것만 넣는다. 그림 목록과 같은 까닭으로 `uk_avatar_bundle_part` 에 걸린다).
+  - **묶음에 든 부위는 지울 수 없다**(`AvatarPartAdminService.delete` — 409 `121169`, `value.bundle_ids`. 먼저 묶음에서 뺀다). 판매 중인 묶음에 든 부위를 판매 끝으로 바꾸는 것은 막지 않는다.
+- **"팔 수 있는 부위"는 한 곳** (`AvatarBundleRule.sellable` — 판매 중인 다이아 구매 부위): 어드민의 판매 조건·상점 목록·묶음 구매가 같은 함수를 쓴다. **든 부위 중 하나라도 팔 수 없으면**(판매가 끝남, 묶음에 담은 뒤 얻는 방법이 바뀜) 그 묶음은 상점 목록에서 빠지고 살 수 없다(400 `121171`) — 묶음의 판매 상태 값은 그대로라 어드민 응답의 `parts[].sale_status` 로 까닭을 본다.
+- **상점 목록의 `bundles[]`** (`AvatarShopService`): 판매 중인 묶음 중 든 부위가 모두 팔 수 있는 것만, `sort_order` → `id` 순. `my_price` = 묶음 가격 − **이미 가진 부위의 낱개 가격**(0 아래로는 안 내려간다, `AvatarBundleRule.myPrice` — 비로그인은 묶음 가격). `locked` = 든 부위 중 하나라도 내 레벨이 모자람, `purchasable` = 로그인·다 가지지 않음·잠기지 않음. **묶음에 든 부위는 `slot` 필터와 상관없이 `parts` 에 실린다**(웹이 `part_id` 로 그림을 찾는다). 쿼리는 묶음+든 부위 1번이 더해진다.
+- **묶음 구매** (`AvatarPurchaseTxService.purchaseBundle`): 확인 순서 — 키 형식 `121150` → (같은 키의 저장된 구매) → 없는 묶음·준비 중 `121170`(404) → 판매 중이 아님·든 부위 중 팔 수 없는 것이 있음 `121171` → 모두 가졌다 `121172`(409, `value.owned`) → 든 부위 중 레벨 부족 `121156`(`value.required_level` = 가장 높은 것) → 다이아 부족 `121157`(`value.price` = 내가 낼 값). 낼 값은 그 순간 다시 계산한 `my_price` 이고, **0 이면 잔액과 상관없이 지급한다**(원장에는 0 인 행이 남는다 — 프로필 상점·선물의 "가격 0" 과 같은 관례).
+  아직 안 가진 부위만 보유 행을 만든다(`acquire_source = BUNDLE`, `paid_price` NULL — 값은 구매 기록에, `purchase_id` = 그 구매 기록). 응답 `granted_part_ids` = 이번에 새로 받은 부위. 알림은 `AvatarPartPurchasedEvent` 를 묶음 이름으로 한 번(`partId` null).
+- **묶음과 그 안의 낱개를 동시에 사는 경우**: 보유 행의 유니크 제약(`uk_user_avatar_part`)이 한 부위를 두 번 사는 것을 막는다. 낱개 구매가 진 쪽이면 "이미 보유" 409, **묶음 구매가 진 쪽이면 "이미 보유"로 끝내지 않고 처음부터 다시 돈다**(`AvatarPurchaseConflictException` → `AvatarPurchaseService.withRetry` — 그사이 갖게 된 부위를 뺀 값으로 다시 계산해 나머지만 산다. 트랜잭션이 통째로 되돌아가 이중 차감이 없다). 세 번 모두 겹치면 "처리 중" 409 `121151`.
+- 테스트: 규칙 `AvatarBundleRuleTest`, 어드민 `AvatarBundleAdminServiceTest`, 실제 DB app `AvatarBundleFlowIntegrationTest`(H2 — 등록 → 판매 → 목록 → 낱개 하나 구매 → 낼 값 줄어듦 → 묶음 구매 → 다시 사면 409 → 든 부위 판매 끝 → 묶음에 든 부위 삭제 409 → 묶음과 낱개 동시 구매).
 
 ## 구독 (gamificationservice/subscription)
 
@@ -1424,5 +1441,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 61개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`·아바타 색 목록 `avatar/palettes`).
-README "Internal API" 절도 같은 61개를 서비스별로 요약한다(2026-12-31).
+베이스 경로는 코드 기준 62개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`·아바타 색 목록 `avatar/palettes`).
+README "Internal API" 절도 같은 62개를 서비스별로 요약한다(2026-12-31).

@@ -66,16 +66,36 @@ public class UserAvatarPart {
     @Comment("얻은 시각")
     private LocalDateTime acquiredAt;
 
+    @Column(name = "purchase_id")
+    @Comment("이 부위를 얻은 구매 기록 avatar_purchase.id (구매가 아니면 NULL)")
+    private Long purchaseId;
+
+    /** 구매가 아닌 길(레벨 보상·운영 지급)로 얻은 부위 */
     public UserAvatarPart(
             String userId,
             Long partId,
             AvatarAcquireSource acquireSource,
             Integer paidPrice,
             LocalDateTime acquiredAt) {
+        this(userId, partId, acquireSource, paidPrice, acquiredAt, null);
+    }
+
+    /**
+     * @param paidPrice 낱개로 사며 낸 값(묶음으로 얻었으면 null — 값은 구매 기록에 있다)
+     * @param purchaseId 이 부위를 얻은 구매 기록(구매가 아니면 null)
+     */
+    public UserAvatarPart(
+            String userId,
+            Long partId,
+            AvatarAcquireSource acquireSource,
+            Integer paidPrice,
+            LocalDateTime acquiredAt,
+            Long purchaseId) {
         this.userId = userId;
         this.partId = partId;
         this.acquireSource = acquireSource;
         this.paidPrice = paidPrice;
         this.acquiredAt = acquiredAt;
+        this.purchaseId = purchaseId;
     }
 }

@@ -13,6 +13,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart.AvatarPartTexts;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarBundleRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPartRepository;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +43,7 @@ public class AvatarPartAdminService {
     private final AvatarImageStorageService imageStorage;
     private final AvatarStoredFileCleaner fileCleaner;
     private final AvatarLayerBoundsMeasurer boundsMeasurer;
+    private final AvatarBundleRepository bundleRepository;
 
     /** 목록 — 부위·판매 상태로 거르고 이름(5개 언어, 대소문자 무시)으로 찾는다. 정렬은 부위 → 정렬 순서 → ID */
     @Transactional(readOnly = true, transactionManager = "gamificationTransactionManager")
@@ -145,12 +147,21 @@ public class AvatarPartAdminService {
         return AvatarPartResponse.from(part);
     }
 
-    /** 삭제 — 준비 중인 아이템만. 한 번이라도 판매한 아이템은 지우지 않고 판매 끝으로 둔다(409) */
+    /** 삭제 — 준비 중인 아이템만. 한 번이라도 판매한 아이템은 지우지 않고 판매 끝으로 둔다(409). 묶음에 든 아이템도 지울 수 없다(409) */
     public void delete(Long id) {
         AvatarPart part = findForUpdate(id);
         if (part.getSaleStatus().everOnSale()) {
             throw AvatarException.of(
                     AvatarError.DELETE_NOT_DRAFT, null, "sale_status", part.getSaleStatus().name());
+        }
+        // 묶음에 든 부위는 지울 수 없다 — 먼저 묶음에서 뺀다(지우면 그 묶음이 든 부위를 잃는다)
+        List<Long> bundleIds = bundleRepository.findBundleIdsByPartId(id);
+        if (!bundleIds.isEmpty()) {
+            throw AvatarException.of(
+                    AvatarError.PART_IN_BUNDLE,
+                    new Object[] {String.valueOf(bundleIds.size())},
+                    "bundle_ids",
+                    bundleIds);
         }
         List<String> previousUrls = part.layerImageUrls();
         partRepository.delete(part);

@@ -9,8 +9,11 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarException;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarBundlePurchaseResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPurchaseResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPurchaseResponse.Balance;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,7 +91,7 @@ class AvatarPurchaseServiceTest {
         assertThatThrownBy(() -> service.purchasePart(USER, 31L, null))
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class);
 
-        verify(purchaseTxService, times(AvatarPurchaseService.OPTIMISTIC_LOCK_MAX_ATTEMPTS))
+        verify(purchaseTxService, times(AvatarPurchaseService.MAX_ATTEMPTS))
                 .purchasePart(USER, 31L, null);
     }
 
@@ -118,5 +121,60 @@ class AvatarPurchaseServiceTest {
         assertThat(service.purchasePart(USER, 31L, null)).isSameAs(DONE);
 
         assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    }
+
+    // ---------- 묶음 ----------
+
+    private static final AvatarBundlePurchaseResponse BUNDLE_DONE =
+            new AvatarBundlePurchaseResponse(4L, List.of(44L), 50, 10, 40, new Balance(0, 15, 15));
+
+    private static AvatarPurchaseConflictException overlap() {
+        return new AvatarPurchaseConflictException(
+                new IllegalStateException("uk_user_avatar_part"));
+    }
+
+    @Test
+    @DisplayName("묶음 — 키를 다듬어 넘기고, 형식이 틀리면 트랜잭션을 열기 전에 400 121150")
+    void bundleKey() {
+        when(purchaseTxService.purchaseBundle(USER, 4L, KEY)).thenReturn(BUNDLE_DONE);
+
+        assertThat(service.purchaseBundle(USER, 4L, " " + KEY)).isSameAs(BUNDLE_DONE);
+        assertThatThrownBy(() -> service.purchaseBundle(USER, 4L, "bad key"))
+                .isInstanceOfSatisfying(
+                        AvatarException.class,
+                        e -> assertThat(e.getError()).isEqualTo(AvatarError.SHOP_KEY_INVALID));
+
+        verify(purchaseTxService, times(1)).purchaseBundle(USER, 4L, KEY);
+    }
+
+    @Test
+    @DisplayName("묶음 — 그 안의 낱개 구매와 겹치면 처음부터 다시 돌린다(다이아 낙관적 락 충돌도 같다)")
+    void bundleRetriesOnOverlap() {
+        when(purchaseTxService.purchaseBundle(USER, 4L, null))
+                .thenThrow(overlap())
+                .thenThrow(conflict())
+                .thenReturn(BUNDLE_DONE);
+
+        assertThat(service.purchaseBundle(USER, 4L, null)).isSameAs(BUNDLE_DONE);
+
+        verify(purchaseTxService, times(3)).purchaseBundle(USER, 4L, null);
+    }
+
+    @Test
+    @DisplayName("묶음 — 세 번 모두 다른 구매와 겹치면 오류가 아니라 처리 중 409 121151 로 답한다")
+    void bundleOverlapExhausted() {
+        when(purchaseTxService.purchaseBundle(USER, 4L, null)).thenThrow(overlap());
+
+        assertThatThrownBy(() -> service.purchaseBundle(USER, 4L, null))
+                .isInstanceOfSatisfying(
+                        AvatarException.class,
+                        e -> {
+                            assertThat(e.getError()).isEqualTo(AvatarError.SHOP_IN_PROGRESS);
+                            assertThat(e.getStatus().value()).isEqualTo(409);
+                            assertThat(e.getDetail()).isEqualTo(Map.of("in_progress", true));
+                        });
+
+        verify(purchaseTxService, times(AvatarPurchaseService.MAX_ATTEMPTS))
+                .purchaseBundle(USER, 4L, null);
     }
 }

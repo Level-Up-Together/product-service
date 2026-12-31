@@ -104,14 +104,18 @@ final class AvatarShopRule {
     /** 내 레벨이 필요한 레벨보다 낮으면 403 {@code 121156} — {@code value.required_level}·{@code level} */
     static void requireLevel(AvatarPart part, int level) {
         if (locked(part, level)) {
-            throw AvatarException.of(
-                    AvatarError.SHOP_LEVEL_LOCKED,
-                    new Object[] {String.valueOf(part.getRequiredLevel())},
-                    "required_level",
-                    part.getRequiredLevel(),
-                    "level",
-                    level);
+            throw levelLocked(part.getRequiredLevel(), level);
         }
+    }
+
+    static AvatarException levelLocked(int requiredLevel, int level) {
+        return AvatarException.of(
+                AvatarError.SHOP_LEVEL_LOCKED,
+                new Object[] {String.valueOf(requiredLevel)},
+                "required_level",
+                requiredLevel,
+                "level",
+                level);
     }
 
     /**
