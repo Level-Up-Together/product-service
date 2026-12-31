@@ -4,6 +4,7 @@ import io.pinkspider.global.enums.ExpSourceType;
 import io.pinkspider.global.event.GuildCreationEligibleEvent;
 import io.pinkspider.global.event.UserLevelUpEvent;
 import io.pinkspider.global.facade.dto.DailyRewardDto;
+import io.pinkspider.global.idempotency.IdempotencyKeys;
 import io.pinkspider.leveluptogethermvp.gamificationservice.achievement.event.AchievementCheckRequestedEvent;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.ExperienceHistory;
@@ -20,6 +21,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -77,6 +79,81 @@ public class UserExperienceService {
             String description,
             Long categoryId,
             String categoryName) {
+        return grantExperience(
+                userId,
+                expAmount,
+                sourceType,
+                sourceId,
+                description,
+                categoryId,
+                categoryName,
+                null);
+    }
+
+    /**
+     * 멱등 키로 한 번만 지급한다(완료 Saga 지급 단계용). 같은 키의 지급 행이 이미 있으면 경험치를 다시 올리지 않고 그때 결과를 돌려준다 — 응답의 {@code
+     * currentLevel} 은 그 지급 직후의 레벨, {@code expDeducted} 는 그 지급에서 갚은 누적 마이너스 경험치다(나머지 값은 지금 값). 레벨업
+     * 이벤트·업적 판정도 다시 내지 않는다.
+     *
+     * <p>같은 키의 지급이 동시에 두 번 오면 유니크 인덱스({@code uk_exp_history_idempotency_key})가 한쪽의 이력 저장을 막고, 막힌 쪽
+     * 트랜잭션은 통째로 롤백된다. 그 뒤의 재시도는 위의 "이미 지급"으로 끝난다.
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public UserExperienceResponse addExperienceOnce(
+            String userId,
+            int expAmount,
+            ExpSourceType sourceType,
+            Long sourceId,
+            String description,
+            Long categoryId,
+            String categoryName,
+            String idempotencyKey) {
+        requireIdempotencyKey(idempotencyKey);
+        Optional<ExperienceHistory> granted =
+                experienceHistoryRepository.findByIdempotencyKey(idempotencyKey);
+        if (granted.isPresent()) {
+            return alreadyGranted(userId, granted.get(), idempotencyKey);
+        }
+        return grantExperience(
+                userId,
+                expAmount,
+                sourceType,
+                sourceId,
+                description,
+                categoryId,
+                categoryName,
+                idempotencyKey);
+    }
+
+    private UserExperienceResponse alreadyGranted(
+            String userId, ExperienceHistory granted, String idempotencyKey) {
+        requireSameUser(userId, granted, idempotencyKey);
+        UserExperience userExp = getOrCreateUserExperience(userId);
+        UserExperienceResponse response =
+                UserExperienceResponse.from(
+                        userExp, getNextLevelRequiredExp(userExp.getCurrentLevel()));
+        response.setExpDeducted(granted.getExpDeducted() == null ? 0 : granted.getExpDeducted());
+        if (granted.getLevelAfter() != null) {
+            response.setCurrentLevel(granted.getLevelAfter());
+        }
+        log.info(
+                "경험치 지급 건너뜀(같은 키로 이미 지급): userId={}, key={}, historyId={}, amount={}",
+                userId,
+                idempotencyKey,
+                granted.getId(),
+                granted.getExpAmount());
+        return response;
+    }
+
+    private UserExperienceResponse grantExperience(
+            String userId,
+            int expAmount,
+            ExpSourceType sourceType,
+            Long sourceId,
+            String description,
+            Long categoryId,
+            String categoryName,
+            String idempotencyKey) {
         UserExperience userExp = getOrCreateUserExperience(userId);
         int levelBefore = userExp.getCurrentLevel();
 
@@ -100,6 +177,8 @@ public class UserExperienceService {
                         .categoryName(categoryName)
                         .levelBefore(levelBefore)
                         .levelAfter(levelAfter)
+                        .expDeducted(expDeducted)
+                        .idempotencyKey(idempotencyKey)
                         .build();
         experienceHistoryRepository.save(history);
 
@@ -199,6 +278,89 @@ public class UserExperienceService {
                 level);
 
         return UserExperienceResponse.from(userExp, getNextLevelRequiredExp(level));
+    }
+
+    /**
+     * {@link #cancelExperience(String, int, ExpSourceType, Long, String, Long, String)} 와 같고, 같은
+     * 트랜잭션에서 취소하는 지급의 멱등 키를 "사용 끝"으로 바꾼다 — 취소한 수행을 다시 완료할 때 같은 키로 다시 지급되게 한다. 키가 없는 지급(이 기능 전의
+     * 지급·Saga 를 거치지 않은 자동 종료)이면 키 처리만 건너뛰고 그대로 취소한다.
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public UserExperienceResponse cancelExperience(
+            String userId,
+            int expAmount,
+            ExpSourceType sourceType,
+            Long sourceId,
+            String description,
+            Long categoryId,
+            String categoryName,
+            String grantIdempotencyKey) {
+        if (grantIdempotencyKey != null && !grantIdempotencyKey.isBlank()) {
+            releaseGrantKey(userId, grantIdempotencyKey);
+        }
+        return cancelExperience(
+                userId, expAmount, sourceType, sourceId, description, categoryId, categoryName);
+    }
+
+    /**
+     * {@link #addExperienceOnce} 로 지급한 경험치를 되돌린다(완료 Saga 보상용). 지급 행의 키를 "사용 끝"으로 바꾼 뒤, 그 행에 적힌 금액과
+     * 갚은 누적 마이너스 경험치로 되돌린다. 키에 해당하는 지급이 없으면(이미 되돌렸거나 지급된 적이 없으면) 아무것도 하지 않는다.
+     *
+     * <p>키를 바꾸는 UPDATE 가 1행일 때만 되돌린다 — 되돌리기가 동시에 두 번 와도 한 번만 빠진다.
+     *
+     * @return 되돌렸으면 true
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public boolean revertExperienceGrant(
+            String userId, String idempotencyKey, String description, Long categoryId) {
+        requireIdempotencyKey(idempotencyKey);
+        Optional<ExperienceHistory> released = releaseGrantKey(userId, idempotencyKey);
+        if (released.isEmpty()) {
+            log.info("경험치 환수 건너뜀(되돌릴 지급 없음): userId={}, key={}", userId, idempotencyKey);
+            return false;
+        }
+        ExperienceHistory granted = released.get();
+        subtractExperience(
+                userId,
+                granted.getExpAmount(),
+                granted.getExpDeducted() == null ? 0 : granted.getExpDeducted(),
+                granted.getSourceType(),
+                granted.getSourceId(),
+                description,
+                categoryId,
+                granted.getCategoryName());
+        return true;
+    }
+
+    /** 지급 행의 멱등 키를 "사용 끝"으로 바꾼다. 이번 호출이 바꿨을 때만 그 지급 행을 돌려준다 */
+    private Optional<ExperienceHistory> releaseGrantKey(String userId, String idempotencyKey) {
+        Optional<ExperienceHistory> granted =
+                experienceHistoryRepository.findByIdempotencyKey(idempotencyKey);
+        if (granted.isEmpty()) {
+            return Optional.empty();
+        }
+        ExperienceHistory row = granted.get();
+        requireSameUser(userId, row, idempotencyKey);
+        int released =
+                experienceHistoryRepository.releaseIdempotencyKey(
+                        row.getId(),
+                        idempotencyKey,
+                        IdempotencyKeys.released(idempotencyKey, row.getId()));
+        return released == 1 ? granted : Optional.empty();
+    }
+
+    private static void requireIdempotencyKey(String idempotencyKey) {
+        if (!IdempotencyKeys.isValid(idempotencyKey)) {
+            throw new IllegalArgumentException("invalid idempotency key: " + idempotencyKey);
+        }
+    }
+
+    private static void requireSameUser(
+            String userId, ExperienceHistory granted, String idempotencyKey) {
+        if (!granted.getUserId().equals(userId)) {
+            throw new IllegalStateException(
+                    "idempotency key belongs to another user: " + idempotencyKey);
+        }
     }
 
     /** LUT-860: 기간 안에 그 출처·출처 ID 로 기록된 경험치 순합 (지급 − 회수). 기록이 없으면 0. */

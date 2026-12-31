@@ -178,13 +178,14 @@ class GrantGuildExperienceStepTest {
             // then
             assertThat(result.isSuccess()).isTrue();
             verify(guildQueryFacadeService)
-                    .addGuildExperience(
+                    .addGuildExperienceOnce(
                             eq(GUILD_ID),
                             eq(GUILD_EXP),
                             eq(GuildExpSourceType.GUILD_MISSION_EXECUTION),
                             eq(mission.getId()),
                             eq(TEST_USER_ID),
-                            anyString());
+                            anyString(),
+                            eq("GUILD_MISSION:E" + EXECUTION_ID));
         }
 
         @Test
@@ -200,8 +201,14 @@ class GrantGuildExperienceStepTest {
             assertThat(result.isSuccess()).isFalse();
             assertThat(result.getMessage()).contains("길드를 찾을 수 없습니다");
             verify(guildQueryFacadeService, never())
-                    .addGuildExperience(
-                            anyLong(), anyInt(), any(), anyLong(), anyString(), anyString());
+                    .addGuildExperienceOnce(
+                            anyLong(),
+                            anyInt(),
+                            any(),
+                            anyLong(),
+                            anyString(),
+                            anyString(),
+                            anyString());
         }
 
         @Test
@@ -211,8 +218,14 @@ class GrantGuildExperienceStepTest {
             when(guildQueryFacadeService.getGuildExpInfo(GUILD_ID)).thenReturn(guildExpInfo);
             doThrow(new RuntimeException("DB 오류"))
                     .when(guildQueryFacadeService)
-                    .addGuildExperience(
-                            anyLong(), anyInt(), any(), anyLong(), anyString(), anyString());
+                    .addGuildExperienceOnce(
+                            anyLong(),
+                            anyInt(),
+                            any(),
+                            anyLong(),
+                            anyString(),
+                            anyString(),
+                            anyString());
 
             // when
             SagaStepResult result = grantGuildExperienceStep.execute(context);
@@ -251,8 +264,7 @@ class GrantGuildExperienceStepTest {
             // then
             assertThat(result.isSuccess()).isTrue();
             verify(guildQueryFacadeService, never())
-                    .subtractGuildExperience(
-                            anyLong(), anyInt(), any(), anyLong(), anyString(), anyString());
+                    .revertGuildExperienceGrant(anyLong(), anyString(), anyString());
         }
 
         @Test
@@ -264,13 +276,8 @@ class GrantGuildExperienceStepTest {
             // then
             assertThat(result.isSuccess()).isTrue();
             verify(guildQueryFacadeService)
-                    .subtractGuildExperience(
-                            eq(GUILD_ID),
-                            eq(GUILD_EXP),
-                            eq(GuildExpSourceType.GUILD_MISSION_EXECUTION),
-                            eq(mission.getId()),
-                            eq(TEST_USER_ID),
-                            anyString());
+                    .revertGuildExperienceGrant(
+                            GUILD_ID, "GUILD_MISSION:E" + EXECUTION_ID, "미션 완료 보상 - 길드 경험치 환수");
         }
 
         @Test
@@ -279,8 +286,7 @@ class GrantGuildExperienceStepTest {
             // given
             doThrow(new RuntimeException("DB 오류"))
                     .when(guildQueryFacadeService)
-                    .subtractGuildExperience(
-                            anyLong(), anyInt(), any(), anyLong(), anyString(), anyString());
+                    .revertGuildExperienceGrant(anyLong(), anyString(), anyString());
 
             // when
             SagaStepResult result = grantGuildExperienceStep.compensate(context);

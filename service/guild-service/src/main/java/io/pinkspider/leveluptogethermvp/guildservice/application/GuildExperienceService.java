@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.guildservice.application;
 
 import io.pinkspider.global.enums.GuildExpSourceType;
 import io.pinkspider.global.event.GuildLevelUpEvent;
+import io.pinkspider.global.idempotency.IdempotencyKeys;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildExperienceResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.GuildExperienceHistory;
@@ -13,6 +14,7 @@ import io.pinkspider.leveluptogethermvp.metaservice.guildlevelconfig.domain.enti
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.application.UserLevelConfigCacheService;
 import io.pinkspider.leveluptogethermvp.metaservice.userlevelconfig.domain.entity.UserLevelConfig;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -43,6 +45,56 @@ public class GuildExperienceService {
             Long sourceId,
             String contributorId,
             String description) {
+        return grantExperience(
+                guildId, expAmount, sourceType, sourceId, contributorId, description, null);
+    }
+
+    /**
+     * 멱등 키로 한 번만 지급한다(완료 Saga 지급 단계용). 같은 키의 지급 행이 이미 있으면 경험치도 활동 포인트도 다시 쌓지 않고 지금의 길드 경험치 정보를
+     * 돌려준다. 레벨업 이벤트도 다시 내지 않는다.
+     *
+     * <p>같은 키의 지급이 동시에 두 번 오면 유니크 인덱스({@code uk_guild_exp_history_idempotency_key})가 한쪽의 이력 저장을 막고,
+     * 막힌 쪽 트랜잭션은 통째로 롤백된다.
+     */
+    @Transactional(transactionManager = "guildTransactionManager")
+    public GuildExperienceResponse addExperienceOnce(
+            Long guildId,
+            int expAmount,
+            GuildExpSourceType sourceType,
+            Long sourceId,
+            String contributorId,
+            String description,
+            String idempotencyKey) {
+        requireIdempotencyKey(idempotencyKey);
+        Optional<GuildExperienceHistory> granted =
+                historyRepository.findByIdempotencyKey(idempotencyKey);
+        if (granted.isPresent()) {
+            requireSameGuild(guildId, granted.get(), idempotencyKey);
+            log.info(
+                    "길드 경험치 지급 건너뜀(같은 키로 이미 지급): guildId={}, key={}, historyId={}",
+                    guildId,
+                    idempotencyKey,
+                    granted.get().getId());
+            return getGuildExperience(guildId);
+        }
+        return grantExperience(
+                guildId,
+                expAmount,
+                sourceType,
+                sourceId,
+                contributorId,
+                description,
+                idempotencyKey);
+    }
+
+    private GuildExperienceResponse grantExperience(
+            Long guildId,
+            int expAmount,
+            GuildExpSourceType sourceType,
+            Long sourceId,
+            String contributorId,
+            String description,
+            String idempotencyKey) {
         Guild guild =
                 guildRepository
                         .findByIdAndIsActiveTrue(guildId)
@@ -73,6 +125,7 @@ public class GuildExperienceService {
                         .description(description)
                         .levelBefore(levelBefore)
                         .levelAfter(levelAfter)
+                        .idempotencyKey(idempotencyKey)
                         .build();
         historyRepository.save(history);
 
@@ -188,6 +241,86 @@ public class GuildExperienceService {
                 levelAfter);
 
         return getGuildExperienceInfo(guild);
+    }
+
+    /**
+     * {@link #addExperienceOnce} 로 지급한 길드 경험치를 되돌린다(완료 Saga 보상용, {@link #subtractExperience} 와 같은
+     * 계산 — 활동 포인트는 건드리지 않는다). 지급 행의 키를 "사용 끝"으로 바꾼 뒤 그 행에 적힌 금액을 뺀다. 키에 해당하는 지급이 없으면(이미 되돌렸거나 지급된
+     * 적이 없으면) 아무것도 하지 않는다.
+     *
+     * <p>길드 행에는 버전 칸이 없다. 그래서 키를 바꾸는 UPDATE 가 1행일 때만 되돌린다 — 되돌리기가 동시에 두 번 와도 한 번만 빠진다.
+     *
+     * @return 되돌렸으면 true
+     */
+    @Transactional(transactionManager = "guildTransactionManager")
+    public boolean revertExperienceGrant(Long guildId, String idempotencyKey, String description) {
+        requireIdempotencyKey(idempotencyKey);
+        Optional<GuildExperienceHistory> released = releaseGrantKey(guildId, idempotencyKey);
+        if (released.isEmpty()) {
+            log.info("길드 경험치 환수 건너뜀(되돌릴 지급 없음): guildId={}, key={}", guildId, idempotencyKey);
+            return false;
+        }
+        GuildExperienceHistory granted = released.get();
+        subtractExperience(
+                guildId,
+                granted.getExpAmount(),
+                granted.getSourceType(),
+                granted.getSourceId(),
+                granted.getContributorId(),
+                description);
+        return true;
+    }
+
+    /**
+     * {@link #cancelMissionExperience(Long, int, Long, String, String, java.time.LocalDateTime)} 와
+     * 같고, 같은 트랜잭션에서 취소하는 지급의 멱등 키를 "사용 끝"으로 바꾼다 — 취소한 수행을 다시 완료할 때 같은 키로 다시 지급되게 한다. 키가 없는 지급이면 키
+     * 처리만 건너뛰고 그대로 취소한다.
+     */
+    @Transactional(transactionManager = "guildTransactionManager")
+    public GuildExperienceResponse cancelMissionExperience(
+            Long guildId,
+            int expAmount,
+            Long sourceId,
+            String contributorId,
+            String description,
+            java.time.LocalDateTime completedAtUtc,
+            String grantIdempotencyKey) {
+        if (grantIdempotencyKey != null && !grantIdempotencyKey.isBlank()) {
+            releaseGrantKey(guildId, grantIdempotencyKey);
+        }
+        return cancelMissionExperience(
+                guildId, expAmount, sourceId, contributorId, description, completedAtUtc);
+    }
+
+    /** 지급 행의 멱등 키를 "사용 끝"으로 바꾼다. 이번 호출이 바꿨을 때만 그 지급 행을 돌려준다 */
+    private Optional<GuildExperienceHistory> releaseGrantKey(Long guildId, String idempotencyKey) {
+        Optional<GuildExperienceHistory> granted =
+                historyRepository.findByIdempotencyKey(idempotencyKey);
+        if (granted.isEmpty()) {
+            return Optional.empty();
+        }
+        GuildExperienceHistory row = granted.get();
+        requireSameGuild(guildId, row, idempotencyKey);
+        int released =
+                historyRepository.releaseIdempotencyKey(
+                        row.getId(),
+                        idempotencyKey,
+                        IdempotencyKeys.released(idempotencyKey, row.getId()));
+        return released == 1 ? granted : Optional.empty();
+    }
+
+    private static void requireIdempotencyKey(String idempotencyKey) {
+        if (!IdempotencyKeys.isValid(idempotencyKey)) {
+            throw new IllegalArgumentException("invalid idempotency key: " + idempotencyKey);
+        }
+    }
+
+    private static void requireSameGuild(
+            Long guildId, GuildExperienceHistory granted, String idempotencyKey) {
+        if (!granted.getGuild().getId().equals(guildId)) {
+            throw new IllegalStateException(
+                    "idempotency key belongs to another guild: " + idempotencyKey);
+        }
     }
 
     /**

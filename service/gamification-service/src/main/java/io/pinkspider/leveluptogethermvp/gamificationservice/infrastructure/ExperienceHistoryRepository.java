@@ -5,9 +5,11 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.Experi
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -341,4 +343,21 @@ ORDER BY executionCount DESC
             "SELECT MIN(eh.createdAt) FROM ExperienceHistory eh "
                     + "WHERE eh.userId = :userId AND eh.levelAfter >= :level")
     LocalDateTime findFirstReachedAt(@Param("userId") String userId, @Param("level") int level);
+
+    /** 멱등 키로 지급한 행 — 같은 키로 이미 지급했는지 볼 때 쓴다 */
+    Optional<ExperienceHistory> findByIdempotencyKey(String idempotencyKey);
+
+    /**
+     * 지급 행의 멱등 키를 "사용 끝" 값으로 바꾼다. 키가 아직 그대로일 때만 바뀐다 — 되돌리기가 동시에 두 번 와도 한쪽만 1행을 받는다.
+     *
+     * @return 바뀐 행 수(1 = 이번에 바꿈, 0 = 이미 바뀌었거나 없음)
+     */
+    @Modifying
+    @Query(
+            "UPDATE ExperienceHistory eh SET eh.idempotencyKey = :releasedKey "
+                    + "WHERE eh.id = :id AND eh.idempotencyKey = :idempotencyKey")
+    int releaseIdempotencyKey(
+            @Param("id") Long id,
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("releasedKey") String releasedKey);
 }

@@ -810,4 +810,73 @@ class GuildQueryFacadeServiceTest {
                     .hasMessageContaining("999");
         }
     }
+
+    @Nested
+    @DisplayName("멱등 키로 하는 지급 · 환수 · 취소 (완료 Saga)")
+    class IdempotentGuildExperienceTest {
+
+        private static final String KEY = "GUILD_MISSION:E30";
+
+        private io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildExperienceResponse
+                response(int totalExp) {
+            return io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildExperienceResponse
+                    .builder()
+                    .guildId(1L)
+                    .guildName("새벽 러닝 크루")
+                    .currentLevel(1)
+                    .currentExp(totalExp)
+                    .totalExp(totalExp)
+                    .build();
+        }
+
+        @Test
+        @DisplayName("addGuildExperienceOnce 는 키까지 GuildExperienceService 로 넘긴다")
+        void addGuildExperienceOnce_delegates() {
+            when(guildExperienceService.addExperienceOnce(
+                            1L,
+                            30,
+                            io.pinkspider.global.enums.GuildExpSourceType.GUILD_MISSION_EXECUTION,
+                            10L,
+                            "user-1",
+                            "길드 미션 수행",
+                            KEY))
+                    .thenReturn(response(130));
+
+            var result =
+                    facadeService.addGuildExperienceOnce(
+                            1L,
+                            30,
+                            io.pinkspider.global.enums.GuildExpSourceType.GUILD_MISSION_EXECUTION,
+                            10L,
+                            "user-1",
+                            "길드 미션 수행",
+                            KEY);
+
+            assertThat(result.totalExp()).isEqualTo(130);
+        }
+
+        @Test
+        @DisplayName("revertGuildExperienceGrant 는 그대로 넘기고 되돌렸는지를 돌려준다")
+        void revertGuildExperienceGrant_delegates() {
+            when(guildExperienceService.revertExperienceGrant(1L, KEY, "환수")).thenReturn(true);
+
+            assertThat(facadeService.revertGuildExperienceGrant(1L, KEY, "환수")).isTrue();
+            assertThat(facadeService.revertGuildExperienceGrant(1L, "OTHER", "환수")).isFalse();
+        }
+
+        @Test
+        @DisplayName("cancelGuildMissionExperience(…, 지급 키)는 키까지 넘긴다")
+        void cancelGuildMissionExperienceWithKey_delegates() {
+            java.time.LocalDateTime completedAt = java.time.LocalDateTime.of(2026, 12, 27, 1, 0);
+            when(guildExperienceService.cancelMissionExperience(
+                            1L, 30, 10L, "user-1", "길드 미션 취소", completedAt, KEY))
+                    .thenReturn(response(70));
+
+            var result =
+                    facadeService.cancelGuildMissionExperience(
+                            1L, 30, 10L, "user-1", "길드 미션 취소", completedAt, KEY);
+
+            assertThat(result.totalExp()).isEqualTo(70);
+        }
+    }
 }

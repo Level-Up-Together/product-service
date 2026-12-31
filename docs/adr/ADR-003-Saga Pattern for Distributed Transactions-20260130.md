@@ -1,7 +1,7 @@
 # ADR-003: Saga Pattern for Distributed Transactions
 
 **Date:** 2026-01-30
-**Status:** Accepted — 2026-10-29 Persistence(`saga_db`) 부분 폐기, 맨 아래 "갱신 (2026-10-29)" 참고
+**Status:** Accepted — 2026-10-29 Persistence(`saga_db`) 부분 폐기, 맨 아래 "갱신 (2026-10-29)" 참고. 2026-12-27 "실행 상태를 저장하지 않는다"는 부분은 ADR-015 가 대체
 **Deciders:** Backend Team
 
 ## Context
@@ -428,3 +428,10 @@ kafkaTemplate.send("user-service.grant-exp.command", command);
 **정리 범위:** product 테스트 설정·문서, platform `saga/persistence`·`SagaDataSourceProperties`, config-repository `spring.datasource.saga`, dev·prod `saga_db`(백업 후 삭제).
 
 **완료 (2026-10-29, LUT-665):** dev·prod `saga_db` 를 `pg_dump` 백업 후 `DROP DATABASE`(SQL 레포 `queries/developing/1.1.4/drop_saga_db.sh`(지금은 `done/migration/1.1.4/`)). platform 클래스 삭제는 v1.1.4 platform 릴리스에 포함.
+
+## 갱신 (2026-12-27) — 실행 상태 저장은 ADR-015 로
+
+위 "갱신 (2026-10-29)" 절의 "실행 상태를 저장하지 않는다"는 결정을 ADR-015 가 대체한다. `saga_db` 를 다시 만들지는 않는다 — 상태 표는 `mission_db` 에 둔다. Orchestration Saga 를 유지하고 Kafka 를 쓰지 않는다는 결정은 그대로다.
+
+- 지금 구현된 것은 1단계(지급 단계의 멱등 키)다. 실행 상태 저장과 자동 복구는 아직 없다. 그때까지 위 "지금 동작"의 한계(요청 처리 중 서버가 종료되면 일부 step 만 반영된 채 남는다)는 그대로다.
+- 위 "지금 동작"의 "각 step 은 자기 서비스 트랜잭션 매니저로 따로 커밋한다"는 일반 미션의 mission 단계에는 맞지 않는다. 그 단계의 쓰기는 바깥 mission 트랜잭션에 합류해 Saga 가 끝난 뒤에 커밋된다(ADR-015 "확인한 빈틈" 6번).

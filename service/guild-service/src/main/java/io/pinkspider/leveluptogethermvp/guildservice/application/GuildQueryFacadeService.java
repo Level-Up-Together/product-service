@@ -314,4 +314,53 @@ public class GuildQueryFacadeService implements GuildQueryFacade {
                 guildExperienceService.cancelMissionExperience(
                         guildId, expAmount, sourceId, contributorId, description, completedAtUtc));
     }
+
+    @Override
+    @Transactional(transactionManager = "guildTransactionManager")
+    public GuildExperienceResultDto addGuildExperienceOnce(
+            Long guildId,
+            int expAmount,
+            GuildExpSourceType sourceType,
+            Long sourceId,
+            String contributorId,
+            String description,
+            String idempotencyKey) {
+        return toResultDto(
+                guildExperienceService.addExperienceOnce(
+                        guildId,
+                        expAmount,
+                        sourceType,
+                        sourceId,
+                        contributorId,
+                        description,
+                        idempotencyKey));
+    }
+
+    @Override
+    @Transactional(transactionManager = "guildTransactionManager")
+    public boolean revertGuildExperienceGrant(
+            Long guildId, String idempotencyKey, String description) {
+        return guildExperienceService.revertExperienceGrant(guildId, idempotencyKey, description);
+    }
+
+    @Override
+    @Transactional(transactionManager = "guildTransactionManager")
+    public GuildExperienceResultDto cancelGuildMissionExperience(
+            Long guildId,
+            int expAmount,
+            Long sourceId,
+            String contributorId,
+            String description,
+            LocalDateTime completedAtUtc,
+            String grantIdempotencyKey) {
+        return toResultDto(
+                guildExperienceService.cancelMissionExperience(
+                        guildId,
+                        expAmount,
+                        sourceId,
+                        contributorId,
+                        description,
+                        completedAtUtc,
+                        grantIdempotencyKey));
+    }
 }

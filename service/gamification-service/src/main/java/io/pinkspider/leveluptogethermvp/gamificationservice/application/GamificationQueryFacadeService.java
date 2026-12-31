@@ -397,6 +397,61 @@ public class GamificationQueryFacadeService implements GamificationQueryFacade {
                         categoryName));
     }
 
+    // 클래스가 읽기 전용 트랜잭션이라, 값을 바꾸는 아래 세 메서드에는 쓰기 트랜잭션을 따로 선언한다(빠지면 오류 없이 저장되지 않는다).
+    @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public UserExperienceDto addExperienceOnce(
+            String userId,
+            int expAmount,
+            ExpSourceType sourceType,
+            Long sourceId,
+            String description,
+            Long categoryId,
+            String categoryName,
+            String idempotencyKey) {
+        return toExperienceResponseDto(
+                userExperienceService.addExperienceOnce(
+                        userId,
+                        expAmount,
+                        sourceType,
+                        sourceId,
+                        description,
+                        categoryId,
+                        categoryName,
+                        idempotencyKey));
+    }
+
+    @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public boolean revertExperienceGrant(
+            String userId, String idempotencyKey, String description, Long categoryId) {
+        return userExperienceService.revertExperienceGrant(
+                userId, idempotencyKey, description, categoryId);
+    }
+
+    @Override
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public UserExperienceDto cancelExperience(
+            String userId,
+            int expAmount,
+            ExpSourceType sourceType,
+            Long sourceId,
+            String description,
+            Long categoryId,
+            String categoryName,
+            String grantIdempotencyKey) {
+        return toExperienceResponseDto(
+                userExperienceService.cancelExperience(
+                        userId,
+                        expAmount,
+                        sourceType,
+                        sourceId,
+                        description,
+                        categoryId,
+                        categoryName,
+                        grantIdempotencyKey));
+    }
+
     @Override
     public int sumExperienceBySource(
             String userId,

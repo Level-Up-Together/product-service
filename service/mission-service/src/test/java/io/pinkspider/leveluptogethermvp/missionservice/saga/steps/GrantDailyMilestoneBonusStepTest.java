@@ -5,17 +5,22 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.ExpSourceType;
 import io.pinkspider.global.facade.GamificationQueryFacade;
 import io.pinkspider.global.facade.dto.UserExperienceDto;
 import io.pinkspider.global.saga.SagaStepResult;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.entity.MissionExecution;
+import io.pinkspider.leveluptogethermvp.missionservice.domain.enums.ExecutionStatus;
 import io.pinkspider.leveluptogethermvp.missionservice.domain.policy.MissionExpPolicy;
 import io.pinkspider.leveluptogethermvp.missionservice.saga.MissionCompletionContext;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -34,12 +39,23 @@ class GrantDailyMilestoneBonusStepTest {
     @InjectMocks private GrantDailyMilestoneBonusStep step;
 
     private static final String TEST_USER_ID = "test-user-123";
+    private static final LocalDate EXECUTION_DATE = LocalDate.of(2026, 12, 27);
 
     private MissionCompletionContext context;
 
     @BeforeEach
     void setUp() {
         context = new MissionCompletionContext(1L, TEST_USER_ID, null);
+        // 보너스의 멱등 키는 수행 날짜(일일 한도와 같은 경계)로 만든다
+        context.setExecution(
+                MissionExecution.builder()
+                        .executionDate(EXECUTION_DATE)
+                        .status(ExecutionStatus.COMPLETED)
+                        .build());
+    }
+
+    private static String milestoneKey(int milestone) {
+        return "MILESTONE:" + TEST_USER_ID + ":" + EXECUTION_DATE + ":" + milestone;
     }
 
     @Test
@@ -88,14 +104,15 @@ class GrantDailyMilestoneBonusStepTest {
 
             assertThat(result.isSuccess()).isTrue();
             verify(gamificationQueryFacade)
-                    .addExperience(
+                    .addExperienceOnce(
                             TEST_USER_ID,
                             MissionExpPolicy.MILESTONE_BONUS_EXP,
                             ExpSourceType.DAILY_MISSION_MILESTONE,
                             3L,
                             "일일 체크 미션 3개 달성 보너스",
                             null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            milestoneKey(3));
         }
 
         @Test
@@ -107,14 +124,15 @@ class GrantDailyMilestoneBonusStepTest {
 
             assertThat(result.isSuccess()).isTrue();
             verify(gamificationQueryFacade)
-                    .addExperience(
+                    .addExperienceOnce(
                             TEST_USER_ID,
                             MissionExpPolicy.MILESTONE_BONUS_EXP,
                             ExpSourceType.DAILY_MISSION_MILESTONE,
                             5L,
                             "일일 체크 미션 5개 달성 보너스",
                             null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                            MissionExpPolicy.MILESTONE_CATEGORY_NAME,
+                            milestoneKey(5));
         }
 
         @Test
@@ -171,13 +189,14 @@ class GrantDailyMilestoneBonusStepTest {
         }
 
         private void stubGrantResult(UserExperienceDto granted) {
-            when(gamificationQueryFacade.addExperience(
+            when(gamificationQueryFacade.addExperienceOnce(
                             anyString(),
                             anyInt(),
                             any(ExpSourceType.class),
                             anyLong(),
                             anyString(),
                             isNull(),
+                            anyString(),
                             anyString()))
                     .thenReturn(granted);
         }
@@ -188,13 +207,14 @@ class GrantDailyMilestoneBonusStepTest {
             context.markDailyMilestone(3);
             doThrow(new RuntimeException("DB 오류"))
                     .when(gamificationQueryFacade)
-                    .addExperience(
+                    .addExperienceOnce(
                             anyString(),
                             anyInt(),
                             any(ExpSourceType.class),
                             anyLong(),
                             anyString(),
                             isNull(),
+                            anyString(),
                             anyString());
 
             SagaStepResult result = step.execute(context);
@@ -204,26 +224,76 @@ class GrantDailyMilestoneBonusStepTest {
     }
 
     @Nested
+    @DisplayName("멱등 키")
+    class GrantKeyTest {
+
+        @Test
+        @DisplayName("고정 미션은 인스턴스 날짜로 키를 만든다")
+        void pinned_usesInstanceDate() {
+            MissionCompletionContext pinned =
+                    MissionCompletionContext.forPinned(10L, TEST_USER_ID, null, false);
+            pinned.setInstanceDate(LocalDate.of(2026, 12, 25));
+            pinned.markDailyMilestone(5);
+
+            SagaStepResult result = step.execute(pinned);
+
+            assertThat(result.isSuccess()).isTrue();
+            verify(gamificationQueryFacade)
+                    .addExperienceOnce(
+                            anyString(),
+                            anyInt(),
+                            any(ExpSourceType.class),
+                            anyLong(),
+                            anyString(),
+                            isNull(),
+                            anyString(),
+                            eq("MILESTONE:" + TEST_USER_ID + ":2026-12-25:5"));
+        }
+
+        @Test
+        @DisplayName("수행 날짜를 모르면 지급하지 않고 failure 를 반환한다 — 키 없는 지급으로 내려가지 않는다")
+        void missingDate_fails() {
+            MissionCompletionContext noDate = new MissionCompletionContext(1L, TEST_USER_ID, null);
+            noDate.markDailyMilestone(3);
+
+            SagaStepResult result = step.execute(noDate);
+
+            assertThat(result.isSuccess()).isFalse();
+            verifyNoInteractions(gamificationQueryFacade);
+        }
+    }
+
+    @Nested
     @DisplayName("compensate")
     class CompensateTest {
 
         @Test
-        @DisplayName("같은 출처·sourceId 로 보너스를 환수한다")
+        @DisplayName("지급 키로 보너스를 환수한다")
         void compensate_success() {
             context.markDailyMilestone(3);
+            when(gamificationQueryFacade.revertExperienceGrant(
+                            anyString(), anyString(), anyString(), isNull()))
+                    .thenReturn(true);
 
             SagaStepResult result = step.compensate(context);
 
             assertThat(result.isSuccess()).isTrue();
             verify(gamificationQueryFacade)
-                    .subtractExperience(
-                            TEST_USER_ID,
-                            MissionExpPolicy.MILESTONE_BONUS_EXP,
-                            ExpSourceType.DAILY_MISSION_MILESTONE,
-                            3L,
-                            "일일 체크 미션 마일스톤 보너스 환수",
-                            null,
-                            MissionExpPolicy.MILESTONE_CATEGORY_NAME);
+                    .revertExperienceGrant(
+                            TEST_USER_ID, milestoneKey(3), "일일 체크 미션 마일스톤 보너스 환수", null);
+        }
+
+        @Test
+        @DisplayName("되돌릴 지급이 없으면(이미 되돌림) 그대로 성공한다")
+        void compensate_nothingToRevert_success() {
+            context.markDailyMilestone(5);
+
+            SagaStepResult result = step.compensate(context);
+
+            assertThat(result.isSuccess()).isTrue();
+            verify(gamificationQueryFacade)
+                    .revertExperienceGrant(
+                            TEST_USER_ID, milestoneKey(5), "일일 체크 미션 마일스톤 보너스 환수", null);
         }
 
         @Test
@@ -232,14 +302,7 @@ class GrantDailyMilestoneBonusStepTest {
             context.markDailyMilestone(3);
             doThrow(new RuntimeException("DB 오류"))
                     .when(gamificationQueryFacade)
-                    .subtractExperience(
-                            anyString(),
-                            anyInt(),
-                            any(ExpSourceType.class),
-                            anyLong(),
-                            anyString(),
-                            isNull(),
-                            anyString());
+                    .revertExperienceGrant(anyString(), anyString(), anyString(), isNull());
 
             SagaStepResult result = step.compensate(context);
 
