@@ -157,12 +157,12 @@ All REST endpoints return `ApiResult<T>`:
 | `platform:kernel` | 294    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
 | `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
-| `service`         | 7,477  | all service unit + controller tests, 12개 skipped (2026-12-19) |
-| `app`             | 192    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-18) |
+| `service`         | 8,257  | all service unit + controller tests, 10개 skipped (2026-12-31) |
+| `app`             | 329    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-31) |
 
 **커버리지 게이트** (`service/build.gradle` `jacocoTestCoverageVerification`, `check`에 연결): INSTRUCTION 80% + **BRANCH 80%**
-두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-10 기준 INSTRUCTION 94.61% /
-BRANCH 90.70%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하므로 새 조건 로직에는 양쪽 경로 테스트를 함께 작성할 것.
+두 룰. `jacocoExcludes`(config/dto/entity/enums/외부 의존 컴포넌트 등)가 리포트와 게이트에 동일 적용. 2026-12-31 기준 INSTRUCTION 95.12% /
+BRANCH 91.60%. 분기 커버리지는 if/switch의 **모든 경로**를 요구하므로 새 조건 로직에는 양쪽 경로 테스트를 함께 작성할 것.
 분기 공략 시 `jacocoTestReport.xml`의 `<line nr mb cb>`(mb=미커버 분기 수)로 정확한 라인을 찾을 수 있다. app 모듈의 75% 룰은
 `check` 미연결·측정 대상 없음(무효).
 
@@ -882,7 +882,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 
 "내 아바타"는 몸이 있는 새 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 **섞지 않는다** — 표가 따로다(`avatar_part` 부위 + `avatar_part_layer` 그림, Flyway gamification `V1_3_0_002`).
 어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록, `/api/internal/avatar/bundles` — 묶음(한 벌), `/api/internal/avatar/level-rewards` — 레벨 보상 채우기, `/api/internal/avatar/stats`·`/api/internal/avatar/purchases` — 통계·구매 이력)의 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
-유저용 API(내 아바타 조회·저장, 남의 아바타 조회)는 아래 "유저의 아바타" 와 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타". 다이아로 사는 길(상점 목록·부위 구매·묶음 구매)은 아래 "아바타 상점", 레벨로 받는 길은 아래 "아바타 레벨 보상".
+유저용 API(내 아바타 조회·저장, 남의 아바타 조회)는 아래 "유저의 아바타" 와 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타". 다이아로 사는 길(상점 목록·부위 구매·묶음 구매)은 아래 "아바타 상점", 레벨로 받는 길은 아래 "아바타 레벨 보상", 탈퇴한 유저의 아바타는 아래 "아바타 — 탈퇴·완전 삭제". 유저 흐름·어드민 흐름을 한눈에 본 것과 **운영 배포 순서·배포 뒤 할 일**은 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타"·"아바타 운영 배포".
 
 - **그림 규격**: 그림 한 장은 **캔버스 전체 크기**(`avatar.part.canvas-width`·`canvas-height`, 기본 391x300)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다 — 자리 값이 없고 같은 캔버스를 포개면 맞는다. 그래서 그림 행에는 좌표가 없고 (성별, 방향, 겹치는 자리)마다 한 장이다.
 - **그림의 보이는 범위 `content_bounds`** (`avatar_part_layer.content_left·top·right·bottom`, Flyway gamification `V1_3_0_005` — NULL 허용): 그 그림에서 보이는 픽셀(알파 > 0)이 있는 범위(캔버스 좌표, 양끝 포함). 웹이 목록 칸에 그 부위만 잘라 크게 보여 주는 데 쓴다(모자·신발이 점처럼 작게 보이지 않게). **모든 아바타 응답의 그림 객체에 `content_bounds`(`{left, top, right, bottom}` 또는 null — 키는 늘 싣는다)** 가 나간다: 어드민 아이템 응답의 `layers[]`, 내 아바타의 `parts[].layers[]`·`render.*[]`, 남의 아바타의 `render.*[]`, 상점 목록. 요청에서는 받지 않는다.
@@ -922,7 +922,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **행 만들기와 겹친 저장**: `user_avatar` 행은 처음 저장할 때 `UserAvatarCreator`(별도 트랜잭션 + `ON CONFLICT DO NOTHING`)가 **빈 채로(`version 0`)** 만들고, 같은 요청이 그 행을 잠근 뒤(`findByUserIdForUpdate`) 채운다 — 같은 유저의 첫 저장이 겹쳐도 예외 없이 차례로 반영된다. 그래서 **`version 0` 인 행은 "만들지 않은 유저"** 다(`UserAvatar.isConfigured` — 조회는 늘 이 판정을 거친다. 저장이 중간에 실패하면 빈 행만 남고, 다음 저장이 채운다). 행은 검사를 모두 통과한 뒤에 만든다(거절된 요청은 빈 행도 남기지 않는다).
   입은 부위는 지우고 다시 넣지 않는다(`UserAvatar.save` — 같은 슬롯은 그 행의 부위만 바꾸고, 빠진 슬롯만 지우고, 새 슬롯만 넣는다. 그림 목록과 같은 까닭으로 `uk_user_avatar_slot` 에 걸린다).
   고른 피부색은 **함께 쓰는 잠금**으로 읽는다(`AvatarPaletteRepository.findByIdForShare`) — 어드민의 색 목록 저장(그 종류의 행을 잠근다)과 차례가 맞아, 어드민이 먼저면 유저는 "없는 색" `121142`, 유저가 먼저면 어드민은 "쓰는 색" `121136` 으로 끝난다. 잠그지 않으면 검사와 저장 사이에 색이 지워져 유저의 저장이 외래 키 오류(500)로 끝난다.
-- **남의 아바타**: 그릴 것만 준다(가진 부위·색 목록 없음). `configured: false`(200)로 답하는 경우 = 아바타 행이 없는 유저(없는 유저 포함)·빈 행뿐인 유저 · **로그인한 내가 차단한 유저**(`UserQueryFacade.getBlockedUserIds` — 내가 차단한 경우만, 차단당한 쪽에는 그대로 보인다. 차단 목록을 읽지 못하면 아바타를 주지 않는다). 탈퇴한 유저의 행 정리는 아직 없다(완전 삭제 스크립트에도 이 세 표가 아직 없다).
+- **남의 아바타**: 그릴 것만 준다(가진 부위·색 목록 없음). `configured: false`(200)로 답하는 경우 = 아바타 행이 없는 유저(없는 유저 포함)·빈 행뿐인 유저 · **로그인한 내가 차단한 유저**(`UserQueryFacade.getBlockedUserIds` — 내가 차단한 경우만, 차단당한 쪽에는 그대로 보인다. 차단 목록을 읽지 못하면 아바타를 주지 않는다). 탈퇴한 유저도 `configured: false` 다 — 탈퇴 때 아바타 구성을 지운다(아래 "아바타 — 탈퇴·완전 삭제").
   쿼리는 아바타+입은 부위 1번, 부위+그림 1번(`AvatarPartRepository.findWearableWithLayers` — 기본 제공 부위 + 요청한 ID 를 그림과 함께), 피부색 1번(고른 색, 고르지 않았으면 첫 색).
 - 테스트: 규칙 `AvatarOutfitRuleTest`·`AvatarRendererTest`, JSON 모양 `UserAvatarResponseJsonTest`, 실제 DB app `UserAvatarFlowIntegrationTest`(H2 — 처음 저장 → 다시 저장 → 성별 바꾸기 → 남의 아바타·차단 → 쓰는 색 삭제 409 → 겹친 첫 저장 → 실제 컨텍스트의 4xx·요청 언어 문구).
 
@@ -938,7 +938,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **한 트랜잭션**: 구매 기록(`avatar_purchase` — 먼저 넣어 ID 를 얻는다) → 다이아 차감 + 원장(`DiamondService.spendForAvatar` — **블루 먼저, 모자란 만큼 핑크**. 프로필 상점 구매와 같은 `UserDiamond.spendCombined`. 원장 타입 `AVATAR_SHOP`, `source_id` = **구매 기록 ID**, `pink_amount` = −핑크에서 나간 양) → 구매 기록에 블루·핑크에서 나간 양 적기 → 보유 행(`user_avatar_part`, `PURCHASE`·`paid_price`). 하나라도 실패하면 전부 되돌아간다.
 - **두 번 결제되지 않게 하는 것은 유니크 제약 둘**이고, 진 쪽은 500 이 아니라 409 다: 같은 키가 겹치면 `avatar_purchase (user_id, idempotency_key)` 가 한 건만 통과시키고 진 쪽은 `121151`(`value.in_progress`), 키 없이 두 번 누르면 `uk_user_avatar_part` 가 한 건만 통과시키고 진 쪽은 `121155`. 같은 유저의 다이아 지출이 겹쳐 `UserDiamond` 낙관적 락이 충돌하면 `AvatarPurchaseService` 가 처음 시도를 포함해 3번까지 처음부터 다시 돌린다(선물하기와 같은 구조 — 다시 돌 때는 확인부터 다시 한다).
   다른 것을 살 때 쓴 키를 다시 쓰면 저장된 구매를 그 부위의 결과로 돌려주지 않고 `121150` 으로 거절한다.
-- **구매 기록 `avatar_purchase`**(Flyway gamification `V1_3_0_005`): 한 번 결제에 한 행 — `part_id`(묶음 구매면 NULL)·`bundle_id`(부위 하나를 샀으면 NULL)·`price`(낸 값)·`blue_spent`·`pink_spent`·`idempotency_key`. 구매로 얻은 보유 행은 `user_avatar_part.purchase_id` 로 이 행을 가리킨다(낱개·묶음 모두 — 같은 키의 재요청에 "그때 새로 받은 부위"를 돌려주는 데 쓴다). 구매 이력·통계가 읽을 표다. 유저 ID 가 든 표지만 완전 삭제 스크립트(`docs/scripts/delete_user`)에는 아직 없다 — 유저의 아바타 표들과 함께 넣을 때 다이아로 산 기록을 지울지(프로필 상점의 구매는 원장 `diamond_history` 로만 남는다)부터 정한다. 그때 보유 행(`user_avatar_part`)을 구매 기록보다 먼저 지운다(`purchase_id` 외래 키).
+- **구매 기록 `avatar_purchase`**(Flyway gamification `V1_3_0_005`): 한 번 결제에 한 행 — `part_id`(묶음 구매면 NULL)·`bundle_id`(부위 하나를 샀으면 NULL)·`price`(낸 값)·`blue_spent`·`pink_spent`·`idempotency_key`. 구매로 얻은 보유 행은 `user_avatar_part.purchase_id` 로 이 행을 가리킨다(낱개·묶음 모두 — 같은 키의 재요청에 "그때 새로 받은 부위"를 돌려주는 데 쓴다). 구매 이력·통계가 읽는 표다. 탈퇴 때는 남기고, 완전 삭제 스크립트는 보유 행(`user_avatar_part`)을 구매 기록보다 먼저 지운다(`purchase_id` 외래 키 — 아래 "아바타 — 탈퇴·완전 삭제").
 - **구매 알림** `AVATAR_PART_PURCHASED`(ITEM 카테고리 — 항상 발송): 커밋 뒤 kernel `AvatarPartPurchasedEvent`(이름 5개 언어) → `NotificationEventListener.handleAvatarPartPurchased` 가 받는 사람 언어의 등록된 이름으로 문장을 만든다. `referenceId` = 구매 기록 ID. **누르면 받는 사람 프로필의 '내 아바타' 탭** `/profile/{받는 사람 userId}?tab=avatar` — 링크 패턴이 `/profile/{1}?tab=avatar` 라 문구 인자의 두 번째(`{1}`)로 받는 사람 유저 ID 를 넘긴다(문구에는 쓰지 않는다). 사지 않고 받은 부위의 알림 `AVATAR_PART_GRANTED` 는 레벨 보상이 낸다(아래 "아바타 레벨 보상"). 부위 하나를 받았을 때의 kernel `AvatarPartGrantedEvent`(`referenceId` = 부위 ID, 리스너는 `fallbackExecution`)는 이벤트·리스너만 있고 아직 내는 곳이 없다(운영 지급이 쓴다).
 - **두 구매는 뼈대가 같다** (`AvatarPurchaseTxService` 의 `begin`·`pay`·`grant` — 부위 구매와 묶음 구매가 함께 쓴다): 구매 기록 → 차감 + 원장 → 보유 행 → 알림 이벤트. 새 구매 종류를 더하면 이 셋을 다시 쓸 것(구매 기록·원장·보유 행을 따로 쓰는 길을 새로 만들지 않는다).
 - 테스트: 규칙 `AvatarShopRuleTest`, 구매 `AvatarPurchaseTxServiceTest`·`AvatarPurchaseServiceTest`, 실제 DB app `AvatarShopFlowIntegrationTest`(H2 — 구매 → 보유·잔액·원장·구매 기록 → 입고 저장 → 같은 키 재요청 → 키 없이 다시 사면 409 → 레벨 잠금·다이아 부족 → 겹친 구매 세 가지 → 구매 알림).
@@ -986,10 +986,25 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **통계 제외 유저는 KPI 와 같은 목록** — 설정 `app.stats.activity.excluded-user-ids` 를 KPI(`UserActivityProperties`)와 **같은 키로** 읽는 작은 설정 클래스 `AvatarStatsExcludedUsers`(다른 서비스의 빈을 주입하지 않는다, 같은 키를 읽는지는 `AvatarStatsExcludedUsersTest`). 모든 수의 쿼리에 `NOT IN (:excluded)` 로 넘기고, 빈 목록이면 아무와도 맞지 않는 값 하나를 넘긴다(`sqlValues` — `NOT IN ()` 문법 오류 방지). **통계 쿼리를 더하면 이 값을 넘길 것.** 구매 이력 목록에는 제외 유저도 그대로 나오고 `excluded: true` 로 표시만 한다.
 - **테스트 결제로 산 핑크는 "판매 다이아 합계"의 핑크에서 뺀다** (`AvatarTestPinkCalculator`): 선물하기의 핑크 출처 계산(`PinkFundingAllocator`)과 같은 방식 — 유저의 다이아 결제 건을 결제한 순서로 늘어놓고(= 핑크가 들어온 순서) 먼저 들어온 핑크부터 쓴 것으로 보아, 아바타 구매 한 건이 차지한 구간이 테스트 결제 건(`diamond_bundle_purchase.test_purchase`)과 겹친 만큼을 뺀다. 실결제와 테스트 결제를 섞은 유저도 구매마다 정확히 가려진다. 결제 건으로 추적되지 않는 핑크(운영 지급)는 빼지 않는다. 읽기는 두 번(핑크로 산 유저들의 결제 건 → 그중 테스트 결제가 있는 유저들의 핑크 지출 원장)이고 핑크로 아바타를 산 유저 수에 비례한다. **구매 건수·구매 유저 수에는 그대로 센다**(뺀 양은 응답 `notes` 에 나온다). 구매 이력의 `pink_spent` 는 기록 그대로다(빼지 않는다).
   - ⚠ 이 계산도 선물하기처럼 **원장의 음수 `pink_amount`** 에 기댄다 — 핑크를 차감하는 새 경로가 원장을 남기지 않으면 둘 다 어긋난다("선물하기" 절).
-- **무엇을 세는가**: 요약의 구매 건수·다이아 합계·구매 유저 수는 구매 기록(`avatar_purchase.created_at`), 레벨 보상 수는 보유 행(`user_avatar_part` — `acquire_source = LEVEL`, `acquired_at`), 아바타를 만든 유저는 `user_avatar.created_at`(첫 저장 때 행이 생긴다). 아이템별 판매 수는 **보유 행**으로 센다(`PURCHASE` + `BUNDLE` — 묶음으로 받은 부위도 그 부위의 판매 수다). 기본 제공 부위는 보유 행이 없어 `owner_count` 가 null 이다. 착용률 = 입은 유저 ÷ 가진 유저(소수 넷째 자리, 가진 유저가 0·null 이면 null).
+- **무엇을 세는가**: 요약의 구매 건수·다이아 합계·구매 유저 수는 구매 기록(`avatar_purchase.created_at`), 레벨 보상 수는 보유 행(`user_avatar_part` — `acquire_source = LEVEL`, `acquired_at`), 아바타를 만든 유저는 `user_avatar.created_at`(첫 저장 때 행이 생긴다 — 저장을 끝내지 못한 빈 행 `version 0` 은 세지 않는다. 탈퇴하면 그 행이 지워져 지난 기간의 수에서도 빠진다). 아이템별 판매 수는 **보유 행**으로 센다(`PURCHASE` + `BUNDLE` — 묶음으로 받은 부위도 그 부위의 판매 수다). 기본 제공 부위는 보유 행이 없어 `owner_count` 가 null 이다. 착용률 = 입은 유저 ÷ 가진 유저(소수 넷째 자리, 가진 유저가 0·null 이면 null).
 - **구매 이력의 `part_id` 는 "그 부위가 지급된 구매"** — 낱개로 산 구매와 그 부위를 받은 묶음 구매를 함께 준다(`user_avatar_part.purchase_id`). 받은 부위(`granted_parts`)도 같은 칸으로 읽는다. 닉네임은 `UserQueryFacade.getUserProfiles` 로 한 번에 읽고 실패하면 null 로 둔 채 목록을 응답한다(값은 유저 서비스가 주는 그대로 — 탈퇴 유저는 익명 닉네임).
 - **안내 문구 `notes`** 는 요청 언어의 문장이다(`messages_*.properties` 의 `avatar.stats.note.*` — 날짜 기준·제외 유저 수, 테스트 결제 핑크를 뺀 방법과 양, 조회 시점의 값).
 - 테스트: 기간 `AvatarStatsPeriodTest`, 테스트 결제 핑크 `AvatarTestPinkCalculatorTest`, 집계 `AvatarStatsServiceTest`·`AvatarPurchaseHistoryServiceTest`, 실제 DB app `AvatarStatsFlowIntegrationTest`(H2 — 구매·묶음 구매·레벨 보상·아바타 저장을 실제 서비스로 만든 뒤 세 API 의 수, 어제 23:59:59 의 구매가 어제 줄에 드는지, 제외 유저, 테스트 결제 핑크).
+
+### 아바타 — 탈퇴·완전 삭제 (`UserAvatarRemover`·`AvatarUserWithdrawnListener`)
+
+| | 아바타 구성 `user_avatar`·`user_avatar_slot` | 가진 부위 `user_avatar_part` | 구매 기록 `avatar_purchase` | 다이아 원장 `diamond_history` |
+|---|---|---|---|---|
+| **회원 탈퇴**(본인·어드민 즉시 탈퇴) | **지운다** | 남긴다 | 남긴다 | 남긴다 |
+| **완전 삭제 스크립트**(`docs/scripts/delete_user`) | 지운다 | 지운다 | 지운다 | 지운다(예전부터) |
+
+- **탈퇴 때**: `UserWithdrawnEvent` → `AvatarUserWithdrawnListener`(AFTER_COMMIT · 동기 · `fallbackExecution = true` — 채팅 정리 리스너와 같은 방식) → `UserAvatarRemover.removeConfiguration`(입은 부위 → 아바타 행 순으로 지운다, `REQUIRES_NEW`). 실패는 삼킨다(error 로그 — 탈퇴는 그대로). 몇 번 불러도 같다(이미 없으면 아무 일 없음).
+  - 그 결과 탈퇴한 유저는: 남의 아바타 조회(`GET /api/v1/avatars/{userId}`)가 `configured: false` · 색 목록의 "쓰는 유저 수"(`in_use_count`)에서 빠진다(그 색을 지울 수 있게 된다) · 통계의 "지금 착용한 유저 수"와 "아바타를 만든 유저 수"(전체·지난 기간 모두 — 요청 때 집계라)에서 빠진다.
+  - ⚠ **가진 부위는 남으므로 통계의 "보유 유저 수"·판매 수·구매 이력에는 탈퇴한 유저가 그대로 든다**(착용률의 분모에도). 다이아를 쓴 근거라 남긴 것이다 — 탈퇴는 다른 기록도 익명으로 남긴다.
+  - **재가입은 새 유저 ID 다**: 탈퇴한 행은 로그인에서 건너뛰고(`findActiveByEncryptedEmailAndProvider` — `status <> 'WITHDRAWN'`) 가입 절차로 보내 새 `users` 행(새 UUID)을 만든다(`Oauth2Service.findExistingUser`). 그래서 남은 가진 부위가 새 계정에 붙지 않는다. 같은 ID 로 돌아오는 길은 둘뿐이고 둘 다 같은 사람이다 — ① 운영자가 SQL 로 탈퇴 계정을 되살린 경우 ② 탈퇴한 유저에게 활성 블랙리스트 행이 남아 있을 때 어드민이 블랙리스트를 풀면 그 행으로 다시 로그인된다(`UserAdminInternalService.removeFromBlacklist` 가 탈퇴 여부를 보지 않고 상태를 `ACTIVE` 로 돌린다 — 닉네임은 익명화된 채다). 이때 가진 부위·구매 기록은 그대로이고 아바타는 다시 만들어야 한다.
+- **완전 삭제 스크립트**: gamification_db 의 `count`·`delete` 에 아바타 4표가 들어 있다. **모두 지운다** — 아바타 구매는 다이아를 쓴 기록이지 실결제가 아니라, 프로필 상점의 보유(`user_item`)·다이아 원장(`diamond_history`)을 지우는 것과 같은 쪽에 뒀다(실결제 3표와 선물 원장 2표만 보존이다. 아바타 구매 기록에 기대는 환불·회수 처리는 없다). 지우는 순서는 외래 키를 따른다: 입은 부위 → 아바타 행, **가진 부위 → 구매 기록**(`user_avatar_part.purchase_id` 가 구매 기록을 가리킨다 — 순서를 바꾸면 23503). 지우면 어드민 아바타 통계의 지난 기간 수에서도 빠진다.
+- 유저 ID 가 든 아바타 표를 더하면 탈퇴 때 지울지(구성인가, 근거 기록인가)와 완전 삭제 스크립트를 함께 정할 것.
+- 테스트: `UserAvatarRemoverTest`·`AvatarUserWithdrawnListenerTest`, 실제 DB app `AvatarWithdrawalFlowIntegrationTest`(H2 — **실제 `MyPageService.withdrawUser`** 를 불러 커밋 뒤 구성이 지워지고 가진 부위·구매 기록·원장은 남는지, 남의 아바타 조회·색을 쓰는 유저 수·통계).
 
 ## 구독 (gamificationservice/subscription)
 
@@ -1436,7 +1451,7 @@ JWT 발급/만료/슬라이딩 로직의 백엔드·웹·앱별 동작과 환경
 
 소셜 로그인 연동 해제 정합(탈퇴 시 unlink/revoke, 카카오·Apple 수신 웹훅, 콘솔·config 등록 현황): [`docs/SOCIAL_ACCOUNT_LIFECYCLE.md`](docs/SOCIAL_ACCOUNT_LIFECYCLE.md)
 
-**회원 탈퇴에는 유예 기간이 없다** — `MyPageService.withdrawUser` 가 즉시 `WITHDRAWN` + 익명화(soft delete, 행 보존)하고 토큰 무효화·소셜 해제·`UserWithdrawnEvent` 를 낸다. 유일한 "유예"는 **재가입 cool-down**(QA-115, `app.user.withdrawal.cool-down-days` 기본 7일 — 같은 이메일+provider 가 `030001`). 어드민 **즉시 탈퇴**(LUT-584, `POST /api/internal/users/{id}/withdraw` → `withdrawUserByAdmin`)는 같은 정리를 하되 `users.withdrawal_cooldown_exempt=true` 로 cool-down 을 면제해 바로 재가입할 수 있다(`Oauth2Service.findExistingUser` 가 판정). **완전 삭제**(DB 행 제거)는 `docs/scripts/delete_user/`(10개 DB — LUT-691 2026-11-02 현행화, 2026-12-08 tower_db·stats_db 빠진 표 보충) — 결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)와 선물 원장 2표(`shop_gift`·`shop_gift_funding`)는 지우지 않는다(유저 결정, 회계·환불 근거). 신고 이력(`content_report`·탑 신고 2표)도 기본은 남긴다. 길드 마스터 자동 승계 기록 `guild_master_succession` 은 그 유저가 앞선 마스터·새 마스터인 행을 지운다. 새 유저 표를 만들면 그 스크립트의 `sql/count/`·`sql/delete/` 에도 넣을 것.
+**회원 탈퇴에는 유예 기간이 없다** — `MyPageService.withdrawUser` 가 즉시 `WITHDRAWN` + 익명화(soft delete, 행 보존)하고 토큰 무효화·소셜 해제·`UserWithdrawnEvent` 를 낸다. 유일한 "유예"는 **재가입 cool-down**(QA-115, `app.user.withdrawal.cool-down-days` 기본 7일 — 같은 이메일+provider 가 `030001`). 어드민 **즉시 탈퇴**(LUT-584, `POST /api/internal/users/{id}/withdraw` → `withdrawUserByAdmin`)는 같은 정리를 하되 `users.withdrawal_cooldown_exempt=true` 로 cool-down 을 면제해 바로 재가입할 수 있다(`Oauth2Service.findExistingUser` 가 판정). **완전 삭제**(DB 행 제거)는 `docs/scripts/delete_user/`(10개 DB — LUT-691 2026-11-02 현행화, 2026-12-08 tower_db·stats_db 빠진 표 보충) — 결제 기록 3표(`user_subscription`·`subscription_payment_history`·`diamond_bundle_purchase`)와 선물 원장 2표(`shop_gift`·`shop_gift_funding`)는 지우지 않는다(유저 결정, 회계·환불 근거). 신고 이력(`content_report`·탑 신고 2표)도 기본은 남긴다. 길드 마스터 자동 승계 기록 `guild_master_succession` 은 그 유저가 앞선 마스터·새 마스터인 행을 지운다. 아바타 4표(`user_avatar`·`user_avatar_slot`·`user_avatar_part`·`avatar_purchase`)는 모두 지운다(다이아를 쓴 기록이지 실결제가 아니다 — "아바타 — 탈퇴·완전 삭제" 절). 새 유저 표를 만들면 그 스크립트의 `sql/count/`·`sql/delete/` 에도 넣을 것. **탈퇴가 지우는 것은 드물다** — 대부분 익명으로 남기고, 지우는 것은 프로필 사진·자기소개·국가 같은 본인 표시 값과 **아바타 구성**(탈퇴한 유저의 아바타가 남의 화면에 보이지 않게)이다.
 
 **닉네임 중복은 대소문자를 구분하지 않는다** (LUT-873) — `kiki` 가 있으면 `Kiki`·`KIKI` 로 가입·변경할 수 없다. 닉네임을 정하는 모든 경로(가입 `completeSignup`·중복 확인 API·변경 `updateNickname`·공급자 닉네임 제안·테스트 로그인)가 `UserRepository.existsByNicknameIgnoreCase[AndIdNot]`(JPQL `LOWER()` 비교)를 쓴다 — **대소문자를 구분하는 `existsByNickname` 을 다시 만들지 말 것**. 내 닉네임의 대소문자만 바꾸는 것은 허용(자신 제외 검사). 동시에 들어온 두 요청은 DB 부분 유니크 인덱스 `uk_users_nickname_lower`(`lower(nickname)`, 탈퇴 유저·닉네임 없는 행 제외 — Flyway user `V1_2_0_001`)가 막고, 가입·변경은 바로 flush 해 그 위반을 `NICKNAME_001` 로 돌려준다(`NicknameUniqueIndex`). 인덱스를 만들 때 이미 있던 중복(운영 `kiki`/`Kiki`)은 정리하지 않는다 — 같은 닉네임 중 나중에 가입한 유저를 인덱스 조건에서 뺀다(그 두 유저도 서로의 닉네임과 대소문자만 다른 이름으로는 못 바꾼다). JPQL 은 app `UserNicknameIgnoreCaseQueryIntegrationTest`(H2)가 실제로 돌린다.
 
@@ -1475,5 +1490,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 65개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`·아바타 색 목록 `avatar/palettes`).
+베이스 경로는 코드 기준 65개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 6개 — 아이템 `avatar/parts`·색 목록 `avatar/palettes`·묶음 `avatar/bundles`·레벨 보상 채우기 `avatar/level-rewards`·통계 `avatar/stats`·구매 이력 `avatar/purchases`).
 README "Internal API" 절도 같은 65개를 서비스별로 요약한다(2026-12-31).
