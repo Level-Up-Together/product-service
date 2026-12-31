@@ -69,6 +69,7 @@
 | MyPageService·UserLevelUpProfileSyncListener | `UserProfileChangedEvent` | `HomeCacheEvictListener.handleProfileChanged` | LUT-905: 닉네임·사진·공개 국가가 실리는 홈 MVP(`todayPlayers*`)·시즌 MVP(`seasonMvpData`) 캐시를 비운다. `fallbackExecution = true` |
 | MyPageService                | `UserWithdrawnEvent`               | `UserWithdrawnEventListener` (guild) | 회원 탈퇴 시 길드 멤버십 정리 — 마스터는 승계/해체 (LUT-287, 승계 대상자는 자동 승계와 같은 기준 — `GuildMasterSuccessionService.succeedOnWithdrawal`). 정리 중 `GuildMemberRemovedEvent` 재발행. 어드민 즉시 탈퇴도 같은 경로 (LUT-584) |
 | MyPageService                | `UserWithdrawnEvent`               | `ChatEventListener`                  | 전 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471) |
+| MyPageService                | `UserWithdrawnEvent`               | `AvatarUserWithdrawnListener` (gamification) | 회원 탈퇴 시 아바타 구성(아바타 행·입은 부위) 삭제 — 가진 부위·구매 기록은 남긴다. 커밋 뒤 콜백 안이라 삭제는 `REQUIRES_NEW`, 실패는 삼킨다 |
 | GuildMemberService·GuildService | `GuildMemberRemovedEvent`       | `ChatEventListener`                  | 해당 길드 DM 대화방 비활성화 + 단체 채팅 참여 정리 (LUT-287, LUT-471). 발행 = 탈퇴·추방·회원 탈퇴 정리·길드 해체(마스터, QA-213) |
 | 〃                            | `GuildMemberRemovedEvent`          | `GuildMissionEventListener` (mission) | 해당 길드 미션 참여 철회                          |
 | FeedCommandService           | `FeedLikedEvent`                   | `UserStatsCounterEventListener`      | likesReceived 증가 + 업적 체크(`FEED_SERVICE`)    |
@@ -113,10 +114,10 @@
   `AdminPushCampaignDispatcher`, `GuildMissionEventListener`·`MissionStateHistoryEventListener`(+ `REQUIRES_NEW` `missionTransactionManager`).
 - **`@Async`(기본 executor)**: `UserSignedUpEventListener`.
 - **동기**(커밋 후 발행 스레드에서 실행): `FeedProjectionEventListener`, `ChatEventListener`, `HomeCacheEvictListener`, `UserLevelUpProfileSyncListener`,
-  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2), `TranslationInvalidationListener`(LUT-947), `AvatarLevelRewardListener`.
+  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2), `TranslationInvalidationListener`(LUT-947), `AvatarLevelRewardListener`, `AvatarUserWithdrawnListener`.
 - **`fallbackExecution = true`**(트랜잭션 밖 발행도 실행): `FeedProjectionEventListener`(`TitleEquippedEvent` 제외), `ChatEventListener` 전부,
   `UserSignedUpEventListener`, `UserWithdrawnEventListener`(guild), `NotificationEventListener.handleContentReported`·`handleTowerFloorUnlocked`·`handleAvatarPartGranted`·`handleAvatarLevelRewardGranted`,
-  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부, `TranslationInvalidationListener`(LUT-947), `AvatarLevelRewardListener`. 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
+  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부, `TranslationInvalidationListener`(LUT-947), `AvatarLevelRewardListener`, `AvatarUserWithdrawnListener`. 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
 - `UserLevelUpProfileSyncListener` 는 동기 AFTER_COMMIT 콜백 안(트랜잭션 동기화 해제 후)에서 `UserProfileChangedEvent` 를 발행한다. 수신 `*ProfileSnapshotEventListener` 4개는
   LUT-653(2026-11-02)부터 `fallbackExecution = true` 라 이 경로도 받는다 — 그 전엔 "활성 트랜잭션 없음"으로 **버려져** 레벨업 뒤 미션 댓글 `userLevel` 이 옛 값으로 남았다(dev 로그 재현 2026-10-28). 각 리스너 테스트가 어노테이션을 가드하고, app `UserLevelUpSnapshotSyncIntegrationTest` 가 실제 트랜잭션으로 "레벨업 → 미션 댓글 레벨 갱신" 을 확인한다. 이미 어긋난 행은 SQL 레포 1.1.4 V001 로 보정.
   **규칙**: AFTER_COMMIT 리스너 안에서 이벤트를 재발행하면 그 수신자는 반드시 `fallbackExecution = true` 여야 한다.

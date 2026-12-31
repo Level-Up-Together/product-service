@@ -54,20 +54,21 @@ public interface UserAvatarRepository extends JpaRepository<UserAvatar, String> 
     List<Object[]> countUsersBySkinPaletteId(@Param("paletteIds") Collection<Long> paletteIds);
 
     /**
-     * 그 기간(UTC, 끝은 미포함)에 아바타를 처음 만든 유저들의 만든 시각 — 통계가 자바에서 날짜별로 묶는다.
+     * 그 기간(UTC, 끝은 미포함)에 아바타를 처음 만든 유저들의 만든 시각 — 통계가 자바에서 날짜별로 묶는다. 저장을 끝내지 못한 빈 행({@code version
+     * 0})은 만든 유저가 아니라 세지 않는다.
      *
      * @param excluded 비어 있으면 안 된다({@code AvatarStatsExcludedUsers.sqlValues})
      */
     @Query(
             "SELECT a.createdAt FROM UserAvatar a WHERE a.createdAt >= :start AND a.createdAt <"
-                    + " :end AND a.userId NOT IN :excluded")
+                    + " :end AND a.version > 0 AND a.userId NOT IN :excluded")
     List<LocalDateTime> findCreatedAtInPeriod(
             @Param("start") LocalDateTime start,
             @Param("end") LocalDateTime end,
             @Param("excluded") Collection<String> excluded);
 
-    /** 지금까지 아바타를 만든 유저 수(통계 제외 유저를 뺀다) */
-    @Query("SELECT COUNT(a) FROM UserAvatar a WHERE a.userId NOT IN :excluded")
+    /** 지금까지 아바타를 만든 유저 수(통계 제외 유저를 뺀다) — 빈 행({@code version 0})은 세지 않는다 */
+    @Query("SELECT COUNT(a) FROM UserAvatar a WHERE a.version > 0 AND a.userId NOT IN :excluded")
     long countExcluding(@Param("excluded") Collection<String> excluded);
 
     /**
@@ -79,4 +80,22 @@ public interface UserAvatarRepository extends JpaRepository<UserAvatar, String> 
             "SELECT s.partId, COUNT(s) FROM UserAvatarSlot s"
                     + " WHERE s.avatar.userId NOT IN :excluded GROUP BY s.partId")
     List<Object[]> countWearingByPart(@Param("excluded") Collection<String> excluded);
+
+    /**
+     * 그 유저가 지금 입은 부위를 모두 지운다 — 아바타 행({@link #deleteByUserIdInBulk})보다 먼저 부른다(입은 부위가 아바타 행을 가리킨다).
+     *
+     * @return 지운 행 수
+     */
+    @Modifying
+    @Query("DELETE FROM UserAvatarSlot s WHERE s.avatar.userId = :userId")
+    int deleteSlotsByUserId(@Param("userId") String userId);
+
+    /**
+     * 그 유저의 아바타 행을 지운다. 이미 없으면 아무것도 지우지 않는다.
+     *
+     * @return 지운 행 수(1 또는 0)
+     */
+    @Modifying
+    @Query("DELETE FROM UserAvatar a WHERE a.userId = :userId")
+    int deleteByUserIdInBulk(@Param("userId") String userId);
 }

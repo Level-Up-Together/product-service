@@ -346,6 +346,8 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 
 "판매 다이아 합계"는 다이아(게임 재화) 수이지 매출(원)이 아니다 — 매출은 다이아 결제(`diamond_bundle_purchase`)를 세는 KPI `revenue_krw` 가 맞다.
 
+**탈퇴·완전 삭제가 수에 미치는 영향** — 요청 때 집계라 지난 기간에도 그대로 나타난다. 탈퇴하면 아바타 구성만 지워져 "지금 착용한 유저 수"와 "아바타를 만든 유저 수"(전체·그 유저가 만든 날의 수)에서 빠지고, 가진 부위·구매 기록은 남아 **"보유 유저 수"·판매 수·다이아 합계·구매 이력에는 그대로 든다**. 완전 삭제 스크립트로 지우면 그 유저의 것이 모든 수에서 빠진다. KPI 스냅샷은 이미 적재된 날의 값이 바뀌지 않는다(다시 계산해야 바뀐다)는 점과 다르다.
+
 ## 4. 내부 API (`X-Internal-Api-Key`)
 
 모든 날짜는 ISO `yyyy-MM-dd`, 월은 `yyyy-MM` 이다. 조회 API 는 from>to 면 바꿔서 처리한다. 응답은 전역 snake_case 다. 어드민은 admin-service `MvpKpiFeignClient` 로 `/api/admin/kpi/*`(`KPI_READ`, rebuild 는 `KPI_MANAGE`)에 그대로 패스스루한다.

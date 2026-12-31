@@ -13,6 +13,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.A
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.AvatarStatsExcludedUsers;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.AvatarStatsPeriod;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.AvatarStatsService;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.UserAvatarCreator;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.UserAvatarService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarBundleRequest;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPartStatsResponse;
@@ -100,6 +101,7 @@ class AvatarStatsFlowIntegrationTest {
     @Autowired private AvatarLevelRewardTxService levelRewardTxService;
     @Autowired private UserAvatarService userAvatarService;
     @Autowired private AvatarStatsExcludedUsers excludedUsers;
+    @Autowired private UserAvatarCreator userAvatarCreator;
     @Autowired private UserRepository userRepository;
     @Autowired private AvatarPartRepository partRepository;
     @Autowired private AvatarBundleRepository bundleRepository;
@@ -435,6 +437,10 @@ class AvatarStatsFlowIntegrationTest {
         assertThat(wider.daily().get(0))
                 .isEqualTo(new Daily(today.minusDays(2), 1, 30, 30, 0, 1, 0, 0));
         // 오늘 하루만
+        assertThat(statsService.summary(today, today).totals())
+                .isEqualTo(new Totals(4, 3, 1, 70, 40, 30, 3, 1, 1, 2, 2));
+        // 저장을 끝내지 못한 빈 아바타 행(version 0)은 "아바타를 만든 유저"가 아니다
+        assertThat(userAvatarCreator.createIfAbsent(carol, AvatarGender.MALE)).isTrue();
         assertThat(statsService.summary(today, today).totals())
                 .isEqualTo(new Totals(4, 3, 1, 70, 40, 30, 3, 1, 1, 2, 2));
     }

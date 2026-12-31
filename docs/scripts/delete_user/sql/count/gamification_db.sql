@@ -20,6 +20,10 @@ UNION ALL SELECT 'shop_gift_restriction',     COUNT(*) FROM shop_gift_restrictio
 UNION ALL SELECT 'shop_gift_restriction_log', COUNT(*) FROM shop_gift_restriction_log WHERE user_id = :'uid'
 UNION ALL SELECT 'like_given_log',            COUNT(*) FROM like_given_log            WHERE user_id = :'uid'
 UNION ALL SELECT 'practice_shield_log',       COUNT(*) FROM practice_shield_log       WHERE user_id = :'uid'
+UNION ALL SELECT 'user_avatar',               COUNT(*) FROM user_avatar               WHERE user_id = :'uid'
+UNION ALL SELECT 'user_avatar_slot',          COUNT(*) FROM user_avatar_slot          WHERE user_id = :'uid'
+UNION ALL SELECT 'user_avatar_part',          COUNT(*) FROM user_avatar_part          WHERE user_id = :'uid'
+UNION ALL SELECT 'avatar_purchase',           COUNT(*) FROM avatar_purchase           WHERE user_id = :'uid'
 -- 아래 3개는 결제 기록 — 지우지 않는다(LUT-691 결정 2026-11-02). 참고용 건수.
 UNION ALL SELECT '[보존] user_subscription',             COUNT(*) FROM user_subscription             WHERE user_id = :'uid'
 UNION ALL SELECT '[보존] subscription_payment_history',  COUNT(*) FROM subscription_payment_history  WHERE user_id = :'uid'
