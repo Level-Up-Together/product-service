@@ -4,10 +4,6 @@
 server:
   port: 18081
 
-eureka:
-  client:
-    enabled: false
-
 encrypt:
   key: key-brian
 

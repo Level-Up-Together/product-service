@@ -1351,7 +1351,6 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 | SQL Scripts       | `/Users/pink-spider/Code/github/Level-Up-Together/level-up-together-sql/queries`    |
 | Config Server     | `/Users/pink-spider/Code/github/Level-Up-Together/config-server`                    |
 | Config Repo       | `/Users/pink-spider/Code/github/Level-Up-Together/config-repository`                |
-| Service Discovery | `/Users/pink-spider/Code/github/Level-Up-Together/service-discovery`                |
 | React Native App  | `/Users/pink-spider/Code/github/Level-Up-Together/LevelUpTogetherReactNative`       |
 
 ## 자주 발생하는 이슈

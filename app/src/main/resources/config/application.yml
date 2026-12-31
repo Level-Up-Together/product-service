@@ -46,11 +46,9 @@ app:
       cool-down-days: 7
 
   dev-config-server-ip: 121.136.108.44
-  dev-discovery-server-ip: 121.136.108.44
   dev-db-server-ip: 121.136.108.44
 
   prod-config-server-ip: 10.0.1.236 #10.0.1.124
-  prod-discovery-server-ip: 10.0.1.236 #10.0.1.124
   prod-db-server-ip: lut-postgres.c1wegq0a4s9l.ap-northeast-2.rds.amazonaws.com
 
   # LUT-595: Flyway (db/migration/<db>/). 기본 off — dev 는 config-repository 에서 on, prod 는 v1.1.3 운영 배포 뒤 v1.1.4 부터 on.

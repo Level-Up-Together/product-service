@@ -1,10 +1,6 @@
 server:
   port: 61234
 
-eureka:
-  client:
-    enabled: false
-
 entity:
   catalog: USER_DB
 
