@@ -3,8 +3,8 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.
 import org.springframework.http.HttpStatus;
 
 /**
- * 아바타 아이템 오류 — 코드 앞자리 12 = gamification-service, 가운데 두 자리 11 = 아바타. 끝 두 자리 01~19 는 아이템 등록·수정·판매 상태,
- * 20~ 은 그림 올리기다. 번호는 어드민 화면이 사유를 가르는 데 쓰므로 바꾸지 않는다.
+ * 아바타 오류 — 코드 앞자리 12 = gamification-service, 가운데 두 자리 11 = 아바타. 끝 두 자리 01~19 는 아이템 등록·수정·판매 상태,
+ * 20~29 는 그림 올리기, 30~39 는 색 목록이다. 번호는 어드민 화면이 사유를 가르는 데 쓰므로 바꾸지 않는다.
  */
 public enum AvatarError {
     PART_NOT_FOUND("121101", "error.avatar.part.not_found", HttpStatus.NOT_FOUND),
@@ -33,7 +33,20 @@ public enum AvatarError {
     IMAGE_CORNER_NOT_TRANSPARENT(
             "121125", "error.avatar.image.corner_not_transparent", HttpStatus.BAD_REQUEST),
     IMAGE_EMPTY("121126", "error.avatar.image.empty", HttpStatus.BAD_REQUEST),
-    IMAGE_SAVE_FAILED("121127", "error.avatar.image.save_failed", HttpStatus.INTERNAL_SERVER_ERROR);
+    IMAGE_SAVE_FAILED("121127", "error.avatar.image.save_failed", HttpStatus.INTERNAL_SERVER_ERROR),
+
+    // ---- 색 목록 ----
+    /** 값만 잡아 둔 종류(HAIR·EYE)의 목록을 저장하려 함 */
+    PALETTE_TYPE_NOT_OPEN("121130", "error.avatar.palette.type_not_open", HttpStatus.BAD_REQUEST),
+    PALETTE_INVALID_COLOR("121131", "error.avatar.palette.invalid_color", HttpStatus.BAD_REQUEST),
+    PALETTE_DUPLICATE_COLOR(
+            "121132", "error.avatar.palette.duplicate_color", HttpStatus.BAD_REQUEST),
+    PALETTE_TOO_MANY("121133", "error.avatar.palette.too_many", HttpStatus.BAD_REQUEST),
+    /** 그 종류에 없는 색 ID 를 고치려 함 */
+    PALETTE_UNKNOWN_ID("121134", "error.avatar.palette.unknown_id", HttpStatus.BAD_REQUEST),
+    PALETTE_DUPLICATE_ID("121135", "error.avatar.palette.duplicate_id", HttpStatus.BAD_REQUEST),
+    /** 쓰는 유저가 있는 색을 지우려 함 */
+    PALETTE_IN_USE("121136", "error.avatar.palette.in_use", HttpStatus.CONFLICT);
 
     private final String code;
     private final String messageKey;
