@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.translation.dto.TranslationInfo;
@@ -18,8 +19,11 @@ import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteLinkR
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInvitePreviewResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.entity.Guild;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildInviteJoinStatus;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildJoinType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.JoinRequestStatus;
+import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildJoinRequestRepository;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildMemberRepository;
 import io.pinkspider.leveluptogethermvp.guildservice.infrastructure.GuildRepository;
 import java.util.Collection;
@@ -30,6 +34,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -39,6 +45,7 @@ class GuildInviteLinkServiceTest {
 
     @Mock private GuildRepository guildRepository;
     @Mock private GuildMemberRepository guildMemberRepository;
+    @Mock private GuildJoinRequestRepository joinRequestRepository;
     @Mock private GuildHelper guildHelper;
     @Mock private GuildMemberService guildMemberService;
     @Mock private GuildInviteCodeGenerator inviteCodeGenerator;
@@ -65,6 +72,12 @@ class GuildInviteLinkServiceTest {
         setId(testGuild, 1L);
     }
 
+    /** 공개 + 승인 가입 — 초대 링크로 와도 마스터 승인을 거치는 길드 */
+    private void makePublicApprovalGuild() {
+        testGuild.setVisibility(GuildVisibility.PUBLIC);
+        testGuild.setJoinType(GuildJoinType.APPROVAL_REQUIRED);
+    }
+
     @Nested
     @DisplayName("초대 링크 조회/발급 테스트")
     class GetOrCreateInviteLinkTest {
@@ -84,6 +97,8 @@ class GuildInviteLinkServiceTest {
             // then
             assertThat(response.code()).isEqualTo("EXISTING123");
             assertThat(response.invitePath()).isEqualTo("/guild/invite/EXISTING123");
+            // 비공개 길드(초대 전용)는 가입 방식 값과 상관없이 링크로 바로 가입된다
+            assertThat(response.requiresApproval()).isFalse();
             verify(inviteCodeGenerator, never()).generateUnique();
             verify(guildRepository, never()).save(any(Guild.class));
         }
@@ -104,6 +119,32 @@ class GuildInviteLinkServiceTest {
             assertThat(response.code()).isEqualTo("NEWCODE123");
             assertThat(testGuild.getInviteCode()).isEqualTo("NEWCODE123");
             verify(guildRepository).save(testGuild);
+        }
+
+        @ParameterizedTest(name = "{0} + {1} → requires_approval={2}")
+        @CsvSource({
+            "PUBLIC, APPROVAL_REQUIRED, true",
+            "PUBLIC, OPEN, false",
+            "PRIVATE, APPROVAL_REQUIRED, false",
+            "PRIVATE, OPEN, false",
+        })
+        @DisplayName("requires_approval 은 공개 + 승인 가입 길드에서만 true — 새로 발급할 때도 같다")
+        void requiresApprovalFollowsGuild(
+                GuildVisibility visibility, GuildJoinType joinType, boolean expected) {
+            // given (inviteCode == null → 지연 발급)
+            testGuild.setVisibility(visibility);
+            testGuild.setJoinType(joinType);
+            when(guildHelper.findActiveGuildById(1L)).thenReturn(testGuild);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(true);
+            when(inviteCodeGenerator.generateUnique()).thenReturn("NEWCODE123");
+
+            // when
+            GuildInviteLinkResponse response =
+                    inviteLinkService.getOrCreateInviteLink(1L, testUserId);
+
+            // then
+            assertThat(response.requiresApproval()).isEqualTo(expected);
+            assertThat(response.code()).isEqualTo("NEWCODE123");
         }
 
         @Test
@@ -146,6 +187,110 @@ class GuildInviteLinkServiceTest {
             assertThat(preview.alreadyMember()).isFalse();
             assertThat(preview.reason()).isNull();
             assertThat(preview.guild()).isEqualTo(guildResponse);
+            // 비공개 길드 — 링크로 바로 가입, 대기 중인 신청 없음
+            assertThat(preview.requiresApproval()).isFalse();
+            assertThat(preview.joinRequestPending()).isFalse();
+        }
+
+        @ParameterizedTest(name = "{0} + {1} → requires_approval={2}")
+        @CsvSource({
+            "PUBLIC, APPROVAL_REQUIRED, true",
+            "PUBLIC, OPEN, false",
+            "PRIVATE, APPROVAL_REQUIRED, false",
+            "PRIVATE, OPEN, false",
+        })
+        @DisplayName("requires_approval 은 공개 + 승인 가입 길드에서만 true")
+        void requiresApprovalFollowsGuild(
+                GuildVisibility visibility, GuildJoinType joinType, boolean expected) {
+            // given
+            testGuild.setVisibility(visibility);
+            testGuild.setJoinType(joinType);
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(false);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(GuildResponse.builder().build());
+
+            // when
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
+
+            // then
+            assertThat(preview.requiresApproval()).isEqualTo(expected);
+            assertThat(preview.joinRequestPending()).isFalse();
+        }
+
+        @Test
+        @DisplayName("로그인한 내가 이 길드에 대기 중인 가입 신청이 있으면 join_request_pending=true")
+        void joinRequestPending() {
+            // given
+            makePublicApprovalGuild();
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(false);
+            when(joinRequestRepository.existsByGuildIdAndRequesterIdAndStatus(
+                            1L, testUserId, JoinRequestStatus.PENDING))
+                    .thenReturn(true);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(GuildResponse.builder().build());
+
+            // when
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
+
+            // then
+            assertThat(preview.requiresApproval()).isTrue();
+            assertThat(preview.joinRequestPending()).isTrue();
+            assertThat(preview.alreadyMember()).isFalse();
+            assertThat(preview.joinable()).isTrue();
+        }
+
+        @Test
+        @DisplayName("대기 중인 신청이 있어도 정원 판정은 그대로다 — 정원이 차면 joinable=false, reason=FULL")
+        void joinRequestPendingInFullGuild() {
+            // given
+            makePublicApprovalGuild();
+            testGuild.setMaxMembers(10);
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(false);
+            when(joinRequestRepository.existsByGuildIdAndRequesterIdAndStatus(
+                            1L, testUserId, JoinRequestStatus.PENDING))
+                    .thenReturn(true);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(GuildResponse.builder().build());
+
+            // when
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
+
+            // then
+            assertThat(preview.joinRequestPending()).isTrue();
+            assertThat(preview.joinable()).isFalse();
+            assertThat(preview.reason()).isEqualTo("FULL");
+        }
+
+        @Test
+        @DisplayName("바로 가입되는 길드는 옛 대기 신청이 남아 있어도 join_request_pending=false — 신청을 조회하지도 않는다")
+        void joinRequestPendingIsFalseWhenLinkJoinsImmediately() {
+            // given — 승인 가입이었다가 자유 가입으로 바뀐 공개 길드
+            testGuild.setVisibility(GuildVisibility.PUBLIC);
+            testGuild.setJoinType(GuildJoinType.OPEN);
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
+            when(guildMemberRepository.isActiveMember(1L, testUserId)).thenReturn(false);
+            when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
+                    .thenReturn(GuildResponse.builder().build());
+
+            // when
+            GuildInvitePreviewResponse preview =
+                    inviteLinkService.getPreview("CODE", testUserId, "en");
+
+            // then
+            assertThat(preview.requiresApproval()).isFalse();
+            assertThat(preview.joinRequestPending()).isFalse();
+            assertThat(preview.joinable()).isTrue();
+            verifyNoInteractions(joinRequestRepository);
         }
 
         @Test
@@ -162,7 +307,10 @@ class GuildInviteLinkServiceTest {
             assertThat(preview.valid()).isFalse();
             assertThat(preview.joinable()).isFalse();
             assertThat(preview.reason()).isEqualTo("INVALID");
+            assertThat(preview.requiresApproval()).isFalse();
+            assertThat(preview.joinRequestPending()).isFalse();
             verify(guildTranslator, never()).apply(any(), any(), any(), any());
+            verifyNoInteractions(joinRequestRepository);
         }
 
         @Test
@@ -187,9 +335,12 @@ class GuildInviteLinkServiceTest {
         }
 
         @Test
-        @DisplayName("이미 멤버면 정원이 가득 차도 joinable=true(길드로 이동 가능)")
+        @DisplayName(
+                "이미 멤버면 정원이 가득 차도 joinable=true(길드로 이동 가능) — 가입 신청은 조회하지 않고"
+                        + " join_request_pending=false")
         void alreadyMemberIsJoinable() {
             // given
+            makePublicApprovalGuild();
             testGuild.setMaxMembers(10);
             when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
             when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
@@ -205,12 +356,19 @@ class GuildInviteLinkServiceTest {
             assertThat(preview.alreadyMember()).isTrue();
             assertThat(preview.joinable()).isTrue();
             assertThat(preview.reason()).isNull();
+            // requires_approval 은 길드 기준이라 길드원이 봐도 true 다
+            assertThat(preview.requiresApproval()).isTrue();
+            assertThat(preview.joinRequestPending()).isFalse();
+            verifyNoInteractions(joinRequestRepository);
         }
 
         @Test
-        @DisplayName("비로그인(userId=null)이면 멤버 조회 없이 정원만으로 판정한다")
+        @DisplayName(
+                "비로그인(userId=null)이면 멤버·가입 신청 조회 없이 정원만으로 판정한다 — requires_approval 은 싣고"
+                        + " join_request_pending=false")
         void anonymousViewer() {
             // given
+            makePublicApprovalGuild();
             when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
             when(guildMemberRepository.countActiveMembers(1L)).thenReturn(10L);
             when(guildHelper.buildGuildResponseWithCategory(any(Guild.class), anyInt()))
@@ -222,7 +380,10 @@ class GuildInviteLinkServiceTest {
             // then
             assertThat(preview.alreadyMember()).isFalse();
             assertThat(preview.joinable()).isTrue();
+            assertThat(preview.requiresApproval()).isTrue();
+            assertThat(preview.joinRequestPending()).isFalse();
             verify(guildMemberRepository, never()).isActiveMember(any(), any());
+            verifyNoInteractions(joinRequestRepository);
         }
 
         @Test
@@ -300,25 +461,47 @@ class GuildInviteLinkServiceTest {
     }
 
     @Nested
-    @DisplayName("초대 링크 합류 테스트")
+    @DisplayName("초대 링크 참여 테스트")
     class JoinTest {
 
         @Test
-        @DisplayName("유효한 코드로 합류하면 공통 멤버 추가를 호출하고 guildId 를 반환한다")
+        @DisplayName("유효한 코드면 그 길드로 초대 링크 참여를 맡기고, 바로 가입된 결과(JOINED)를 그대로 돌려준다")
         void joinSuccess() {
             // given
+            GuildInviteJoinResponse joined = GuildInviteJoinResponse.joined(1L);
             when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberService.joinByInviteLink(testGuild, testUserId)).thenReturn(joined);
+
+            // when
+            GuildInviteJoinResponse response = inviteLinkService.join("CODE", testUserId);
+
+            // then
+            assertThat(response).isSameAs(joined);
+            assertThat(response.guildId()).isEqualTo(1L);
+            assertThat(response.status()).isEqualTo(GuildInviteJoinStatus.JOINED);
+            assertThat(response.joinRequestId()).isNull();
+        }
+
+        @Test
+        @DisplayName("승인 가입 길드면 승인 대기 결과(PENDING + 신청 ID)를 그대로 돌려준다")
+        void joinPending() {
+            // given
+            makePublicApprovalGuild();
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+            when(guildMemberService.joinByInviteLink(testGuild, testUserId))
+                    .thenReturn(GuildInviteJoinResponse.pending(1L, 77L));
 
             // when
             GuildInviteJoinResponse response = inviteLinkService.join("CODE", testUserId);
 
             // then
             assertThat(response.guildId()).isEqualTo(1L);
-            verify(guildMemberService).addActiveMember(testGuild, testUserId);
+            assertThat(response.status()).isEqualTo(GuildInviteJoinStatus.PENDING);
+            assertThat(response.joinRequestId()).isEqualTo(77L);
         }
 
         @Test
-        @DisplayName("존재하지 않는 코드로 합류하면 예외")
+        @DisplayName("존재하지 않는 코드로 참여하면 예외")
         void joinInvalidCode() {
             // given
             when(guildRepository.findByInviteCode("BAD")).thenReturn(Optional.empty());
@@ -327,16 +510,30 @@ class GuildInviteLinkServiceTest {
             assertThatThrownBy(() -> inviteLinkService.join("BAD", testUserId))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("유효하지 않은");
-            verify(guildMemberService, never()).addActiveMember(any(), any());
+            verifyNoInteractions(guildMemberService);
         }
 
         @Test
-        @DisplayName("정원이 차 있으면 공통 멤버 추가의 정원 초과 거절(040104)이 그대로 올라온다 — 다른 예외로 감싸지 않는다")
+        @DisplayName("비활성(해체된) 길드의 코드로 참여하면 예외 — 가입도 신청도 하지 않는다")
+        void joinInactiveGuild() {
+            // given
+            testGuild.setIsActive(false);
+            when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
+
+            // when & then
+            assertThatThrownBy(() -> inviteLinkService.join("CODE", testUserId))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("유효하지 않은");
+            verifyNoInteractions(guildMemberService);
+        }
+
+        @Test
+        @DisplayName("정원이 차 있으면 정원 초과 거절(040104)이 그대로 올라온다 — 다른 예외로 감싸지 않는다")
         void joinFullGuild() {
             // given
             when(guildRepository.findByInviteCode("CODE")).thenReturn(Optional.of(testGuild));
             GuildCapacityException guildFull = GuildCapacityException.guildFull();
-            doThrow(guildFull).when(guildMemberService).addActiveMember(testGuild, testUserId);
+            doThrow(guildFull).when(guildMemberService).joinByInviteLink(testGuild, testUserId);
 
             // when & then: 감싸면 GuildExceptionHandler 가 못 받아 400 이 500 으로 바뀐다
             assertThatThrownBy(() -> inviteLinkService.join("CODE", testUserId))

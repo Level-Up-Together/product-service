@@ -36,6 +36,15 @@ public interface GuildJoinRequestRepository extends JpaRepository<GuildJoinReque
     boolean existsByGuildIdAndRequesterIdAndStatus(
             Long guildId, String requesterId, JoinRequestStatus status);
 
+    /**
+     * 그 사람이 그 길드에 낸 그 상태의 신청 중 가장 먼저 만든 것.
+     *
+     * <p>(길드, 신청자) 유니크 제약이 없어 같은 사람의 대기 신청이 둘 이상일 수 있다(동시에 온 두 요청). 한 건만 기대하는 {@link
+     * #findByGuildIdAndRequesterIdAndStatus} 는 그때 예외를 내므로, 대기 신청을 다시 돌려주는 길(초대 링크 참여)은 이 메서드를 쓴다.
+     */
+    Optional<GuildJoinRequest> findFirstByGuildIdAndRequesterIdAndStatusOrderByIdAsc(
+            Long guildId, String requesterId, JoinRequestStatus status);
+
     /** 특정 사용자가 여러 길드에 PENDING 상태로 가입 신청한 길드 ID 목록 조회 */
     @Query(
             "SELECT gjr.guild.id FROM GuildJoinRequest gjr WHERE gjr.requesterId = :requesterId AND"

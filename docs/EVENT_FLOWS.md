@@ -11,7 +11,7 @@
 
 | 발행 서비스                       | 이벤트                                | 수신 리스너                               | 처리 내용                                   |
 |------------------------------|------------------------------------|--------------------------------------|-----------------------------------------|
-| `GuildService`·`GuildMemberService`·`GuildInvitationService` | `GuildJoinedEvent` | `AchievementEventListener` | 길드 가입 업적 체크(`GUILD_SERVICE`). 발행 = 창설·공개 가입·가입 승인·초대·초대 링크 합류(`addActiveMember`, LUT-519)·초대 수락 |
+| `GuildService`·`GuildMemberService`·`GuildInvitationService` | `GuildJoinedEvent` | `AchievementEventListener` | 길드 가입 업적 체크(`GUILD_SERVICE`). 발행 = 창설·공개 가입·가입 승인·초대·초대 링크 참여의 바로 가입(`addActiveMember` — 공개 + 승인 가입 길드는 링크로 와도 가입 승인 때)·초대 수락 |
 | 〃                            | `GuildJoinedEvent`                 | `FeedProjectionEventListener`        | 스킵 — 길드 가입 피드 비활성화 (QA-35)               |
 | 〃                            | `GuildJoinedEvent`                 | `UserStatsCounterEventListener`      | guildJoinCount 를 distinct 가입 길드 수로 sync + 업적 체크(`USER_STATS`) (LUT-418) |
 | 〃                            | `GuildJoinedEvent`                 | `GuildMissionEventListener` (mission) | 진행 중(OPEN·IN_PROGRESS) **고정** 길드 미션에만 자동 참여 — 일반 길드 미션 제외 (LUT-518) |
@@ -83,7 +83,7 @@
 | GuildDirectMessageService    | `GuildDirectMessageEvent`          | `NotificationEventListener`          | 길드 DM 알림 — 레코드+실시간+푸시 통합 (LUT-224). 수신자가 방 열람 중(LUT-263)·발신자 차단(shadow block, LUT-383)이면 미발행. 사진만이면 `notification.preview.photo` (LUT-590) |
 | MissionService               | `GuildMissionArrivedEvent`         | `NotificationEventListener`          | 길드 미션 모집 시작(OPEN) 시 길드원 자동 참여 후 도착 알림 (생성자 제외 길드원 전원) |
 | GuildPostService             | `GuildBulletinCreatedEvent`        | `NotificationEventListener`          | 길드 공지 알림 (작성자 제외 길드원 전원)                  |
-| GuildMemberService           | `GuildJoinRequestedEvent`          | `NotificationEventListener`          | 길드 가입 신청 알림 (임원 전원)                     |
+| GuildMemberService           | `GuildJoinRequestedEvent`          | `NotificationEventListener`          | 길드 가입 신청 알림 (임원 전원). 발행 = 승인 가입 길드의 가입 신청·초대 링크 참여(새 대기 신청을 만들 때만) |
 | GuildMemberService           | `GuildJoinApprovedEvent`           | `NotificationEventListener`          | 길드 가입 승인 알림 (신청자) (LUT-300)             |
 | GuildMemberService           | `GuildJoinRejectedEvent`           | `NotificationEventListener`          | 길드 가입 거절 알림 (신청자) (LUT-300)             |
 | GuildMasterSuccessionService | `GuildMasterChangeNoticeEvent`     | `NotificationEventListener`          | 길드 마스터 자동 승계 예고 — 3개월 미출석 마스터에게 (`GUILD_MASTER_CHANGE_NOTICE`, 길드 이름은 원문) |

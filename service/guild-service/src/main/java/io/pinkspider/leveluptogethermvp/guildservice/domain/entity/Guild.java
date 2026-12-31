@@ -192,6 +192,16 @@ public class Guild extends LocalDateTimeBaseEntity {
         return this.joinType == GuildJoinType.APPROVAL_REQUIRED;
     }
 
+    /**
+     * 초대 링크로 참여할 때 마스터 승인을 거치는가 — 공개 길드이고 승인 가입일 때만.
+     *
+     * <p>공개 + 자유 가입 길드와 비공개 길드(초대 전용 — 가입 방식 값과 상관없이)는 링크로 바로 가입된다. 초대 링크의 참여·미리보기·발급 응답이 모두 이 판정
+     * 하나를 쓴다. 예전에는 승인 가입 길드도 링크로 바로 가입돼, 링크만 있으면 마스터 승인을 건너뛸 수 있었다(LUT-1027).
+     */
+    public boolean inviteLinkRequiresApproval() {
+        return isPublic() && requiresApproval();
+    }
+
     public boolean isMaster(String userId) {
         return this.masterId.equals(userId);
     }

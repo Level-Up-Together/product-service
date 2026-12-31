@@ -456,7 +456,8 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
   `can_rejoin` 추가(다른 미션 응답에는 없음 — NON_NULL). 내 참여는 목록 한 번에(`findByUserIdAndMissionIdIn`), 길드원 여부는 한 번만 조회하고 실패하면
   `can_rejoin=false`.
 - `GuildJoinedEvent` 발행 경로: 창설, 공개 길드 즉시 가입(`requestJoin`, OPEN 가입 방식), 가입 승인, 마스터 직접 추가
-  (`POST /api/v1/guilds/{guildId}/members/{inviteeId}`), 초대 수락, 초대 링크 합류(`GuildMemberService.addActiveMember`).
+  (`POST /api/v1/guilds/{guildId}/members/{inviteeId}`), 초대 수락, 초대 링크 참여의 바로 가입(`GuildMemberService.addActiveMember` —
+  공개 + 승인 가입 길드는 링크로 와도 가입 승인 때 나간다, 아래 "초대 링크").
 
 ## Guild Invitation (길드 초대) — `GuildInvitationService`
 
@@ -482,13 +483,36 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 ### 초대 링크 (LUT-519) — `GuildInviteLinkService`
 
 길드당 1개·불변 코드(`guild.invite_code`, `GuildInviteCodeGenerator`: 혼동 문자 0/O/1/I/L 제외 10자 `SecureRandom`, 충돌 시 최대 10회 재생성).
-**링크 합류는 승인 없이 즉시**(초대=승인) — 비공개 길드도 마찬가지.
+
+**링크로 참여했을 때 바로 가입되는지는 길드 종류에 따라 다르다** — 판정은 `Guild.inviteLinkRequiresApproval()`(공개 길드이고 승인 가입) 한 곳이고, 참여·미리보기·발급 응답이 모두 이 값을 쓴다.
+
+| 길드 | 초대 링크로 참여 |
+|---|---|
+| 공개 + 자유 가입(`OPEN`) | 바로 가입 |
+| 공개 + 승인 가입(`APPROVAL_REQUIRED`) | **가입시키지 않고 승인 대기 신청을 만든다** → 마스터·부길드마스터에게 가입 신청 알림 → 승인하면 가입 |
+| 비공개(초대 전용 — `visibility = PRIVATE`) | 바로 가입 (가입 방식 값과 상관없이) |
+
+예전에는 어떤 길드든 링크로 바로 가입됐다 — 승인 가입 길드도 링크만 있으면 마스터 승인을 건너뛸 수 있었다(LUT-1027).
 
 | 엔드포인트 | 인증 | 동작 |
 |---|---|---|
-| `GET /api/v1/guilds/{guildId}/invite-link` | 길드원 | 코드 조회, 없으면 지연 발급. `invite_path` = `/guild/invite/{code}` |
-| `GET /api/v1/guild-invite-links/{code}` | **비로그인 허용** | 미리보기. 잘못된·비활성 길드 코드는 예외가 아니라 `valid=false`. 정원 초과면 `joinable=false`·`reason=FULL`(이미 멤버면 joinable). 길드 이름·소개 번역은 `guild.translation`(읽는 사람 언어, 비로그인 포함 — 내가 마스터인 길드와 번역 실패는 원문) |
-| `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.addActiveMember` — 이미 멤버면 멱등 성공, 정원 초과 거부(400 `040104`), 탈퇴 이력은 `rejoin()` |
+| `GET /api/v1/guilds/{guildId}/invite-link` | 길드원 | 코드 조회, 없으면 지연 발급. `invite_path` = `/guild/invite/{code}`. `requires_approval`(늘 싣는다) = 이 링크로 온 사람이 승인을 거치는가 — 웹이 초대하기를 누른 길드원에게 안내하는 데 쓴다 |
+| `GET /api/v1/guild-invite-links/{code}` | **비로그인 허용** | 미리보기. 잘못된·비활성 길드 코드는 예외가 아니라 `valid=false`. 정원 초과면 `joinable=false`·`reason=FULL`(이미 멤버면 joinable — 승인 가입 길드도 같은 판정). `requires_approval`·`join_request_pending` 은 아래. 길드 이름·소개 번역은 `guild.translation`(읽는 사람 언어, 비로그인 포함 — 내가 마스터인 길드와 번역 실패는 원문) |
+| `POST /api/v1/guild-invite-links/{code}/join` | 필요 | `GuildMemberService.joinByInviteLink` — 응답 `{guild_id, status, join_request_id?}`. 정원 초과 거부(400 `040104`) |
+
+- **참여 응답 `status`**(늘 싣는다): `JOINED` = 바로 가입됐거나 이미 길드원 / `PENDING` = 승인 대기. `join_request_id` 는 `PENDING` 일 때만(그 가입 신청의 ID). `guild_id` 는 예전 그대로다.
+- **미리보기의 두 값**(늘 싣는다): `requires_approval` = 이 링크로 참여하면 승인 대기가 되는가(길드 기준이라 누가 봐도 같다, 유효하지 않은 링크는 false) ·
+  `join_request_pending` = 승인을 거치는 길드에서 로그인한 내가 대기 중인 가입 신청이 있는가(비로그인·길드원·유효하지 않은 링크는 false. 가입 방식을 바꿔 지금은 바로 가입되는 길드는 옛 대기 신청이 남아 있어도 false — 화면이 참여를 막지 않게).
+- **다시 눌러도 같다(멱등)**: 이미 길드원이면 어떤 길드든 `JOINED` 이고 신청을 만들지 않는다. 승인 가입 길드에 이미 대기 중인 신청이 있으면 **새 신청도 알림도 만들지 않고** 그 신청으로 `PENDING` 을 돌려준다
+  (가입 신청 API `POST /guilds/{guildId}/join-requests` 는 이때 오류를 낸다 — 그쪽은 그대로다).
+- **승인 대기 신청은 가입 신청과 같은 것이다**: 같은 표(`guild_join_request`, 메시지만 없다)·같은 알림(`GuildJoinRequestedEvent`)·같은 코드(`GuildMemberService.createPendingJoinRequest`)이고,
+  마스터는 기존 '가입 신청 관리'(`GET /guilds/{guildId}/join-requests` → 승인·거절)에서 처리한다. 길드 상세의 `is_pending_join_request` 도 함께 true 가 된다.
+  예전에 탈퇴·추방된 사람도 승인 가입 길드에서는 다시 승인 대기이고(승인할 때 `rejoin()`), 예전에 거절된 신청이 있어도 새 신청을 만든다.
+- **정원**: 바로 가입·승인 대기 두 길 모두 정원이 차 있으면 400 `040104`(새 신청을 만들지 않는다). 이미 낸 대기 신청은 정원이 찬 뒤에도 그대로 `PENDING` 으로 돌려준다 — 정원은 승인할 때 다시 본다.
+- 바로 가입(`GuildMemberService.addActiveMember`): 탈퇴 이력은 `rejoin()`, `GuildJoinedEvent`(→ 업적·고정 미션 자동 참가) + 채팅방 가입 알림.
+- ⚠ `guild_join_request` 에는 (길드, 신청자) 유니크 제약이 없다 — 같은 사람의 요청 두 개가 동시에 오면 대기 신청이 두 줄 생길 수 있다(가입 신청 API 도 같다).
+  그래서 대기 신청을 다시 돌려줄 때는 한 건을 기대하는 조회가 아니라 가장 먼저 만든 것을 읽는다(`findFirstByGuildIdAndRequesterIdAndStatusOrderByIdAsc`).
+- 실제 DB 흐름(참여 → 대기 신청 1행 → 다시 참여해도 1행 → 승인 → 길드원, 거절 뒤 재신청, 탈퇴·추방 이력)은 app `GuildInviteLinkApprovalFlowIntegrationTest`(H2).
 
 초대 링크로 들어온 신규 가입은 가입 완료 요청의 `invite_code` 로 유입 채널 `invite` 가 기록된다(LUT-599, 아래 "Signup Token Flow").
 
@@ -502,7 +526,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
   가입·초대·초대 링크의 정원 검사와 사용자 응답 `max_members` 는 이 `max_members` 를 읽는다. 요청 DTO·어드민 `guild_level_config.max_members` 값은 정원에 쓰이지 않는다. 레벨 재판정은 강등하지 않는다(LUT-534, CLAUDE.md "Redis Caching").
   추가 정원 설정(어드민 내부 API·거절 코드)은 CLAUDE.md "길드 정원" 절과 `docs/INTERNAL_API.md` guild-service 절
 - **정원이 차 있으면 400 `040104`**(`error.guild.full`, `value` 없음 — `GuildCapacityException.guildFull()` → `GuildExceptionHandler`). `message` 는 요청 언어(`Accept-Language`: ko·en·ja·ar·zh, 없거나 그 밖이면 en) 문구이고 웹은 그대로 전역 오류 모달에 띄운다.
-  내는 곳 여섯: 가입 신청 `POST /guilds/{guildId}/join-requests` · 가입 승인 `POST /guilds/join-requests/{requestId}/approve` · 멤버 직접 초대 `POST /guilds/{guildId}/members/{inviteeId}` · 초대 발송 `POST /guilds/{guildId}/invitations` · 초대 수락 `POST /guild-invitations/{id}/accept` · 초대 링크 합류 `POST /guild-invite-links/{code}/join`.
+  내는 곳 여섯: 가입 신청 `POST /guilds/{guildId}/join-requests` · 가입 승인 `POST /guilds/join-requests/{requestId}/approve` · 멤버 직접 초대 `POST /guilds/{guildId}/members/{inviteeId}` · 초대 발송 `POST /guilds/{guildId}/invitations` · 초대 수락 `POST /guild-invitations/{id}/accept` · 초대 링크 참여 `POST /guild-invite-links/{code}/join`(바로 가입·승인 대기 신청 두 길 모두).
   예전엔 같은 400 이지만 `code` 가 `000710` 이고 문구가 언어와 상관없이 한국어였다(LUT-1005). 길드 가입·초대의 다른 거절(이미 멤버·비공개 길드·대기 중인 초대 등)은 지금도 400 `000710` + 한국어 고정 문구다.
 
 ## Guild 마스터 자동 승계 — `GuildMasterSuccessionService`
