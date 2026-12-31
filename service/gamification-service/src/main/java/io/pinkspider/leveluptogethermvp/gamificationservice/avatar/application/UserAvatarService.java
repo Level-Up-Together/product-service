@@ -43,8 +43,14 @@ public class UserAvatarService {
     private final AvatarPartRepository partRepository;
     private final AvatarPaletteRepository paletteRepository;
     private final UserQueryFacade userQueryFacade;
+    private final AvatarLevelRewardService levelRewardService;
 
+    /**
+     * 내 아바타. 읽기 전에 빠진 레벨 보상을 채운다({@link AvatarLevelRewardService#fillOnRead} — 알림 없음, 실패해도 조회는 응답).
+     * 이 메서드에는 트랜잭션을 걸지 않는다 — 채우기는 읽기 전용 트랜잭션 밖에서 따로 커밋해야 한다.
+     */
     public MyAvatarResponse getMine(String userId, String acceptLanguage) {
+        levelRewardService.fillOnRead(userId);
         return reader.readMine(userId, acceptLanguage);
     }
 

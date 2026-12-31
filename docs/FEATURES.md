@@ -586,7 +586,7 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 ## 내 아바타 — `gamificationservice/avatar` (`UserAvatarService`)
 
 몸이 있는 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 표가 다르다. 부위(`avatar_part`)와 색 목록(`avatar_palette`)은 어드민이 등록하고(`docs/INTERNAL_API.md` "아바타 아이템"·"아바타 색 목록"), 유저는 성별·피부색·입을 부위를 골라 저장한다.
-입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다. 다이아로 사는 길(낱개·묶음)은 아래 "아바타 상점"이고, 레벨로 받는 길은 아직 없다.
+입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다. 다이아로 사는 길(낱개·묶음)은 아래 "아바타 상점", 레벨이 되면 받는 길은 그 아래 "아바타 레벨 보상"이다. 로그인한 사람이 내 아바타를 열면 읽기 전에 빠진 레벨 보상이 채워진다.
 
 | API | 인증 | 하는 일 |
 |---|---|---|
@@ -688,11 +688,11 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 
 저장된 아바타가 있으면 `available`(기본 구성이 준비됐는가)과 상관없이 그려 준다.
 
-## 아바타 상점 — `gamificationservice/avatar` (`AvatarShopService`·`AvatarPurchaseService`)
+## 아바타 상점 — `gamificationservice/avatar` (`AvatarShopService`·`AvatarCatalogReader`·`AvatarPurchaseService`)
 
 다이아로 아바타 부위를 한 개씩, 또는 묶음(한 벌)으로 산다. 구매 규칙은 프로필 상점과 같다 — **블루 다이아를 먼저 쓰고 모자란 만큼 핑크 다이아를 쓴다.** 선물 대상이 아니고 산 것은 되돌릴 수 없다.
 
-부위마다 얻는 방법은 하나다: 기본 제공(`DEFAULT` — 모든 유저가 가진 것) · 레벨 획득(`LEVEL` — 살 수 없다) · 다이아 구매(`PURCHASE` — "필요한 레벨"이 있으면 그 레벨 전에는 잠긴다. 입어 보기는 되고 구매는 안 된다).
+부위마다 얻는 방법은 하나다: 기본 제공(`DEFAULT` — 모든 유저가 가진 것) · 레벨 획득(`LEVEL` — 살 수 없다. 그 레벨이 되면 받는다 — 아래 "아바타 레벨 보상") · 다이아 구매(`PURCHASE` — "필요한 레벨"이 있으면 그 레벨 전에는 잠긴다. 입어 보기는 되고 구매는 안 된다).
 
 | API | 인증 | 하는 일 |
 |---|---|---|
@@ -786,6 +786,42 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 | 400 | `121157` | `error.avatar.shop.insufficient_diamonds` | 블루 + 핑크가 낼 값보다 적다 · `{shortage, price(= 내가 낼 값), balance}` |
 
 검사 순서는 표의 순서와 같다(같은 키의 저장된 구매 확인은 키 형식 다음).
+
+## 아바타 레벨 보상 — `gamificationservice/avatar` (`AvatarLevelRewardTxService`·`AvatarLevelRewardService`·`AvatarLevelRewardBackfillService`)
+
+레벨을 올리며 얻은 부위로 아바타를 꾸민다. 어드민이 부위에 얻는 방법 "레벨 획득"(`acquire_type = LEVEL`)과 획득 레벨(`acquire_level`)을 적고 판매 중으로 바꾸면, 그 레벨이 된 유저는 그 부위를 무료로 받는다. 레벨은 내려가지 않으므로 준 부위를 거두는 길은 없다.
+
+### 지급 규칙 (한 곳 — `AvatarLevelRewardTxService.grantMissing`)
+
+**판매 중인 레벨 획득 부위 중 획득 레벨이 그 유저의 레벨 이하이고 아직 안 가진 것을 모두 준다.**
+
+- 준비 중·판매 끝 부위는 주지 않는다(이미 받은 부위는 판매가 끝나도 그대로 가진다).
+- 몇 번 실행해도 결과가 같다 — 보유 행(`user_avatar_part`, `acquire_source = LEVEL`, 낸 값 없음)을 "없으면" 넣고, 실제로 새로 들어간 부위만 받은 것으로 센다.
+- 상점 목록에서 레벨 획득 부위는 받기 전에는 `owned: false` 와 `acquire_level` 로 보이고(살 수 없다 — `purchasable: false`), 받은 뒤에는 `owned: true` 다.
+
+### 세 경로
+
+| 경로 | 언제 | 알림 |
+|---|---|---|
+| 레벨업 때 | 경험치가 올라 레벨이 오른 직후(그 요청의 응답이 나가기 전) — 한 번에 여러 레벨이 올라도 새 레벨 이하의 빠진 부위를 모두 | **한 건** |
+| 읽을 때 채우기 | 로그인한 사람이 `GET /api/v1/avatar/me`·`GET /api/v1/avatar/catalog` 를 부를 때, 읽기 전에 | 없음 |
+| 이미 넘은 유저 채우기 | 운영자가 내부 API `POST /api/internal/avatar/level-rewards/backfill` 을 부를 때 | 없음 |
+
+- **읽을 때 채우기**는 레벨업 처리를 놓쳤거나 어드민이 레벨 획득 부위를 나중에 판매 중으로 바꾼 경우를 메운다 — 이미 레벨 5 인 사람에게 "레벨 3 에 받아요"가 보이지 않는다. 빠진 것이 없으면 조회 한 번이 더해질 뿐이고, 채우기가 실패해도 조회는 응답한다. 비로그인 요청은 아무것도 채우지 않는다.
+- **이미 넘은 유저 채우기**는 판매 중인 레벨 획득 부위의 가장 낮은 획득 레벨 이상인 유저를 유저 ID 순으로 500명씩 끝까지 훑는다. 탈퇴·정지 유저는 건너뛴다. 응답·실행 방법은 `docs/INTERNAL_API.md` "아바타 레벨 보상".
+
+### 알림
+
+한 번의 레벨업에서 새로 받은 부위가 있으면 `AVATAR_PART_GRANTED` 알림이 **한 건** 온다(ITEM 카테고리 — 끌 수 없다, 방해금지 시간에는 푸시만 빠진다). 누르면 내 프로필의 '내 아바타' 탭(`/profile/{userId}?tab=avatar`).
+
+- 부위 하나: `'초록 후드' 아이템을 받았어요. 지금 입어 보세요!`
+- 여러 개: `'초록 후드' 외 2개 아이템을 받았어요. 지금 입어 보세요!` — 이름이 나오는 대표 부위는 받은 것 중 획득 레벨이 가장 높은 부위다.
+- 이름은 받는 사람 언어로 등록된 이름(없으면 한국어 이름), 문장은 5개 언어(ko·en·ja·ar·zh).
+- 레벨업 알림(`LEVEL_UP`)과는 따로 온다.
+
+### 배포 뒤 할 일
+
+**레벨 획득 부위를 판매 중으로 바꾼 뒤, 운영자가 `POST /api/internal/avatar/level-rewards/backfill` 을 한 번 부른다.** 이미 그 레벨을 넘은 유저에게 부위가 들어간다(알림 없음). 부르지 않아도 유저가 내 아바타·상점 목록을 열 때 자기 것은 채워진다 — 이 API 는 열지 않은 유저까지 미리 채워 둔다. 레벨 획득 부위를 나중에 더 판매 중으로 바꿨을 때 다시 불러도 된다(이미 준 것은 다시 주지 않는다).
 
 ## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
 
