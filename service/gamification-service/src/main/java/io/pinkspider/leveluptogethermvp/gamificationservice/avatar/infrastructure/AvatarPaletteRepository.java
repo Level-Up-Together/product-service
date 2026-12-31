@@ -4,6 +4,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarPaletteType;
 import jakarta.persistence.LockModeType;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -29,4 +30,13 @@ public interface AvatarPaletteRepository extends JpaRepository<AvatarPalette, Lo
                     + " ORDER BY c.sortOrder, c.id")
     List<AvatarPalette> findByPaletteTypeForUpdate(
             @Param("paletteType") AvatarPaletteType paletteType);
+
+    /**
+     * 유저가 고른 색을 <b>함께 쓰는 잠금</b>으로 읽는다 — 그 색을 지우는 어드민 저장({@link #findByPaletteTypeForUpdate})과 차례를
+     * 맞춘다. 어드민이 먼저면 이 조회가 기다렸다가 "없는 색"으로 답하고, 유저가 먼저면 어드민이 기다렸다가 "쓰는 색"으로 거절한다. 잠그지 않으면 검사와 저장 사이에
+     * 색이 지워져 유저의 저장이 외래 키 오류로 끝난다. 유저끼리는 서로 막지 않는다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT c FROM AvatarPalette c WHERE c.id = :id")
+    Optional<AvatarPalette> findByIdForShare(@Param("id") Long id);
 }

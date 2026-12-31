@@ -130,7 +130,7 @@ DELETE {{baseUrl}}/api/internal/avatar/parts/1
 ### ----------------------------------------------------------
 ### 조회 — 모든 종류가 키로 늘 있다(쓰지 않는 종류·빈 목록은 빈 배열)
 ### 응답: palettes{SKIN[{id, color, sort_order, in_use_count}], HAIR[], EYE[]}
-###   in_use_count = 그 색을 쓰는 유저 수(유저의 아바타 저장이 생기기 전이라 지금은 늘 0)
+###   in_use_count = 그 색을 피부색으로 고른 유저 수
 ### ----------------------------------------------------------
 GET {{baseUrl}}/api/internal/avatar/palettes
 Accept: application/json
@@ -171,3 +171,53 @@ Content-Type: application/json
     {"color": "#5c3a26"}
   ]
 }
+
+### ============================================================
+### 유저의 아바타 — 내 아바타 조회·저장(로그인), 남의 아바타 조회(비로그인 허용)
+### 응답은 키를 늘 모두 싣는다(값이 null·빈 배열이어도). 거절은 4xx {code, message, value}
+### 코드 표·응답 모양은 docs/FEATURES.md "내 아바타"
+### ============================================================
+
+### ----------------------------------------------------------
+### 내 아바타 — 저장한 구성(slots)·그릴 그림(render) + 꾸미기 화면이 쓰는 것(parts·defaults·palettes)
+###   available  = 새로 만들 수 있는가(남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중). false 면 웹이 입구를 숨긴다
+###   configured = 저장한 적이 있는가. false 면 gender·skin_color·render 는 null, version 0, slots []
+###   render.front / render.side = 받은 순서대로 포개면 된다(z_order 오름차순). tint "SKIN" 그림에 피부색을 곱하기로 입힌다
+###   parts[].name 은 Accept-Language 의 이름(없으면 한국어)
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/v1/avatar/me
+Authorization: Bearer {{accessToken}}
+Accept-Language: ko
+
+### ----------------------------------------------------------
+### 내 아바타 저장 — 통째로(보낸 것이 전부). 성공하면 version +1, 응답은 조회와 같은 모양
+###   gender: MALE · FEMALE (필수)
+###   skin_color_id: palettes.SKIN 의 id 또는 null
+###   slots: TOP·BOTTOM 은 꼭. BODY·HAIR 는 보내면 저장하고 안 보내면 그릴 때 기본 제공 부위로 채운다. SHOES·HAT 은 선택
+### 거절(아무것도 바꾸지 않는다):
+###   400 121102 요청 형식 · 400 121141 성별 없음·모르는 값 · 400 121142 색 목록에 없는 색
+###   400 121143 같은 슬롯 두 번 · 400 121144 아직 쓰지 않는 슬롯 · 400 121145 TOP·BOTTOM 비움
+###   404 121146 없는 부위·준비 중 부위 · 400 121147 그 슬롯용이 아닌 부위 · 403 121148 가지지 않은 부위
+###   400 121149 그 성별의 그림(정면·옆모습)이 없는 부위
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/v1/avatar/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Accept-Language: ko
+
+{
+  "gender": "FEMALE",
+  "skin_color_id": 1,
+  "slots": [
+    {"slot": "BODY", "part_id": 1},
+    {"slot": "HAIR", "part_id": 2},
+    {"slot": "TOP", "part_id": 12},
+    {"slot": "BOTTOM", "part_id": 14}
+  ]
+}
+
+### ----------------------------------------------------------
+### 남의 아바타 — 그릴 것만(configured, gender, skin_color, version, render, canvas). 토큰 없이도 된다
+###   아바타를 만들지 않은 유저 · 없는 유저 · 로그인한 내가 차단한 유저 → 200 + configured false (나머지는 null, version 0)
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/v1/avatars/{{userId}}

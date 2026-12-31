@@ -601,6 +601,17 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
   `/api/internal/item-grants`(수동 지급·회수, 멱등), `/api/internal/diamond-bundles`(묶음상품), `/api/internal/diamond-payments`(결제이력)
 - **번들 삭제 금지** (LUT-404) — 결제 기록이 있는 다이아 번들은 삭제 불가, 활성 토글만 (CS·재무 증적)
 
+### 내 아바타 (Avatar — Gamification Service)
+
+몸이 있는 캐릭터입니다. 프로필 꾸미기 아이템과 표가 다릅니다(`avatar_part`·`avatar_palette`·`user_avatar`).
+
+- **내 아바타** `GET /api/v1/avatar/me` — 저장한 구성·그릴 그림(`render.front`·`side`) + 입을 수 있는 부위·성별별 기본 구성·고를 수 있는 색
+- **저장** `PUT /api/v1/avatar/me` — 성별·피부색·입을 부위를 통째로 저장(상의·하의 필수), 저장할 때마다 `version` +1
+- **남의 아바타** `GET /api/v1/avatars/{userId}` — **비로그인 열람 허용**. 그릴 것만 준다. 아바타가 없는 유저·내가 차단한 유저는 `configured: false`
+- **`available`** — 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 true. 그 전에는 웹이 아바타 입구를 보여 주지 않는다
+- **어드민 연동** — `/api/internal/avatar/parts`(부위·그림 등록), `/api/internal/avatar/palettes`(색 목록)
+- 상세: [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타"
+
 ### 인앱결제 · 구독 (IAP — Gamification Service)
 
 핑크다이아 묶음(소모품)과 멤버십 구독은 앱(RN)이 스토어 결제를 마친 뒤 서버가 영수증을 검증하고 지급합니다.

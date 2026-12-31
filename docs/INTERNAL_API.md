@@ -121,7 +121,7 @@
 | `/api/internal/avatar/parts` | 아바타 아이템(부위) — 몸이 있는 "내 아바타" 캐릭터의 부위. 프로필 꾸미기 아이템(`shop-items`)과 다른 표다(`avatar_part`·`avatar_part_layer`). `GET /?slot&sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 부위 → `sort_order` → `id` 고정, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(그림 목록은 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`) · `POST /images`(multipart `file` — 캔버스 전체 크기의 투명 배경 PNG, 치수 검사). 거절은 4xx `1211xx` — 아래 "아바타 아이템" | 아바타 아이템(2026-12) |
 | `/api/internal/avatar/palettes` | 아바타 색 목록 — 유저가 아바타에 고를 수 있는 색(지금은 피부색 `SKIN` 하나, `HAIR`·`EYE` 는 값만 잡아 둠). 표 `avatar_palette`. `GET /` → `{palettes: {SKIN: [{id, color, sort_order, in_use_count}], HAIR: [], EYE: []}}`(캐시 없음) · `PUT / {type, colors[{id?, color}]}` = 그 종류의 목록을 보낸 것으로 통째로 바꿈(목록 순서 = 보이는 순서, 응답은 조회와 같은 모양). 거절은 4xx `12113x` — 아래 "아바타 색 목록" | 아바타 색 목록(2026-12) |
 
-- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 뒤에 아바타 상점에 나온다(유저용 API·보유·구매는 아직 없다). 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
+- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 유저의 아바타 꾸미기 화면에 나온다(기본 제공 부위는 판매 중으로 바꾸는 순간 모든 유저가 입을 수 있다. 사거나 레벨로 얻는 길은 아직 없다). 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 웹에 아바타 입구가 열린다 — `docs/FEATURES.md` "내 아바타". 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
   - **그림 규격**: 한 부위의 그림 한 장은 **캔버스 전체 크기**(기본 `391x300`)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다. 자리 값이 따로 없고 같은 캔버스를 포개면 맞는다. 규격은 product 설정 `avatar.part.canvas-width`·`canvas-height`·`avatar.part.image.max-bytes`(기본 2MB).
   - **아이템 필드**(요청·응답 같음, snake_case): `slot` · `name`(ko, 필수 50자)·`name_en`·`name_ar`·`name_ja`·`name_zh` · `description`(+ `_en`·`_ar`·`_ja`·`_zh`, 2000자) · `acquire_type` · `price` · `required_level` · `acquire_level` · `sort_order` · `layers[]`. 응답에만: `id` · `sale_status` · `created_at` · `modified_at`.
     - `slot`(부위) — 지금 등록할 수 있는 것: `BODY`(몸) · `HAIR`(머리카락) · `TOP`(상의) · `BOTTOM`(하의) · `SHOES`(신발) · `HAT`(모자). 자리만 잡아 둔 값(`FULL_BODY`·`SOCKS`·`GLOVES`·`EARRINGS`·`NECKLACE`·`RING`·`BACK`·`OUTER`·`HAND`·`GLASSES`)으로 등록하면 400 `121103`. **등록 뒤에는 바꿀 수 없다**(수정 요청의 값이 다르면 400 `121104`).
@@ -176,7 +176,7 @@
     | 500 | `121127` | `error.avatar.image.save_failed` | 저장소(S3·디스크) 저장 실패 |
 
 - **아바타 색 목록 `/api/internal/avatar/palettes`** — 유저가 아바타에 고를 수 있는 색을 어드민이 종류마다 순서대로 등록한다. 지금 쓰는 종류는 피부색 `SKIN` 하나다(몸 그림 `tint: "SKIN"` 에 입히는 색). 색 목록은 부위·그림과 묶여 있지 않다.
-  - **조회** `GET /` → `{"palettes": {"SKIN": [{"id": 1, "color": "#f6d7c3", "sort_order": 0, "in_use_count": 12}], "HAIR": [], "EYE": []}}`. **모든 종류가 키로 늘 있다**(쓰지 않는 종류·빈 목록은 빈 배열). 종류 안에서는 보이는 순서(`sort_order`, 0부터)대로다. `in_use_count` = 그 색을 쓰는 유저 수 — 유저의 아바타 저장이 생기기 전이라 **지금은 늘 0** 이다.
+  - **조회** `GET /` → `{"palettes": {"SKIN": [{"id": 1, "color": "#f6d7c3", "sort_order": 0, "in_use_count": 12}], "HAIR": [], "EYE": []}}`. **모든 종류가 키로 늘 있다**(쓰지 않는 종류·빈 목록은 빈 배열). 종류 안에서는 보이는 순서(`sort_order`, 0부터)대로다. `in_use_count` = 그 색을 피부색으로 고른 유저 수(요청 때 유저의 아바타 표에서 센다).
   - **저장** `PUT /` 본문 `{"type": "SKIN", "colors": [{"id": 1, "color": "#f6d7c3"}, {"color": "#c98f6b"}]}` — 그 종류의 목록을 **보낸 것으로 통째로 바꾼다**. 응답은 조회와 같은 모양(저장 뒤 상태, 모든 종류).
     - 목록의 순서가 보이는 순서다(`sort_order` 는 서버가 0부터 매긴다 — 요청에서는 받지 않는다).
     - `id` 있는 항목 = **그 색을 고친다**(행과 `id` 는 그대로 — 그 색을 고른 유저의 아바타가 함께 바뀐다). `id` 없는 항목 = 새 색. 목록에 없는 색 = 삭제. `colors: []` = 모두 지움. **`colors` 는 꼭 보낸다**(없으면 400 `121102` — 필드가 빠진 요청으로 목록을 지우지 않는다).

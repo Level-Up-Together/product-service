@@ -116,6 +116,7 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/tower/floors/1/instances", // LUT-738
                 "/api/v1/tower/npcs/1/entries/random", // LUT-760
                 "/api/v1/shop-items", // LUT-350
+                "/api/v1/avatars/user-1", // 남의 아바타 — 비로그인 프로필에서도 그린다
                 "/api/v1/diamond-bundles", // LUT-356
                 "/api/v1/support/inquiries/types" // 비로그인 문의 접수 폼의 문의 유형
             })
@@ -145,6 +146,8 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/diamonds/balance",
                 "/api/v1/diamonds/me", // LUT-356: 잔액은 개인 데이터 — 묶음상품 permitAll 이 새지 않는지
                 "/api/v1/tower/me", // LUT-713: 내 자리는 로그인 유저만 — 탑 공개 GET 이 새지 않는지
+                // 내 아바타는 로그인 유저만 — 남의 아바타(/avatars/{userId}) 공개 GET 이 새지 않는지
+                "/api/v1/avatar/me",
                 // LUT-887: 받은 선물은 개인 데이터 — 상점 목록 공개 GET 이 새지 않는지
                 "/api/v1/shop/gifts/received/unopened",
                 // 내 문의 목록·상세는 로그인 유저만 — 문의 유형 GET·접수 POST 공개가 새지 않는지
@@ -323,5 +326,22 @@ class SecurityConfigPublicEndpointTest {
                         .getResponse()
                         .getStatus();
         Assertions.assertThat(status).isEqualTo(401);
+    }
+
+    /**
+     * 남의 아바타 조회(GET /avatars/{userId})만 비로그인에 열려 있다. 내 아바타 저장은 로그인이 필요하고, 남의 아바타 경로에 쓰기 메서드로 와도 열리지
+     * 않는다(permitAll 은 GET 한정).
+     */
+    @ParameterizedTest(name = "익명 PUT 차단: {0}")
+    @ValueSource(strings = {"/api/v1/avatar/me", "/api/v1/avatars/user-1"})
+    void 아바타_저장은_로그인_필요(String path) throws Exception {
+        int status =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .put(path))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+        Assertions.assertThat(status).as("%s 는 로그인이 필요하다", path).isEqualTo(401);
     }
 }

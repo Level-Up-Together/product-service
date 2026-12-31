@@ -46,7 +46,8 @@ import org.springframework.web.context.WebApplicationContext;
  * 틀리면 제약에 걸린다 — 두 색을 서로 맞바꾸기, 지운 색을 다른 행이 쓰기, 고쳐서 비운 색을 새 행이 쓰기. Mockito 로는 제약이 보이지 않는다.
  *
  * <p>기본 스프링 컨텍스트를 그대로 쓴다. 서비스가 스스로 커밋하는 것까지 보려고 테스트 트랜잭션을 걸지 않고, 표는 테스트마다 비운다(이 표를 쓰는 다른 테스트는 없다).
- * "쓰는 유저 수"는 아직 늘 0 이라, 지울 수 없는 경우는 테스트 동안만 서비스의 조회기를 가짜로 바꿔 끼워 본다(끝나면 되돌린다).
+ * 이 테스트에는 아바타를 만든 유저가 없어 "쓰는 유저 수"가 0 이다 — 지울 수 없는 경우는 테스트 동안만 서비스의 조회기를 가짜로 바꿔 끼워 본다(끝나면 되돌린다). 실제
+ * 유저의 아바타로 세는 것은 {@code UserAvatarFlowIntegrationTest} 가 본다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -161,7 +162,7 @@ class AvatarPaletteAdminIntegrationTest {
                 .extracting(AvatarPaletteColorResponse::sortOrder)
                 .containsExactly(0, 1, 2);
         assertThat(skin(saved)).allSatisfy(c -> assertThat(c.id()).isNotNull());
-        // 유저의 아바타 표가 아직 없어 쓰는 유저는 늘 0 이다
+        // 아바타를 만든 유저가 없어 쓰는 유저는 0 이다
         assertThat(skin(saved)).allSatisfy(c -> assertThat(c.inUseCount()).isZero());
         assertThat(usageReader.countUsersByPaletteId(List.of(skin(saved).get(0).id()))).isEmpty();
 

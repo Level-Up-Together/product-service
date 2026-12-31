@@ -4,7 +4,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 아바타 오류 — 코드 앞자리 12 = gamification-service, 가운데 두 자리 11 = 아바타. 끝 두 자리 01~19 는 아이템 등록·수정·판매 상태,
- * 20~29 는 그림 올리기, 30~39 는 색 목록이다. 번호는 어드민 화면이 사유를 가르는 데 쓰므로 바꾸지 않는다.
+ * 20~29 는 그림 올리기, 30~39 는 색 목록, 40~49 는 유저의 아바타 저장이다. 번호는 화면이 사유를 가르는 데 쓰므로 바꾸지 않는다.
  */
 public enum AvatarError {
     PART_NOT_FOUND("121101", "error.avatar.part.not_found", HttpStatus.NOT_FOUND),
@@ -46,7 +46,22 @@ public enum AvatarError {
     PALETTE_UNKNOWN_ID("121134", "error.avatar.palette.unknown_id", HttpStatus.BAD_REQUEST),
     PALETTE_DUPLICATE_ID("121135", "error.avatar.palette.duplicate_id", HttpStatus.BAD_REQUEST),
     /** 쓰는 유저가 있는 색을 지우려 함 */
-    PALETTE_IN_USE("121136", "error.avatar.palette.in_use", HttpStatus.CONFLICT);
+    PALETTE_IN_USE("121136", "error.avatar.palette.in_use", HttpStatus.CONFLICT),
+
+    // ---- 유저의 아바타 저장 (121140 은 쓰지 않는다 — 비워 둔다) ----
+    ME_GENDER_INVALID("121141", "error.avatar.me.gender_invalid", HttpStatus.BAD_REQUEST),
+    ME_SKIN_COLOR_NOT_FOUND(
+            "121142", "error.avatar.me.skin_color_not_found", HttpStatus.BAD_REQUEST),
+    ME_SLOT_DUPLICATE("121143", "error.avatar.me.slot_duplicate", HttpStatus.BAD_REQUEST),
+    ME_SLOT_NOT_OPEN("121144", "error.avatar.me.slot_not_open", HttpStatus.BAD_REQUEST),
+    ME_REQUIRED_SLOT_MISSING(
+            "121145", "error.avatar.me.required_slot_missing", HttpStatus.BAD_REQUEST),
+    /** 없는 부위·준비 중(DRAFT) 부위 */
+    ME_PART_NOT_FOUND("121146", "error.avatar.me.part_not_found", HttpStatus.NOT_FOUND),
+    ME_PART_SLOT_MISMATCH("121147", "error.avatar.me.part_slot_mismatch", HttpStatus.BAD_REQUEST),
+    ME_PART_NOT_OWNED("121148", "error.avatar.me.part_not_owned", HttpStatus.FORBIDDEN),
+    ME_PART_GENDER_UNAVAILABLE(
+            "121149", "error.avatar.me.part_gender_unavailable", HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String messageKey;
