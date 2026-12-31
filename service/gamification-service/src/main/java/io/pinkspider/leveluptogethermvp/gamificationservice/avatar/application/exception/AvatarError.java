@@ -4,7 +4,8 @@ import org.springframework.http.HttpStatus;
 
 /**
  * 아바타 오류 — 코드 앞자리 12 = gamification-service, 가운데 두 자리 11 = 아바타. 끝 두 자리 01~19 는 아이템 등록·수정·판매 상태,
- * 20~29 는 그림 올리기, 30~39 는 색 목록, 40~49 는 유저의 아바타 저장이다. 번호는 화면이 사유를 가르는 데 쓰므로 바꾸지 않는다.
+ * 20~29 는 그림 올리기, 30~39 는 색 목록, 40~49 는 유저의 아바타 저장, 50~59 는 상점 구매, 60~69 는 묶음 등록, 70~79 는 묶음 구매다.
+ * 번호는 화면이 사유를 가르는 데 쓰므로 바꾸지 않는다.
  */
 public enum AvatarError {
     PART_NOT_FOUND("121101", "error.avatar.part.not_found", HttpStatus.NOT_FOUND),
@@ -80,7 +81,38 @@ public enum AvatarError {
     SHOP_LEVEL_LOCKED("121156", "error.avatar.shop.level_locked", HttpStatus.FORBIDDEN),
     /** 블루 + 핑크가 가격보다 적다 — {@code value.shortage}·{@code price}·{@code balance} */
     SHOP_INSUFFICIENT_DIAMONDS(
-            "121157", "error.avatar.shop.insufficient_diamonds", HttpStatus.BAD_REQUEST);
+            "121157", "error.avatar.shop.insufficient_diamonds", HttpStatus.BAD_REQUEST),
+
+    // ---- 아바타 묶음 등록·수정·판매 상태 ----
+    BUNDLE_NOT_FOUND("121160", "error.avatar.bundle.not_found", HttpStatus.NOT_FOUND),
+    /** 든 부위가 너무 많다 — {@code value.max}·{@code count} */
+    BUNDLE_TOO_MANY_PARTS("121161", "error.avatar.bundle.too_many_parts", HttpStatus.BAD_REQUEST),
+    /** 같은 부위가 두 번 — {@code value.part_ids} */
+    BUNDLE_PART_DUPLICATE("121162", "error.avatar.bundle.part_duplicate", HttpStatus.BAD_REQUEST),
+    /** 없는 부위 — {@code value.part_ids} */
+    BUNDLE_PART_NOT_FOUND("121163", "error.avatar.bundle.part_not_found", HttpStatus.BAD_REQUEST),
+    /** 다이아 구매 부위가 아닌 것이 있다 — {@code value.part_ids} */
+    BUNDLE_PART_NOT_PURCHASE(
+            "121164", "error.avatar.bundle.part_not_purchase", HttpStatus.BAD_REQUEST),
+    /** 같은 슬롯의 부위가 둘 이상 — {@code value.part_ids}·{@code slot} */
+    BUNDLE_PART_SLOT_DUPLICATE(
+            "121165", "error.avatar.bundle.part_slot_duplicate", HttpStatus.BAD_REQUEST),
+    BUNDLE_INVALID_STATUS_TRANSITION(
+            "121166", "error.avatar.bundle.invalid_transition", HttpStatus.BAD_REQUEST),
+    /** 판매 조건이 모자람 — {@code value.missing}(+ 판매 중이 아닌 부위가 있으면 {@code part_ids}) */
+    BUNDLE_NOT_READY_FOR_SALE("121167", "error.avatar.bundle.not_ready", HttpStatus.BAD_REQUEST),
+    BUNDLE_DELETE_NOT_DRAFT("121168", "error.avatar.bundle.delete_not_draft", HttpStatus.CONFLICT),
+    /** 묶음에 든 부위는 지울 수 없다 — {@code value.bundle_ids} */
+    PART_IN_BUNDLE("121169", "error.avatar.part.in_bundle", HttpStatus.CONFLICT),
+
+    // ---- 아바타 묶음 구매 (키·처리 중·레벨·다이아 부족은 낱개 구매의 코드를 함께 쓴다) ----
+    /** 없는 묶음·준비 중인 묶음 */
+    SHOP_BUNDLE_NOT_FOUND("121170", "error.avatar.shop.bundle_not_found", HttpStatus.NOT_FOUND),
+    /** 판매 중이 아닌 묶음, 또는 든 부위 중 판매 중이 아닌 것이 있다 */
+    SHOP_BUNDLE_NOT_ON_SALE(
+            "121171", "error.avatar.shop.bundle_not_on_sale", HttpStatus.BAD_REQUEST),
+    /** 든 부위를 모두 가졌다 — {@code value.owned} */
+    SHOP_BUNDLE_ALL_OWNED("121172", "error.avatar.shop.bundle_all_owned", HttpStatus.CONFLICT);
 
     private final String code;
     private final String messageKey;

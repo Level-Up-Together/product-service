@@ -224,13 +224,84 @@ Accept-Language: ko
 GET {{baseUrl}}/api/v1/avatars/{{userId}}
 
 ### ============================================================
-### 아바타 상점 — 목록(비로그인 허용), 부위 구매(로그인)
+### 아바타 묶음(한 벌) — 어드민 내부 API. 부위 여러 개를 한 번에 사는 상품
+### 요청·응답·오류 표는 docs/INTERNAL_API.md "아바타 묶음"
+### ============================================================
+
+### ----------------------------------------------------------
+### 등록 — 늘 준비 중(DRAFT)으로 시작한다
+###   name(필수 50자)·name_en/ar/ja/zh, description(2000자)·_en/_ar/_ja/_zh, price(필수 1 이상), sort_order(0 이상, 비우면 0)
+###   part_ids(꼭 보낸다): 10개까지 · 같은 부위 두 번 안 됨 · 다이아 구매(PURCHASE) 부위만 · 슬롯마다 하나
+### 응답: 위 값 + id, sale_status, created_at, modified_at,
+###   parts[{part_id, slot, name, name_en, acquire_type, price, required_level, sale_status}], parts_price_total
+### 거절: 400 121102 요청 형식 · 400 121161 10개 초과 · 400 121162 같은 부위 두 번 · 400 121163 없는 부위
+###   400 121164 다이아 구매 부위가 아님 · 400 121165 같은 슬롯의 부위 둘 (value.part_ids)
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/internal/avatar/bundles
+Content-Type: application/json
+
+{
+  "name": "봄 나들이 한 벌",
+  "name_en": "Spring outfit",
+  "description": "봄에 입는 한 벌",
+  "price": 80,
+  "sort_order": 1,
+  "part_ids": [31, 44]
+}
+
+### ----------------------------------------------------------
+### 목록 — sale_status(DRAFT·ON_SALE·ENDED)·keyword(이름 5개 언어, 대소문자 무시). 정렬 순서 → ID 순
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/internal/avatar/bundles?sale_status=ON_SALE&keyword=spring&page=0&size=20
+
+### ----------------------------------------------------------
+### 상세 — 없으면 404 121160
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/internal/avatar/bundles/4
+
+### ----------------------------------------------------------
+### 수정 — 든 부위는 보낸 목록으로 통째로 바꾼다. sort_order 를 비우면 그대로. 판매 상태는 바꾸지 않는다
+###   판매 중인 묶음은 고친 뒤에도 판매 조건을 지켜야 한다(400 121167, value.missing)
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/internal/avatar/bundles/4
+Content-Type: application/json
+
+{
+  "name": "봄 나들이 한 벌",
+  "name_en": "Spring outfit",
+  "price": 70,
+  "part_ids": [31, 44, 52]
+}
+
+### ----------------------------------------------------------
+### 판매 상태 변경 — DRAFT → ON_SALE, ON_SALE ↔ ENDED 만(그 밖은 400 121166). 같은 상태는 그대로 성공
+###   ON_SALE 로 바꿀 때 판매 조건을 본다 → 400 121167 + value.missing:
+###   NAME_KO · NAME_EN · PRICE · PARTS(든 부위 2개 미만) · PARTS_ON_SALE(판매 중이 아닌 부위 — value.part_ids)
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/internal/avatar/bundles/4/status
+Content-Type: application/json
+
+{
+  "sale_status": "ON_SALE"
+}
+
+### ----------------------------------------------------------
+### 삭제 — 준비 중인 묶음만. 판매한 적이 있으면 409 121168
+###   (묶음에 든 부위를 지우려 하면 DELETE /api/internal/avatar/parts/{id} 가 409 121169 + value.bundle_ids)
+### ----------------------------------------------------------
+DELETE {{baseUrl}}/api/internal/avatar/bundles/4
+
+### ============================================================
+### 아바타 상점 — 목록(비로그인 허용), 부위 구매·묶음 구매(로그인)
 ### 구매는 블루 다이아를 먼저 쓰고 모자란 만큼 핑크를 쓴다. 잔액은 GET /api/v1/diamonds/me
 ### 코드 표·응답 모양은 docs/FEATURES.md "아바타 상점"
 ### ============================================================
 
 ### ----------------------------------------------------------
-### 상점 목록 — 판매 중인 부위 전부 + 내가 가진 부위, 성별별 기본 구성(입혀 보기용), bundles(아직 늘 빈 배열),
+### 상점 목록 — 판매 중인 부위 전부 + 내가 가진 부위, 성별별 기본 구성(입혀 보기용),
+###   bundles(판매 중인 묶음 중 든 부위가 모두 판매 중인 것 — slot 과 상관없이 전체.
+###     price = 묶음 가격, my_price = 내가 낼 값(가진 부위의 낱개 가격을 뺀 값, 0 이상), parts[{part_id, price, owned}],
+###     owned_all / locked / purchasable. 묶음에 든 부위는 slot 으로 걸러도 parts 에 실린다),
 ###   palettes.SKIN(고를 수 있는 피부색 — 아바타를 만들지 않은 사람의 입혀 보기는 첫 색으로 몸을 물들인다)
 ###   slot(선택): BODY · HAIR · TOP · BOTTOM · SHOES · HAT. 없으면 전체
 ###   parts[].owned / locked / purchasable 로 버튼을 가른다(다이아가 모자란지는 화면이 잔액과 견준다)
@@ -252,4 +323,18 @@ Accept-Language: ko
 POST {{baseUrl}}/api/v1/avatar/parts/31/purchase
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: 0f8fad5b-d9cb-469f-a165-70867728950e
+Accept-Language: ko
+
+### ----------------------------------------------------------
+### 묶음 구매 — 본문 없음. 성공: bundle_id, granted_part_ids(이번에 새로 받은 부위), paid_price, blue_spent, pink_spent, balance
+###   낼 값 = 묶음 가격 − 이미 가진 부위의 낱개 가격(0 이상, 그 순간 다시 계산). 0 이면 잔액과 상관없이 받는다
+###   아직 안 가진 부위만 받는다. Idempotency-Key 는 부위 구매와 같다
+### 거절(모두 차감 전):
+###   400 121150 키 형식 · 409 121151 같은 키 처리 중 {in_progress} · 404 121170 없는 묶음·준비 중
+###   400 121171 판매 중이 아님(든 부위 중 판매 중이 아닌 것 포함) · 409 121172 모두 가졌다 {owned}
+###   403 121156 레벨 부족 {required_level(든 부위 중 가장 높은 것), level} · 400 121157 다이아 부족 {shortage, price(낼 값), balance}
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/v1/avatar/bundles/4/purchase
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7
 Accept-Language: ko

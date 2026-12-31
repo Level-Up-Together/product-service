@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **62개 · 베이스 경로 61개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **63개 · 베이스 경로 62개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -120,8 +120,9 @@
 | `/api/internal/subscription-payments` | 구독 결제 원장 조회(`start_at`·`end_at`·`nickname`·`user_id`·`platform`·`plan`·`event_type`, 응답에 `price_source` LUT-600, 어드민 권한은 다이아 결제이력과 같은 `DIAMOND_PAYMENT_READ`) · **`POST /reconcile?user_id=`**: Android 구독 원장을 Play 주문 연번과 전수 대조해 누락 갱신 백필·어긋난 행 정정(구독 권한은 불변). 구독 행 없음 `120803`, Android 아님 `120804` | LUT-486 · LUT-488 · LUT-600 · LUT-617 |
 | `/api/internal/avatar/parts` | 아바타 아이템(부위) — 몸이 있는 "내 아바타" 캐릭터의 부위. 프로필 꾸미기 아이템(`shop-items`)과 다른 표다(`avatar_part`·`avatar_part_layer`). `GET /?slot&sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 부위 → `sort_order` → `id` 고정, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(그림 목록은 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`) · `POST /images`(multipart `file` — 캔버스 전체 크기의 투명 배경 PNG, 치수 검사). 거절은 4xx `1211xx` — 아래 "아바타 아이템" | 아바타 아이템(2026-12) |
 | `/api/internal/avatar/palettes` | 아바타 색 목록 — 유저가 아바타에 고를 수 있는 색(지금은 피부색 `SKIN` 하나, `HAIR`·`EYE` 는 값만 잡아 둠). 표 `avatar_palette`. `GET /` → `{palettes: {SKIN: [{id, color, sort_order, in_use_count}], HAIR: [], EYE: []}}`(캐시 없음) · `PUT / {type, colors[{id?, color}]}` = 그 종류의 목록을 보낸 것으로 통째로 바꿈(목록 순서 = 보이는 순서, 응답은 조회와 같은 모양). 거절은 4xx `12113x` — 아래 "아바타 색 목록" | 아바타 색 목록(2026-12) |
+| `/api/internal/avatar/bundles` | 아바타 묶음(한 벌) — 부위 여러 개를 한 번에 사는 상품. 표 `avatar_bundle`·`avatar_bundle_part`. `GET /?sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 `sort_order` → `id`, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(든 부위는 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`). 거절은 4xx `12116x` — 아래 "아바타 묶음" | 아바타 묶음(2026-12) |
 
-- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 유저의 아바타 꾸미기 화면에 나온다(기본 제공 부위는 판매 중으로 바꾸는 순간 모든 유저가 입을 수 있다. 사거나 레벨로 얻는 길은 아직 없다). 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 웹에 아바타 입구가 열린다 — `docs/FEATURES.md` "내 아바타". 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
+- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 유저의 아바타 꾸미기 화면에 나온다(기본 제공 부위는 판매 중으로 바꾸는 순간 모든 유저가 입을 수 있다. 다이아 구매 부위는 아바타 상점에서 낱개로 또는 묶음으로 산다. 레벨로 얻는 길은 아직 없다). 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 웹에 아바타 입구가 열린다 — `docs/FEATURES.md` "내 아바타". 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
   - **그림 규격**: 한 부위의 그림 한 장은 **캔버스 전체 크기**(기본 `391x300`)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다. 자리 값이 따로 없고 같은 캔버스를 포개면 맞는다. 규격은 product 설정 `avatar.part.canvas-width`·`canvas-height`·`avatar.part.image.max-bytes`(기본 2MB).
   - **아이템 필드**(요청·응답 같음, snake_case): `slot` · `name`(ko, 필수 50자)·`name_en`·`name_ar`·`name_ja`·`name_zh` · `description`(+ `_en`·`_ar`·`_ja`·`_zh`, 2000자) · `acquire_type` · `price` · `required_level` · `acquire_level` · `sort_order` · `layers[]`. 응답에만: `id` · `sale_status` · `created_at` · `modified_at`.
     - `slot`(부위) — 지금 등록할 수 있는 것: `BODY`(몸) · `HAIR`(머리카락) · `TOP`(상의) · `BOTTOM`(하의) · `SHOES`(신발) · `HAT`(모자). 자리만 잡아 둔 값(`FULL_BODY`·`SOCKS`·`GLOVES`·`EARRINGS`·`NECKLACE`·`RING`·`BACK`·`OUTER`·`HAND`·`GLASSES`)으로 등록하면 400 `121103`. **등록 뒤에는 바꿀 수 없다**(수정 요청의 값이 다르면 400 `121104`).
@@ -147,7 +148,7 @@
     | `PRICE` | `PURCHASE` 면 `price` 1 이상 |
     | `ACQUIRE_LEVEL` | `LEVEL` 이면 `acquire_level` 있음 |
 
-  - **삭제** `DELETE /{id}` — `DRAFT` 인 아이템만. `ON_SALE`·`ENDED` 는 409 `121113`(`value{sale_status}` — 지우지 않고 판매 끝으로 둔다).
+  - **삭제** `DELETE /{id}` — `DRAFT` 인 아이템만. `ON_SALE`·`ENDED` 는 409 `121113`(`value{sale_status}` — 지우지 않고 판매 끝으로 둔다). 묶음에 든 아이템은 준비 중이어도 지울 수 없다 — 409 `121169`(`value{bundle_ids[]}`, 먼저 묶음에서 뺀다).
   - **그림의 보이는 범위 `content_bounds`**: 응답의 `layers[]` 마다 `content_bounds`(`{left, top, right, bottom}` 또는 null — **키는 늘 있다**)가 나간다. 그 그림에서 보이는 픽셀이 있는 범위(캔버스 좌표, 양끝 포함)이고 유저 화면이 목록 칸에 그 부위만 잘라 보여 주는 데 쓴다. **요청에서는 받지 않는다** — 등록·수정할 때 서버가 범위가 비어 있는 그림(새 그림·주소가 바뀐 그림·예전에 재지 못한 그림)의 파일을 저장소에서 읽어 채운다. 읽지 못해도 저장은 성공하고 그 그림만 null 이다. 이 값이 생기기 전에 등록한 그림은 null 이고, 그 아이템을 다시 저장하면 채워진다.
   - **그림 올리기** `POST /images`(multipart 파트 `file`) → `{url, width, height, size_bytes, content_bounds{left, top, right, bottom}}`. `content_bounds` 는 보이는 픽셀(알파 > 0)이 있는 범위(양끝 포함, 왼쪽 위가 0,0)이고 **`bottom` 이 발끝 위치**다(초안 규격은 `y = 294` 근처). `url` 은 절대 주소다 — prod CDN `…/avatar/part/{uuid}.png`, dev `https://dev.level-up-together.com:8443/uploads/avatar/part/{uuid}.png`(로컬 공개 주소 `app.upload.avatar-image.public-base-url` 은 탑 이미지의 값을 따라간다 — config 추가 없음). 검사 순서: 파일 있음 → 용량 → PNG(확장자·Content-Type 이 아니라 **파일 헤더**) → 캔버스 크기 → 알파 채널 → 네 모서리 픽셀이 완전히 투명 → 보이는 픽셀이 하나 이상. 통과한 그림만 저장한다.
   - **거절은 4xx 이고 본문은 `{code, message, value}`**(`AvatarExceptionHandler` — 아바타 패키지 한정). `message` 는 요청의 `Accept-Language`(ko·en·ja·ar·zh) 문장이다. 요청 검증·본문 형식·쿼리/경로 값의 형식 오류도 이 API 에서는 모두 400 `121102` 다(플랫폼 공통 `000710`·500 이 아니다).
@@ -167,6 +168,7 @@
     | 400 | `121111` | `error.avatar.status.invalid_transition` | 허용되지 않은 판매 상태 전환 · `{from, to}` |
     | 400 | `121112` | `error.avatar.status.not_ready` | 판매 조건이 모자람(판매 중으로 바꿀 때·판매 중인 아이템 수정) · `{missing[]}` |
     | 409 | `121113` | `error.avatar.part.delete_not_draft` | 판매 중·판매 끝인 아이템 삭제 · `{sale_status}` |
+    | 409 | `121169` | `error.avatar.part.in_bundle` | 묶음에 든 아이템 삭제 · `{bundle_ids[]}` |
     | 400 | `121120` | `error.avatar.image.file_required` | 파일 없음·빈 파일·`file` 파트 없음 |
     | 400 | `121121` | `error.avatar.image.not_png` | PNG 가 아님(헤더로 판정)·깨진 PNG |
     | 400 | `121122` | `error.avatar.image.too_large` | 용량 초과 · `{max_bytes, size_bytes}` |
@@ -197,6 +199,29 @@
     | 400 | `121134` | `error.avatar.palette.unknown_id` | 그 종류에 없는 `id`(없는 색·다른 종류의 색) · `{id}` |
     | 400 | `121135` | `error.avatar.palette.duplicate_id` | 같은 `id` 가 두 번 · `{id}` |
     | 409 | `121136` | `error.avatar.palette.in_use` | 쓰는 유저가 있는 색을 지우려 함 · `{colors[{id, color, sort_order, in_use_count}]}` |
+
+- **아바타 묶음 `/api/internal/avatar/bundles`** — 묶음(한 벌)은 부위 여러 개를 한 번에 사는 상품이다. 유저는 묶음 가격에서 이미 가진 부위의 낱개 가격을 뺀 값(0 이상)을 내고 안 가진 부위만 받는다(`docs/FEATURES.md` "아바타 상점").
+  - **요청**(등록·수정 같은 모양): `name`(필수, 50자) · `name_en`·`name_ar`·`name_ja`·`name_zh` · `description`(2000자) + `_en`·`_ar`·`_ja`·`_zh` · `price`(필수, 묶음 가격 — 1 이상) · `sort_order`(0 이상, 비우면 등록 0·수정 그대로) · `part_ids[]`(**꼭 보낸다** — 없으면 400 `121102`. 수정에서는 보낸 목록으로 통째로 바꾼다).
+  - **응답**: 위 값 + `id` · `sale_status` · `created_at` · `modified_at` · `part_ids`(부위 → 정렬 순서 → ID 순) · `parts[]`(든 부위의 **지금** 값 `{part_id, slot, name, name_en, acquire_type, price, required_level, sale_status}`, `part_ids` 와 같은 순서) · `parts_price_total`(든 부위의 낱개 가격 합 — 묶음 가격과 견줘 보라고 준다). 키는 늘 모두 있다. 목록은 `{content[묶음], page, size, total_elements, total_pages, first, last}`.
+  - **든 부위의 규칙**(저장할 때): 10개까지 · 같은 부위 두 번 안 됨 · 없는 부위 안 됨 · **다이아 구매(`PURCHASE`) 부위만** · **슬롯마다 하나**. 준비 중(`DRAFT`)인 부위도 준비 중인 묶음에는 담을 수 있다. 든 부위가 0개·1개인 묶음도 준비 중으로는 저장된다 — 2개 이상은 판매 조건이다.
+  - **판매 상태**: `DRAFT → ON_SALE`, `ON_SALE ↔ ENDED` 만. 같은 상태로의 요청은 그대로 성공한다. `ON_SALE` 로 바꿀 때와 **판매 중인 묶음을 수정할 때** 판매 조건을 본다 — 모자라면 400 `121167` + `value.missing[]`: `NAME_KO` · `NAME_EN` · `PRICE` · `PARTS`(든 부위 2개 미만) · `PARTS_ON_SALE`(든 부위 중 판매 중인 다이아 구매 부위가 아닌 것이 있다 — `value.part_ids[]` 에 그 부위들).
+  - **삭제**: `DRAFT` 인 묶음만(그 밖은 409 `121168`).
+  - **부위 쪽**: 묶음에 든 부위는 지울 수 없다(`DELETE /api/internal/avatar/parts/{id}` → 409 `121169`, `value.bundle_ids[]` — 먼저 묶음에서 뺀다). 판매 중인 묶음에 든 부위를 판매 끝으로 바꾸는 것은 된다 — **그 묶음은 상점 목록에서 빠지고 살 수 없게 된다**(묶음의 `sale_status` 값은 그대로다. 응답의 `parts[].sale_status` 로 까닭이 보인다).
+  - **거절**(본문 `{code, message, value}`, `message` 는 `Accept-Language` 의 문장):
+
+    | HTTP | code | message 키 | 언제 · `value` |
+    |---|---|---|---|
+    | 400 | `121102` | `error.avatar.request.invalid` | `name`·`price`·`part_ids` 없음, `price` 1 미만, `sort_order` 음수, 길이 초과, 목록 안의 null, 모르는 `sale_status`, JSON 아님 · `{field}` |
+    | 404 | `121160` | `error.avatar.bundle.not_found` | 없는 묶음 |
+    | 400 | `121161` | `error.avatar.bundle.too_many_parts` | 든 부위 10개 초과 · `{max, count}` |
+    | 400 | `121162` | `error.avatar.bundle.part_duplicate` | 같은 부위가 두 번 · `{part_ids[]}` |
+    | 400 | `121163` | `error.avatar.bundle.part_not_found` | 없는 부위 · `{part_ids[]}` |
+    | 400 | `121164` | `error.avatar.bundle.part_not_purchase` | 다이아 구매 부위가 아님(기본 제공·레벨 획득) · `{part_ids[]}` |
+    | 400 | `121165` | `error.avatar.bundle.part_slot_duplicate` | 같은 슬롯의 부위가 둘 이상 · `{part_ids[], slot}` |
+    | 400 | `121166` | `error.avatar.bundle.invalid_transition` | 허용되지 않은 판매 상태 전환 · `{from, to}` |
+    | 400 | `121167` | `error.avatar.bundle.not_ready` | 판매 조건이 모자람(판매 중으로 바꿀 때·판매 중인 묶음 수정) · `{missing[]}`(+ `part_ids[]`) |
+    | 409 | `121168` | `error.avatar.bundle.delete_not_draft` | 판매 중·판매 끝인 묶음 삭제 · `{sale_status}` |
+    | 409 | `121169` | `error.avatar.part.in_bundle` | (부위 삭제) 묶음에 든 부위 · `{bundle_ids[]}` |
 
 ### notification-service (notification_db)
 

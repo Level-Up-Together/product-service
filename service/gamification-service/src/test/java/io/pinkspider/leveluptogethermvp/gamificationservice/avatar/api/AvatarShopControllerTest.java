@@ -25,7 +25,9 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.A
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.AvatarShopService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarException;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarBundlePurchaseResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCanvasResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogBundleResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogPartResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarContentBounds;
@@ -147,7 +149,19 @@ class AvatarShopControllerTest {
                 new AvatarCanvasResponse(391, 300),
                 defaults,
                 List.of(hoodie, hat),
-                List.of(),
+                List.of(
+                        new AvatarCatalogBundleResponse(
+                                4L,
+                                "봄 나들이 한 벌",
+                                null,
+                                80,
+                                50,
+                                List.of(
+                                        new AvatarCatalogBundleResponse.BundlePart(31L, 30, true),
+                                        new AvatarCatalogBundleResponse.BundlePart(44L, 40, false)),
+                                false,
+                                false,
+                                true)),
                 palettes);
     }
 
@@ -284,7 +298,62 @@ class AvatarShopControllerTest {
         fields.add(
                 fieldWithPath("value.bundles")
                         .type(JsonFieldType.ARRAY)
-                        .description("판매 중인 묶음(한 벌) — 묶음 판매가 생기기 전에는 늘 빈 배열"));
+                        .description(
+                                "판매 중인 묶음(한 벌) 중 든 부위가 모두 판매 중인 것 — slot 과 상관없이 늘"
+                                        + " 전체. sort_order → id 순"));
+        fields.add(
+                fieldWithPath("value.bundles[].id")
+                        .type(JsonFieldType.NUMBER)
+                        .description("묶음 ID"));
+        fields.add(
+                fieldWithPath("value.bundles[].name")
+                        .type(JsonFieldType.STRING)
+                        .description("이름 — Accept-Language 의 이름(없으면 한국어)"));
+        fields.add(
+                fieldWithPath("value.bundles[].description")
+                        .type(JsonFieldType.STRING)
+                        .description("설명(없으면 null)")
+                        .optional());
+        fields.add(
+                fieldWithPath("value.bundles[].price")
+                        .type(JsonFieldType.NUMBER)
+                        .description("묶음 가격(다이아)"));
+        fields.add(
+                fieldWithPath("value.bundles[].my_price")
+                        .type(JsonFieldType.NUMBER)
+                        .description(
+                                "내가 낼 값 — 묶음 가격에서 이미 가진 부위의 낱개 가격을 뺀 값(0 이상)."
+                                        + " 비로그인은 price 와 같다"));
+        fields.add(
+                fieldWithPath("value.bundles[].parts")
+                        .type(JsonFieldType.ARRAY)
+                        .description(
+                                "묶음에 든 부위 — 그림은 value.parts 에서 part_id 로 찾는다(묶음에 든 부위는"
+                                        + " slot 과 상관없이 value.parts 에 실린다)"));
+        fields.add(
+                fieldWithPath("value.bundles[].parts[].part_id")
+                        .type(JsonFieldType.NUMBER)
+                        .description("부위 ID"));
+        fields.add(
+                fieldWithPath("value.bundles[].parts[].price")
+                        .type(JsonFieldType.NUMBER)
+                        .description("그 부위의 낱개 가격"));
+        fields.add(
+                fieldWithPath("value.bundles[].parts[].owned")
+                        .type(JsonFieldType.BOOLEAN)
+                        .description("이미 가졌는가"));
+        fields.add(
+                fieldWithPath("value.bundles[].owned_all")
+                        .type(JsonFieldType.BOOLEAN)
+                        .description("든 부위를 모두 가졌다"));
+        fields.add(
+                fieldWithPath("value.bundles[].locked")
+                        .type(JsonFieldType.BOOLEAN)
+                        .description("든 부위 중 하나라도 내 레벨이 모자라 잠겼다"));
+        fields.add(
+                fieldWithPath("value.bundles[].purchasable")
+                        .type(JsonFieldType.BOOLEAN)
+                        .description("로그인했고·모두 가진 것이 아니고·잠기지 않았다"));
         fields.add(
                 fieldWithPath("value.palettes.SKIN")
                         .type(JsonFieldType.ARRAY)
@@ -338,8 +407,17 @@ class AvatarShopControllerTest {
                 .andExpect(jsonPath("$.value.parts[1]", hasKey("required_level")))
                 .andExpect(jsonPath("$.value.parts[1]", hasKey("description")))
                 .andExpect(jsonPath("$.value.parts[1].acquire_level").value(7))
-                .andExpect(jsonPath("$.value.bundles").isArray())
-                .andExpect(jsonPath("$.value.bundles").isEmpty())
+                .andExpect(jsonPath("$.value.bundles.length()").value(1))
+                .andExpect(jsonPath("$.value.bundles[0].length()").value(9))
+                .andExpect(jsonPath("$.value.bundles[0].id").value(4))
+                .andExpect(jsonPath("$.value.bundles[0].price").value(80))
+                .andExpect(jsonPath("$.value.bundles[0].my_price").value(50))
+                .andExpect(jsonPath("$.value.bundles[0]", hasKey("description")))
+                .andExpect(jsonPath("$.value.bundles[0].parts[0].part_id").value(31))
+                .andExpect(jsonPath("$.value.bundles[0].parts[0].owned").value(true))
+                .andExpect(jsonPath("$.value.bundles[0].owned_all").value(false))
+                .andExpect(jsonPath("$.value.bundles[0].locked").value(false))
+                .andExpect(jsonPath("$.value.bundles[0].purchasable").value(true))
                 .andDo(
                         MockMvcRestDocumentationWrapper.document(
                                 "아바타-04. 상점 목록",
@@ -466,6 +544,132 @@ class AvatarShopControllerTest {
                                                                 .type(JsonFieldType.NUMBER)
                                                                 .description("구매 뒤 합계"))
                                                 .build())));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/avatar/bundles/{bundleId}/purchase : 묶음 구매")
+    void purchaseBundle() throws Exception {
+        when(purchaseService.purchaseBundle(USER_ID, 4L, KEY))
+                .thenReturn(
+                        new AvatarBundlePurchaseResponse(
+                                4L, List.of(44L), 50, 10, 40, new Balance(0, 15, 15)));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/avatar/bundles/{bundleId}/purchase", 4)
+                                .with(user(USER_ID))
+                                .header("Idempotency-Key", KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.value.length()").value(6))
+                .andExpect(jsonPath("$.value.bundle_id").value(4))
+                .andExpect(jsonPath("$.value.granted_part_ids[0]").value(44))
+                .andExpect(jsonPath("$.value.paid_price").value(50))
+                .andExpect(jsonPath("$.value.blue_spent").value(10))
+                .andExpect(jsonPath("$.value.pink_spent").value(40))
+                .andExpect(jsonPath("$.value.balance.total").value(15))
+                .andDo(
+                        MockMvcRestDocumentationWrapper.document(
+                                "아바타-06. 묶음 구매",
+                                preprocessRequest(prettyPrint()),
+                                preprocessResponse(prettyPrint()),
+                                resource(
+                                        ResourceSnippetParameters.builder()
+                                                .tag(TAG)
+                                                .description(
+                                                        "아바타 묶음(한 벌) 구매(로그인 필요, 본문 없음) — 낼 값은 묶음"
+                                                            + " 가격에서 이미 가진 부위의 낱개 가격을 뺀 값(0 이상, 그"
+                                                            + " 순간 다시 계산)이고 블루 다이아를 먼저 쓴다. 아직 안 가진"
+                                                            + " 부위만 받는다. 거절은 모두 차감 전이고 낱개 구매와 같은"
+                                                            + " 모양: 키 형식 400 121150 · 같은 키 처리 중 409"
+                                                            + " 121151 {in_progress} · 없는 묶음·준비 중"
+                                                            + " 404 121170 · 판매 중이 아님(든 부위 중 판매 중이"
+                                                            + " 아닌 것 포함) 400 121171 · 모두 가졌다 409"
+                                                            + " 121172 {owned} · 든 부위 중 레벨 부족 403"
+                                                            + " 121156 {required_level(가장 높은 것),"
+                                                            + " level} · 다이아 부족 400 121157"
+                                                            + " {shortage, price(내가 낼 값), balance}")
+                                                .pathParameters(
+                                                        parameterWithName("bundleId")
+                                                                .description("살 묶음 ID"))
+                                                .requestHeaders(
+                                                        headerWithName("Idempotency-Key")
+                                                                .description(
+                                                                        "선택. 영숫자·하이픈 8~64자. 같은"
+                                                                                + " 키 재요청은 차감 없이"
+                                                                                + " 저장된 결과와 지금"
+                                                                                + " 잔액으로 응답한다")
+                                                                .optional())
+                                                .responseFields(
+                                                        fieldWithPath("code")
+                                                                .type(JsonFieldType.STRING)
+                                                                .description("응답 코드"),
+                                                        fieldWithPath("message")
+                                                                .type(JsonFieldType.STRING)
+                                                                .description("응답 메시지"),
+                                                        fieldWithPath("value.bundle_id")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("산 묶음 ID"),
+                                                        fieldWithPath("value.granted_part_ids")
+                                                                .type(JsonFieldType.ARRAY)
+                                                                .description(
+                                                                        "이번에 새로 받은 부위(이미 가진"
+                                                                                + " 것은 빠진다)"),
+                                                        fieldWithPath("value.paid_price")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("낸 다이아 합계(0 일 수 있다)"),
+                                                        fieldWithPath("value.blue_spent")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("블루 다이아에서 나간 양"),
+                                                        fieldWithPath("value.pink_spent")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("핑크 다이아에서 나간 양"),
+                                                        fieldWithPath("value.balance.blue")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("구매 뒤 블루 잔액"),
+                                                        fieldWithPath("value.balance.pink")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("구매 뒤 핑크 잔액"),
+                                                        fieldWithPath("value.balance.total")
+                                                                .type(JsonFieldType.NUMBER)
+                                                                .description("구매 뒤 합계"))
+                                                .build())));
+    }
+
+    @Test
+    @DisplayName(
+            "POST 묶음 구매 : 거절은 4xx 와 value 의 키로 나간다 — 모두 가졌다 409 {owned}, 판매 중 아님 400, 없는 묶음 404")
+    void purchaseBundleRejections() throws Exception {
+        when(purchaseService.purchaseBundle(eq(USER_ID), eq(4L), any()))
+                .thenThrow(
+                        AvatarException.of(AvatarError.SHOP_BUNDLE_ALL_OWNED, null, "owned", true))
+                .thenThrow(AvatarException.of(AvatarError.SHOP_BUNDLE_NOT_ON_SALE))
+                .thenThrow(AvatarException.of(AvatarError.SHOP_BUNDLE_NOT_FOUND));
+
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/avatar/bundles/{bundleId}/purchase", 4)
+                                .with(user(USER_ID)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("121172"))
+                .andExpect(jsonPath("$.value.owned").value(true));
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/avatar/bundles/{bundleId}/purchase", 4)
+                                .with(user(USER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("121171"));
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/avatar/bundles/{bundleId}/purchase", 4)
+                                .with(user(USER_ID)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("121170"));
+        mockMvc.perform(
+                        RestDocumentationRequestBuilders.post(
+                                        "/api/v1/avatar/bundles/{bundleId}/purchase", "abc")
+                                .with(user(USER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("121102"));
     }
 
     @Test

@@ -13,12 +13,14 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.test.TestReflectionUtils;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCanvasResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogBundleResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogPartResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarContentBounds;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarSkinColorResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarSlotRef;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarWearableLayerResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarBundle;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPalette;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart.AvatarPartTexts;
@@ -30,6 +32,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarPaletteType;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarBundleRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPaletteRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPartRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.UserAvatarPartRepository;
@@ -56,6 +59,7 @@ class AvatarShopServiceTest {
     @Mock private UserAvatarPartRepository userAvatarPartRepository;
     @Mock private UserExperienceService userExperienceService;
     @Mock private AvatarPaletteRepository paletteRepository;
+    @Mock private AvatarBundleRepository bundleRepository;
     private AvatarShopService service;
 
     /** 저장소가 돌려줄 부위 — 쿼리가 거른 결과(판매 중 + 기본 제공 + 가진 것)라고 본다 */
@@ -69,6 +73,7 @@ class AvatarShopServiceTest {
                         userAvatarPartRepository,
                         userExperienceService,
                         paletteRepository,
+                        bundleRepository,
                         new AvatarPartProperties());
         when(partRepository.findCatalogWithLayers(anyCollection())).thenAnswer(i -> catalog);
     }
@@ -324,5 +329,116 @@ class AvatarShopServiceTest {
                 .containsExactly(
                         Map.entry(AvatarGender.MALE, List.of()),
                         Map.entry(AvatarGender.FEMALE, List.of()));
+    }
+
+    // ---------- 묶음 ----------
+
+    private AvatarBundle bundle(long id, int price, int sortOrder, Long... partIds) {
+        AvatarBundle bundle =
+                AvatarBundle.draft(
+                        new AvatarPartTexts(
+                                "한 벌" + id,
+                                "Outfit " + id,
+                                null,
+                                null,
+                                null,
+                                "묶음 설명",
+                                null,
+                                null,
+                                null,
+                                null),
+                        price,
+                        sortOrder);
+        TestReflectionUtils.setId(bundle, id);
+        bundle.changeSaleStatus(AvatarSaleStatus.ON_SALE);
+        bundle.replaceParts(List.of(partIds));
+        return bundle;
+    }
+
+    private AvatarPart shopPart(long id, AvatarSlot slot, int price, Integer requiredLevel) {
+        AvatarPart part = AvatarBundleRuleTest.shop(id, slot, price, requiredLevel);
+        catalog.add(part);
+        return part;
+    }
+
+    @Test
+    @DisplayName("묶음 — 판매 중인 묶음 중 든 부위가 모두 판매 중인 것만 싣는다. 낼 값·가졌는가·잠겼는가·살 수 있는가를 유저마다 계산한다")
+    void bundles() {
+        shopPart(31, AvatarSlot.TOP, 30, null);
+        shopPart(32, AvatarSlot.BOTTOM, 40, 5);
+        shopPart(33, AvatarSlot.SHOES, 20, null);
+        AvatarPart endedHat = shopPart(34, AvatarSlot.HAT, 10, null);
+        endedHat.changeSaleStatus(AvatarSaleStatus.ENDED);
+        when(bundleRepository.findWithPartsBySaleStatus(AvatarSaleStatus.ON_SALE))
+                .thenReturn(
+                        List.of(
+                                bundle(4, 80, 0, 33L, 31L, 32L),
+                                // 든 부위(모자)의 판매가 끝났다 — 유저가 그 모자를 가져서 목록에는 실려도 묶음은 빠진다
+                                bundle(5, 50, 1, 31L, 34L),
+                                // 든 부위가 목록에 아예 없다(판매 끝·가지지 않음)
+                                bundle(6, 50, 2, 31L, 99L)));
+        when(userAvatarPartRepository.findPartIdsByUserId(USER)).thenReturn(List.of(31L, 34L));
+        when(userExperienceService.getUserLevel(USER)).thenReturn(5);
+
+        AvatarCatalogResponse response = service.getCatalog(USER, null, "ko");
+
+        assertThat(response.bundles())
+                .extracting(AvatarCatalogBundleResponse::id)
+                .containsExactly(4L);
+        AvatarCatalogBundleResponse bundle = response.bundles().get(0);
+        assertThat(bundle.name()).isEqualTo("한 벌4");
+        assertThat(bundle.description()).isEqualTo("묶음 설명");
+        assertThat(bundle.price()).isEqualTo(80);
+        // 가진 상의(30)를 뺀 값
+        assertThat(bundle.myPrice()).isEqualTo(50);
+        // 든 부위는 부위 순서(상의 → 하의 → 신발)
+        assertThat(bundle.parts())
+                .containsExactly(
+                        new AvatarCatalogBundleResponse.BundlePart(31L, 30, true),
+                        new AvatarCatalogBundleResponse.BundlePart(32L, 40, false),
+                        new AvatarCatalogBundleResponse.BundlePart(33L, 20, false));
+        assertThat(bundle.ownedAll()).isFalse();
+        assertThat(bundle.locked()).isFalse();
+        assertThat(bundle.purchasable()).isTrue();
+        assertThat(service.getCatalog(USER, null, "en").bundles().get(0).name())
+                .isEqualTo("Outfit 4");
+
+        // 레벨 4 — 하의(레벨 5 부터)가 잠겨 묶음도 잠긴다
+        when(userExperienceService.getUserLevel(USER)).thenReturn(4);
+        AvatarCatalogBundleResponse locked = service.getCatalog(USER, null, "ko").bundles().get(0);
+        assertThat(locked.locked()).isTrue();
+        assertThat(locked.purchasable()).isFalse();
+
+        // 모두 가졌다 — 낼 값 0, 살 수 없다
+        when(userExperienceService.getUserLevel(USER)).thenReturn(9);
+        when(userAvatarPartRepository.findPartIdsByUserId(USER)).thenReturn(List.of(31L, 32L, 33L));
+        AvatarCatalogBundleResponse ownedAll =
+                service.getCatalog(USER, null, "ko").bundles().get(0);
+        assertThat(ownedAll.ownedAll()).isTrue();
+        assertThat(ownedAll.myPrice()).isZero();
+        assertThat(ownedAll.purchasable()).isFalse();
+    }
+
+    @Test
+    @DisplayName("묶음 — 비로그인은 낼 값이 묶음 가격이고 살 수 없다(레벨 1 로 잠금을 본다). 묶음에 든 부위는 slot 과 상관없이 parts 에 실린다")
+    void bundlesForAnonymousAndSlotFilter() {
+        shopPart(31, AvatarSlot.TOP, 30, null);
+        shopPart(33, AvatarSlot.SHOES, 20, null);
+        shopPart(35, AvatarSlot.SHOES, 25, null);
+        shopPart(36, AvatarSlot.BOTTOM, 15, null);
+        when(bundleRepository.findWithPartsBySaleStatus(AvatarSaleStatus.ON_SALE))
+                .thenReturn(List.of(bundle(4, 45, 0, 31L, 33L)));
+
+        AvatarCatalogResponse response = service.getCatalog(null, AvatarSlot.SHOES, "ko");
+
+        AvatarCatalogBundleResponse bundle = response.bundles().get(0);
+        assertThat(bundle.myPrice()).isEqualTo(45);
+        assertThat(bundle.ownedAll()).isFalse();
+        assertThat(bundle.locked()).isFalse();
+        assertThat(bundle.purchasable()).isFalse();
+        // 신발 둘 + 묶음에 든 상의(31). 묶음에 들지 않은 하의(36)는 slot 필터에 걸러진다
+        assertThat(response.parts())
+                .extracting(AvatarCatalogPartResponse::id)
+                .containsExactly(31L, 33L, 35L);
     }
 }

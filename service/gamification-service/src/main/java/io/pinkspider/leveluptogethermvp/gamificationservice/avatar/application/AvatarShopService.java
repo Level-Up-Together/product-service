@@ -2,27 +2,35 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application;
 
 import io.pinkspider.global.translation.LocaleUtils;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCanvasResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogBundleResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogPartResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCatalogResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarSkinColorResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarSlotRef;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarWearableLayerResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarBundle;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarAcquireType;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarGender;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarPaletteType;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarBundleRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPaletteRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPartRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.UserAvatarPartRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.experience.application.UserExperienceService;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +54,7 @@ public class AvatarShopService {
     private final UserAvatarPartRepository userAvatarPartRepository;
     private final UserExperienceService userExperienceService;
     private final AvatarPaletteRepository paletteRepository;
+    private final AvatarBundleRepository bundleRepository;
     private final AvatarPartProperties properties;
 
     /**
@@ -66,9 +75,36 @@ public class AvatarShopService {
                         : AvatarShopRule.ANONYMOUS_LEVEL;
         List<AvatarPart> catalog = partRepository.findCatalogWithLayers(orNoPart(ownedPartIds));
 
+        // 판매 중인 묶음 중 든 부위가 모두 판매 중인 것만 싣는다 — 하나라도 판매가 끝났으면 그 묶음은 목록에서 빠진다
+        Map<Long, AvatarPart> catalogById =
+                catalog.stream().collect(Collectors.toMap(AvatarPart::getId, Function.identity()));
+        List<AvatarCatalogBundleResponse> bundles = new ArrayList<>();
+        Set<Long> bundledPartIds = new HashSet<>();
+        for (AvatarBundle bundle :
+                bundleRepository.findWithPartsBySaleStatus(AvatarSaleStatus.ON_SALE)) {
+            List<AvatarPart> bundleParts =
+                    bundle.partIds().stream()
+                            .map(catalogById::get)
+                            .filter(Objects::nonNull)
+                            .sorted(AvatarShopRule.PART_ORDER)
+                            .toList();
+            if (bundleParts.size() != bundle.getParts().size()
+                    || !AvatarBundleRule.unsellablePartIds(bundleParts).isEmpty()) {
+                continue;
+            }
+            bundleParts.forEach(part -> bundledPartIds.add(part.getId()));
+            bundles.add(
+                    toBundle(bundle, bundleParts, loggedIn, ownedPartIds, level, acceptLanguage));
+        }
+
+        // 묶음에 든 부위는 slot 과 상관없이 싣는다 — 화면이 part_id 로 그림을 찾는다
         List<AvatarCatalogPartResponse> parts =
                 catalog.stream()
-                        .filter(part -> slot == null || part.getSlot() == slot)
+                        .filter(
+                                part ->
+                                        slot == null
+                                                || part.getSlot() == slot
+                                                || bundledPartIds.contains(part.getId()))
                         .filter(
                                 part ->
                                         AvatarShopRule.listed(
@@ -100,9 +136,49 @@ public class AvatarShopService {
                 new AvatarCanvasResponse(properties.getCanvasWidth(), properties.getCanvasHeight()),
                 defaults,
                 parts,
-                // 묶음 판매가 생기기 전에는 늘 빈 배열이다
-                List.of(),
+                bundles,
                 palettes);
+    }
+
+    private static AvatarCatalogBundleResponse toBundle(
+            AvatarBundle bundle,
+            List<AvatarPart> parts,
+            boolean loggedIn,
+            Set<Long> ownedPartIds,
+            int level,
+            String acceptLanguage) {
+        boolean ownedAll = AvatarBundleRule.ownedAll(parts, ownedPartIds);
+        boolean locked = AvatarBundleRule.locked(parts, level);
+        return new AvatarCatalogBundleResponse(
+                bundle.getId(),
+                LocaleUtils.getLocalizedText(
+                        bundle.getName(),
+                        bundle.getNameEn(),
+                        bundle.getNameAr(),
+                        bundle.getNameJa(),
+                        bundle.getNameZh(),
+                        acceptLanguage),
+                LocaleUtils.getLocalizedText(
+                        bundle.getDescription(),
+                        bundle.getDescriptionEn(),
+                        bundle.getDescriptionAr(),
+                        bundle.getDescriptionJa(),
+                        bundle.getDescriptionZh(),
+                        acceptLanguage),
+                bundle.getPrice(),
+                AvatarBundleRule.myPrice(bundle.getPrice(), parts, ownedPartIds),
+                parts.stream()
+                        .map(
+                                part ->
+                                        new AvatarCatalogBundleResponse.BundlePart(
+                                                part.getId(),
+                                                part.getPrice(),
+                                                AvatarShopRule.owned(part, ownedPartIds)))
+                        .toList(),
+                ownedAll,
+                locked,
+                // 로그인했고·든 부위가 모두 판매 중(위에서 걸렀다)·다 가지지 않음·잠기지 않음
+                loggedIn && !ownedAll && !locked);
     }
 
     private static AvatarCatalogPartResponse toPart(

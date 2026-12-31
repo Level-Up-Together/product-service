@@ -122,10 +122,20 @@ class UserAvatarTest {
         assertThat(owned.getAcquireSource()).isEqualTo(AvatarAcquireSource.PURCHASE);
         assertThat(owned.getPaidPrice()).isEqualTo(30);
         assertThat(owned.getAcquiredAt()).isEqualTo(acquiredAt);
+        // 구매가 아닌 길로 얻은 부위는 구매 기록이 없다
+        assertThat(owned.getPurchaseId()).isNull();
         assertThat(AvatarAcquireSource.values())
                 .containsExactly(
                         AvatarAcquireSource.PURCHASE,
+                        AvatarAcquireSource.BUNDLE,
                         AvatarAcquireSource.LEVEL,
                         AvatarAcquireSource.ADMIN);
+        // 묶음으로 얻은 부위 — 낸 값은 없고 구매 기록을 가리킨다
+        UserAvatarPart bundled =
+                new UserAvatarPart(
+                        "user-1", 18L, AvatarAcquireSource.BUNDLE, null, acquiredAt, 700L);
+        assertThat(bundled.getAcquireSource()).isEqualTo(AvatarAcquireSource.BUNDLE);
+        assertThat(bundled.getPaidPrice()).isNull();
+        assertThat(bundled.getPurchaseId()).isEqualTo(700L);
     }
 }

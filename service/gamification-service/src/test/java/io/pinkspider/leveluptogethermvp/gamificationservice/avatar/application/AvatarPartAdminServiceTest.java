@@ -32,6 +32,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarLayerTint;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarBundleRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPartRepository;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +62,7 @@ class AvatarPartAdminServiceTest {
     @Mock private AvatarImageStorageService imageStorage;
     @Mock private AvatarStoredFileCleaner fileCleaner;
     @Mock private AvatarLayerBoundsMeasurer boundsMeasurer;
+    @Mock private AvatarBundleRepository bundleRepository;
     @InjectMocks private AvatarPartAdminService service;
 
     @BeforeEach
@@ -799,6 +801,22 @@ class AvatarPartAdminServiceTest {
 
             verify(partRepository).delete(part);
             verify(fileCleaner).scheduleCleanup(urls, List.of());
+        }
+
+        @Test
+        @DisplayName("묶음에 든 아이템은 준비 중이어도 409 121169 — value.bundle_ids, 문구에 묶음 수")
+        void inBundleCannotBeDeleted() {
+            existing(7L, AvatarSaleStatus.DRAFT, AvatarAcquireType.PURCHASE, 30);
+            when(bundleRepository.findBundleIdsByPartId(7L)).thenReturn(List.of(4L, 9L));
+
+            AvatarException e = rejected(() -> service.delete(7L), AvatarError.PART_IN_BUNDLE);
+
+            assertThat(e.getStatus().value()).isEqualTo(409);
+            assertThat(e.getCode()).isEqualTo("121169");
+            assertThat(e.getDetail()).isEqualTo(Map.of("bundle_ids", List.of(4L, 9L)));
+            assertThat(e.getMessageArgs()).containsExactly("2");
+            verify(partRepository, never()).delete(any(AvatarPart.class));
+            verifyNoInteractions(fileCleaner);
         }
 
         @Test

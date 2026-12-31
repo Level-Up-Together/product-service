@@ -232,4 +232,30 @@ class AvatarShopResponseJsonTest {
         assertThat(body.get("pink_spent").asInt()).isEqualTo(20);
         assertThat(body.get("balance").get("total").asInt()).isEqualTo(15);
     }
+
+    @Test
+    @DisplayName(
+            "묶음 구매 — bundle_id · granted_part_ids · paid_price · blue_spent · pink_spent · balance")
+    void bundlePurchaseJson() throws Exception {
+        JsonNode body =
+                json(
+                        mapper(true),
+                        new AvatarBundlePurchaseResponse(
+                                4L, List.of(44L, 45L), 0, 0, 0, Balance.of(3, 0)));
+
+        assertThat(body.fieldNames())
+                .toIterable()
+                .containsExactly(
+                        "bundle_id",
+                        "granted_part_ids",
+                        "paid_price",
+                        "blue_spent",
+                        "pink_spent",
+                        "balance");
+        assertThat(body.get("granted_part_ids").get(1).asLong()).isEqualTo(45L);
+        assertThat(body.get("paid_price").asInt()).isZero();
+        assertThat(body.get("balance").fieldNames())
+                .toIterable()
+                .containsExactly("blue", "pink", "total");
+    }
 }
