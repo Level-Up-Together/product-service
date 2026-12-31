@@ -92,9 +92,21 @@ app:
       allowed-extensions: jpg,jpeg,png
       url-prefix: /uploads/widget
       public-base-url: ${app.upload.tower-image.public-base-url:}
+    avatar-image: # 아바타 아이템 그림 (prod 는 S3 avatar/part/ 키 + CDN, 그 외 로컬 {path}/part/ + 절대 주소). 공개 주소는 탑 이미지와 같은 값을 따른다
+      path: ${user.dir}/uploads/avatar
+      url-prefix: /uploads/avatar
+      public-base-url: ${app.upload.tower-image.public-base-url:}
     s3:
       bucket: ""
       cdn-base-url: ""
+
+# 아바타 아이템 그림 규격 — 그림 한 장은 캔버스 전체 크기의 투명 배경 PNG (그림 올리기 API 가 검사한다)
+avatar:
+  part:
+    canvas-width: 391
+    canvas-height: 300
+    image:
+      max-bytes: 2097152
 
 # 이미지 검증 설정
 # provider: none (기본값, 검증 비활성화), onnx-nsfw (비용 절감), aws-rekognition (운영용)

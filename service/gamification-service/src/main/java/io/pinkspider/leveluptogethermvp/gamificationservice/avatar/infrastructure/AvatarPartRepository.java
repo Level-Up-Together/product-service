@@ -1,0 +1,90 @@
+package io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure;
+
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface AvatarPartRepository extends JpaRepository<AvatarPart, Long> {
+
+    /** {@code AvatarSlot} 의 패키지 이름 — JPQL 안의 enum 값은 전체 이름으로 적는다 */
+    String SLOT =
+            "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot.";
+
+    /**
+     * 부위 정렬 — {@link AvatarSlot} 의 선언 순서다. 부위는 글자로 저장돼 있어(BODY·BOTTOM·HAIR…) 그대로 정렬하면 글자 순이 된다.
+     *
+     * <p><b>{@code AvatarSlot} 에 값을 더하면 여기에도 같은 순서로 더한다</b> — 빠진 값은 맨 뒤(99)로 간다. {@code
+     * AvatarPartRepositorySlotOrderTest} 가 둘이 같은지 본다.
+     */
+    String SLOT_ORDER =
+            "CASE"
+                    + (" WHEN p.slot = " + SLOT + "BODY THEN 0")
+                    + (" WHEN p.slot = " + SLOT + "HAIR THEN 1")
+                    + (" WHEN p.slot = " + SLOT + "TOP THEN 2")
+                    + (" WHEN p.slot = " + SLOT + "BOTTOM THEN 3")
+                    + (" WHEN p.slot = " + SLOT + "SHOES THEN 4")
+                    + (" WHEN p.slot = " + SLOT + "HAT THEN 5")
+                    + (" WHEN p.slot = " + SLOT + "FULL_BODY THEN 6")
+                    + (" WHEN p.slot = " + SLOT + "SOCKS THEN 7")
+                    + (" WHEN p.slot = " + SLOT + "GLOVES THEN 8")
+                    + (" WHEN p.slot = " + SLOT + "EARRINGS THEN 9")
+                    + (" WHEN p.slot = " + SLOT + "NECKLACE THEN 10")
+                    + (" WHEN p.slot = " + SLOT + "RING THEN 11")
+                    + (" WHEN p.slot = " + SLOT + "BACK THEN 12")
+                    + (" WHEN p.slot = " + SLOT + "OUTER THEN 13")
+                    + (" WHEN p.slot = " + SLOT + "HAND THEN 14")
+                    + (" WHEN p.slot = " + SLOT + "GLASSES THEN 15")
+                    + " ELSE 99 END";
+
+    /**
+     * 고치기 전에 그 아이템 행을 잠그고 읽는다. 수정·삭제·판매 상태 변경은 "지금 상태"를 보고 판정하므로(판매 중인 아이템은 판매 조건을 지킨다 · 판매한 아이템은
+     * 무료 → 유료로 못 바꾼다 · 준비 중만 지운다), 두 요청이 겹치면 한쪽이 끝난 뒤의 값으로 판정해야 한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM AvatarPart p WHERE p.id = :id")
+    Optional<AvatarPart> findByIdForUpdate(@Param("id") Long id);
+
+    /** 이름 검색에서 {@code %}·{@code _} 를 글자 그대로 찾기 위한 이스케이프 문자 */
+    char LIKE_ESCAPE = '!';
+
+    String SEARCH_WHERE =
+            " WHERE (:slot IS NULL OR p.slot = :slot)"
+                    + " AND (:saleStatus IS NULL OR p.saleStatus = :saleStatus)"
+                    + " AND (:keyword IS NULL"
+                    + " OR LOWER(p.name) LIKE :keyword ESCAPE '!'"
+                    + " OR LOWER(p.nameEn) LIKE :keyword ESCAPE '!'"
+                    + " OR LOWER(p.nameJa) LIKE :keyword ESCAPE '!'"
+                    + " OR LOWER(p.nameZh) LIKE :keyword ESCAPE '!'"
+                    + " OR LOWER(p.nameAr) LIKE :keyword ESCAPE '!')";
+
+    /**
+     * 어드민 목록 — 부위·판매 상태로 거르고 이름(5개 언어)으로 찾는다. 정렬은 부위(선언 순서) → 정렬 순서 → ID 로 고정이다({@code pageable} 의
+     * 정렬은 쓰지 않는다 — 정렬 없는 {@code PageRequest} 를 넘길 것).
+     *
+     * @param keyword 소문자로 바꾸고 {@code %}·{@code _}·{@code !} 앞에 {@code !} 를 붙인 뒤 양쪽에 {@code %} 를 붙인
+     *     값, 검색하지 않으면 null ({@code AvatarPartAdminService.likePattern})
+     */
+    @Query(
+            value =
+                    "SELECT p FROM AvatarPart p"
+                            + SEARCH_WHERE
+                            + " ORDER BY "
+                            + SLOT_ORDER
+                            + ", p.sortOrder, p.id",
+            countQuery = "SELECT COUNT(p) FROM AvatarPart p" + SEARCH_WHERE)
+    Page<AvatarPart> search(
+            @Param("slot") AvatarSlot slot,
+            @Param("saleStatus") AvatarSaleStatus saleStatus,
+            @Param("keyword") String keyword,
+            Pageable pageable);
+}
