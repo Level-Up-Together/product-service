@@ -67,7 +67,7 @@ Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 - `PinnedMissionExecutionStrategy` / `RegularMissionExecutionStrategy` — 미션 이미지
 - `ChatImageService.uploadGuildChatImage` / `uploadDirectMessageImage` — 길드 채팅·DM 이미지 (LUT-590)
 
-상점 아이템·다이아 묶음 이미지(`ShopItemAdminService`/`DiamondBundleAdminService` — 어드민 내부 API 업로드, 둘 다 `ShopItemImageStorageService` 사용), 탑 층·NPC 이미지(`TowerFloorImageService`, LUT-635), 위젯 배경(`WidgetMessageImageService`, LUT-797)은 검수 대상이 아니다. `@ModerateImage` 는 위 7곳(채팅 2·이벤트·길드·마이페이지·고정/일반 미션)에만 있다.
+상점 아이템·다이아 묶음 이미지(`ShopItemAdminService`/`DiamondBundleAdminService` — 어드민 내부 API 업로드, 둘 다 `ShopItemImageStorageService` 사용), 탑 층·NPC 이미지(`TowerFloorImageService`, LUT-635), 위젯 배경(`WidgetMessageImageService`, LUT-797), 아바타 아이템 그림(`AvatarPartImageService`)은 검수 대상이 아니다. `@ModerateImage` 는 위 7곳(채팅 2·이벤트·길드·마이페이지·고정/일반 미션)에만 있다.
 
 ### 에러 코드
 
@@ -91,7 +91,7 @@ Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 
 - `S3Config` — `S3Client` Bean (`@Profile("prod")`, EC2 IAM Role 자동 인증)
 - `S3ImageProperties` — `app.upload.s3.bucket` + `app.upload.s3.cdn-base-url`
-- S3 키 패턴: `profile/{userId}/{uuid}.ext`, `guild/{guildId}/{uuid}.ext`, `missions/{userId}/{missionId}/{date}_{uuid}.ext`, `events/{uuid}.ext`, `shop-items/{uuid}.ext`, `chats/{guildId}/{userId}/{uuid}.ext`(LUT-590), `tower/{kind}/{uuid}.ext`(배경·마스크·NPC·NPC 움직이는 그림·bgm·pixel, LUT-635), `widget/{uuid}.ext`(LUT-797)
+- S3 키 패턴: `profile/{userId}/{uuid}.ext`, `guild/{guildId}/{uuid}.ext`, `missions/{userId}/{missionId}/{date}_{uuid}.ext`, `events/{uuid}.ext`, `shop-items/{uuid}.ext`, `chats/{guildId}/{userId}/{uuid}.ext`(LUT-590), `tower/{kind}/{uuid}.ext`(배경·마스크·NPC·NPC 움직이는 그림·bgm·pixel, LUT-635), `widget/{uuid}.ext`(LUT-797), `avatar/part/{uuid}.png`(아바타 아이템 그림)
 - CDN URL 반환: `https://images.level-up-together.com/{key}`
 
 ### 서비스별 구현체
@@ -106,6 +106,7 @@ Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 | 길드 채팅·DM | `S3ChatImageStorageService`      | `LocalChatImageStorageService`       |
 | 탑 층·NPC·음악 | `S3TowerImageStorageService`(키 `tower/{kind}/`) | `LocalTowerImageStorageService` |
 | 위젯 문장 배경 (LUT-797) | `S3WidgetImageStorageService`(키 `widget/{uuid}.ext`, JPG·PNG 1MB, Content-Type 은 확장자에서) | `LocalWidgetImageStorageService`(`uploads/widget/`) |
+| 아바타 아이템 그림 | `S3AvatarImageStorageService`(키 `avatar/part/{uuid}.png`, 캔버스 전체 크기의 투명 배경 PNG — 치수 검사를 통과한 것만) | `LocalAvatarImageStorageService`(`uploads/avatar/part/`) |
 
 각 서비스가 독립된 인터페이스(`*ImageStorageService`)를 정의하며 공유 상위 타입은 없다 — 프로필·길드·미션·이벤트·상점 5종은 동일 패턴(`store`/`delete`/`isValidImage`)을 반복한다.
 채팅(LUT-590)만 검증·파일명 유틸을 로컬/S3 공용 `ChatImageFileValidator` 로 뽑았고, 인터페이스에 `isOwnedBy` 가 추가돼 있다(아래 절).

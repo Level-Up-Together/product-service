@@ -1,0 +1,124 @@
+### ============================================================
+### 아바타 아이템(부위) 어드민 내부 API
+### "내 아바타"는 몸이 있는 캐릭터다. 프로필 꾸미기 아이템(shop-items)과 다른 표를 쓴다.
+### 로컬은 internal api key 미설정(fail-open)이라 X-Internal-Api-Key 헤더 불필요
+### 거절은 4xx 이고 본문은 {code, message, value} — 코드 표는 docs/INTERNAL_API.md "아바타 아이템"
+### ============================================================
+
+### ----------------------------------------------------------
+### 그림 올리기 — 캔버스 전체 크기(기본 391x300)의 투명 배경 PNG 한 장
+### (보낼 파일은 이 폴더에 test-avatar-part.png 로 둔다 — 저장소에는 올리지 않는다)
+### 응답: url, width, height, size_bytes, content_bounds{left, top, right, bottom} (bottom = 발끝 위치)
+### 거절: 121120 파일 없음 · 121121 PNG 아님 · 121122 용량 초과(2MB) · 121123 캔버스 크기 다름
+###       121124 알파 채널 없음 · 121125 네 모서리가 투명하지 않음 · 121126 보이는 픽셀 없음 · 121127 저장 실패(500)
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/internal/avatar/parts/images
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="hair-front-male.png"
+Content-Type: image/png
+
+< ./test-avatar-part.png
+--boundary--
+
+### ----------------------------------------------------------
+### 등록 — 판매 상태는 늘 DRAFT(준비 중)로 시작한다
+### slot: BODY · HAIR · TOP · BOTTOM · SHOES · HAT (그 밖은 400 121103)
+### acquire_type: DEFAULT(기본 제공) · LEVEL(레벨 획득 → acquire_level) · PURCHASE(다이아 구매 → price, required_level)
+### layers: 꼭 보낸다(없으면 []). image_url 은 위 그림 올리기가 준 주소만(아니면 400 121107)
+###   layer_position — BODY→BODY·BODY_DETAIL, HAIR→HAIR_BACK·HAIR_FRONT, TOP→TOP, BOTTOM→BOTTOM, SHOES→SHOES·SHOES_OVER, HAT→HAT
+### 응답의 layers[] 에는 id · z_order(겹치는 순서, 작을수록 뒤) · tint(BODY 만 "SKIN", 아니면 null)가 붙는다
+### ----------------------------------------------------------
+POST {{baseUrl}}/api/internal/avatar/parts
+Content-Type: application/json
+
+{
+  "slot": "HAIR",
+  "name": "단발머리",
+  "name_en": "Bob cut",
+  "name_ja": "ボブ",
+  "name_ar": null,
+  "name_zh": "波波头",
+  "description": "턱선까지 오는 단발",
+  "acquire_type": "PURCHASE",
+  "price": 30,
+  "required_level": 3,
+  "sort_order": 1,
+  "layers": [
+    {
+      "gender": "MALE",
+      "direction": "FRONT",
+      "layer_position": "HAIR_FRONT",
+      "image_url": "<그림 올리기 응답의 url>"
+    },
+    {
+      "gender": "MALE",
+      "direction": "FRONT",
+      "layer_position": "HAIR_BACK",
+      "image_url": "<그림 올리기 응답의 url>"
+    }
+  ]
+}
+
+### ----------------------------------------------------------
+### 목록 — slot · sale_status(DRAFT/ON_SALE/ENDED) 로 거르고 keyword 로 이름(5개 언어, 대소문자 무시)을 찾는다
+### 정렬은 부위(BODY·HAIR·TOP·BOTTOM·SHOES·HAT) → sort_order → id 고정. size 기본 20 · 최대 100
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/internal/avatar/parts?slot=HAIR&sale_status=DRAFT&keyword=bob&page=0&size=20
+Accept: application/json
+
+### ----------------------------------------------------------
+### 상세 — 없으면 404 121101
+### ----------------------------------------------------------
+GET {{baseUrl}}/api/internal/avatar/parts/1
+Accept: application/json
+
+### ----------------------------------------------------------
+### 수정 — 등록과 같은 본문. layers 는 보낸 목록으로 통째로 바꾼다(안 쓰게 된 그림 파일은 저장 뒤에 지운다)
+### slot 은 바꿀 수 없다(400 121104). 판매한 적 있는 무료 아이템은 PURCHASE 로 못 바꾼다(400 121106)
+### 판매 중인 아이템은 고친 뒤에도 판매 조건을 지켜야 한다(400 121112, value.missing)
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/internal/avatar/parts/1
+Content-Type: application/json
+
+{
+  "slot": "HAIR",
+  "name": "단발머리",
+  "name_en": "Bob cut",
+  "acquire_type": "PURCHASE",
+  "price": 40,
+  "sort_order": 1,
+  "layers": [
+    {
+      "gender": "UNISEX",
+      "direction": "FRONT",
+      "layer_position": "HAIR_FRONT",
+      "image_url": "<그림 올리기 응답의 url>"
+    },
+    {
+      "gender": "UNISEX",
+      "direction": "SIDE",
+      "layer_position": "HAIR_FRONT",
+      "image_url": "<그림 올리기 응답의 url>"
+    }
+  ]
+}
+
+### ----------------------------------------------------------
+### 판매 상태 변경 — DRAFT → ON_SALE, ON_SALE ↔ ENDED 만(그 밖은 400 121111). 같은 상태는 그대로 성공
+### ON_SALE 로 바꿀 때 모자란 항목이 있으면 400 121112 이고 value.missing 에 항목 이름
+###   NAME_KO · NAME_EN · LAYER_MALE_FRONT · LAYER_MALE_SIDE · LAYER_FEMALE_FRONT · LAYER_FEMALE_SIDE · PRICE · ACQUIRE_LEVEL
+### ----------------------------------------------------------
+PUT {{baseUrl}}/api/internal/avatar/parts/1/status
+Content-Type: application/json
+Accept-Language: ko
+
+{
+  "sale_status": "ON_SALE"
+}
+
+### ----------------------------------------------------------
+### 삭제 — DRAFT 인 아이템만. ON_SALE · ENDED 는 409 121113(판매 끝으로 둔다)
+### ----------------------------------------------------------
+DELETE {{baseUrl}}/api/internal/avatar/parts/1

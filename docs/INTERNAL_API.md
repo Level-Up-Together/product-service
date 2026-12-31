@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-19 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **60개 · 베이스 경로 59개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **61개 · 베이스 경로 60개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -118,6 +118,61 @@
 | `/api/internal/diamond-payments` | 다이아 결제이력(`start_at`·`end_at`·`nickname`·`user_id`·`platform`·`bundle_id`·`status`). `GET /` (어드민 화면 권한 `DIAMOND_PAYMENT_READ`) · **`POST /{purchaseId}/refund`**(LUT-887, 헤더 `X-Admin-Id` 선택): 결제 건을 `REFUNDED` 로 표시하고 그 핑크가 쓰인 선물을 회수한다(받는 사람 인벤토리 회수·`GIFT_REVOKED` 알림, 보낸 사람은 선물 관련 환불 2건 이상이면 선물 제한). 다이아 잔액은 건드리지 않는다. 스토어 환불 알림과 같은 서비스(`DiamondRefundService`)라 운영자 수동·알림 누락 대비·개발 서버 검증에 쓴다. 응답 `{purchase_id, already_refunded, revoked_gift_ids[], restricted_user_ids[]}` — 이미 환불된 건은 `already_refunded=true` 로 아무것도 안 한다. 없는 결제 건 404 `121016` | LUT-401 · LUT-486(`user_id`) · LUT-887(환불) |
 | `/api/internal/shop-gifts` | 선물 내역·선물 제한 (LUT-887, 어드민 전달 LUT-889). **`GET /?user_id&sender_id&recipient_id&nickname&status&from&to&page&size`** — 최신 먼저. `user_id` = 보낸 사람이거나 받는 사람, `nickname` = 보낸 사람이나 받는 사람의 닉네임 부분 일치(다른 결제 이력처럼 유저 ID 목록으로 바꿔 찾는다), `status` = `DELIVERED`·`REVOKED`, `from`·`to` = KST 날짜(양끝 포함, 뒤바뀌면 바꿔서 처리). 항목 `gift_id, sender_id, sender_nickname, recipient_id, recipient_nickname, item_id, item_name, price_pink, message, status, created_at, opened_at, revoked_at, revoke_reason, revoked_purchase_id` + 환불 회수 건이면 그 결제 건의 `platform, store_transaction_id, refunded_at`. 페이지 모양은 다이아 결제 이력과 같다(`content, page, size, total_elements, total_pages, first, last`, `size` 최대 200) · **`GET /restrictions?active&page&size`** — 제한 목록(`active` 없으면 제한된 적 있는 유저 전부, 제한한 시각 최신 먼저) `user_id, nickname, active, source(AUTO_REFUND·ADMIN), reason, admin_id, restricted_at, lifted_at, refund_count` · **`POST /restrictions {user_id, reason}`** + 헤더 `X-Admin-Id` — 수동 제한(사유 필수 255자, 없는 유저 404 `121011`, 이미 제한 중 409 `121018`) · **`POST /restrictions/{userId}/lift {reason}`** + `X-Admin-Id` — 해제(자동 제한도 운영자가 푼다, 제한 중 아님 404 `121017`) · **`GET /restrictions/{userId}/logs`** — 제한·해제 이력(최신 먼저) `id, user_id, action(RESTRICT·LIFT), source, reason, admin_id, created_at`. 4xx 는 선물 패키지 어드바이스가 `code`·`message` 와 함께 그 상태로 응답한다 | LUT-887 (2026-12-02) |
 | `/api/internal/subscription-payments` | 구독 결제 원장 조회(`start_at`·`end_at`·`nickname`·`user_id`·`platform`·`plan`·`event_type`, 응답에 `price_source` LUT-600, 어드민 권한은 다이아 결제이력과 같은 `DIAMOND_PAYMENT_READ`) · **`POST /reconcile?user_id=`**: Android 구독 원장을 Play 주문 연번과 전수 대조해 누락 갱신 백필·어긋난 행 정정(구독 권한은 불변). 구독 행 없음 `120803`, Android 아님 `120804` | LUT-486 · LUT-488 · LUT-600 · LUT-617 |
+| `/api/internal/avatar/parts` | 아바타 아이템(부위) — 몸이 있는 "내 아바타" 캐릭터의 부위. 프로필 꾸미기 아이템(`shop-items`)과 다른 표다(`avatar_part`·`avatar_part_layer`). `GET /?slot&sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 부위 → `sort_order` → `id` 고정, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(그림 목록은 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`) · `POST /images`(multipart `file` — 캔버스 전체 크기의 투명 배경 PNG, 치수 검사). 거절은 4xx `1211xx` — 아래 "아바타 아이템" | 아바타 아이템(2026-12) |
+
+- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 뒤에 아바타 상점에 나온다(유저용 API·보유·구매는 아직 없다). 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
+  - **그림 규격**: 한 부위의 그림 한 장은 **캔버스 전체 크기**(기본 `391x300`)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다. 자리 값이 따로 없고 같은 캔버스를 포개면 맞는다. 규격은 product 설정 `avatar.part.canvas-width`·`canvas-height`·`avatar.part.image.max-bytes`(기본 2MB).
+  - **아이템 필드**(요청·응답 같음, snake_case): `slot` · `name`(ko, 필수 50자)·`name_en`·`name_ar`·`name_ja`·`name_zh` · `description`(+ `_en`·`_ar`·`_ja`·`_zh`, 2000자) · `acquire_type` · `price` · `required_level` · `acquire_level` · `sort_order` · `layers[]`. 응답에만: `id` · `sale_status` · `created_at` · `modified_at`.
+    - `slot`(부위) — 지금 등록할 수 있는 것: `BODY`(몸) · `HAIR`(머리카락) · `TOP`(상의) · `BOTTOM`(하의) · `SHOES`(신발) · `HAT`(모자). 자리만 잡아 둔 값(`FULL_BODY`·`SOCKS`·`GLOVES`·`EARRINGS`·`NECKLACE`·`RING`·`BACK`·`OUTER`·`HAND`·`GLASSES`)으로 등록하면 400 `121103`. **등록 뒤에는 바꿀 수 없다**(수정 요청의 값이 다르면 400 `121104`).
+    - `acquire_type`(얻는 방법) — `DEFAULT`(기본 제공) · `LEVEL`(레벨 획득) · `PURCHASE`(다이아 구매). `price`(다이아, 0 이상)·`required_level`(이 레벨부터 살 수 있다, 1 이상, null = 제한 없음)은 `PURCHASE` 일 때만, `acquire_level`(이 레벨이 되면 받는다, 1 이상)은 `LEVEL` 일 때만 저장한다 — 그 밖에는 보내도 버리고 null 로 저장한다. 범위 밖 숫자는 버려질 값이어도 400 `121105`(`value{field, min}`).
+    - `sort_order` — 0 이상. 비우면 등록은 0, 수정은 그대로.
+    - `layers[]` — **꼭 보낸다**(그림이 없으면 `[]`, 없으면 400 `121102`). 요청 항목 `{gender, direction, layer_position, image_url}`, 응답 항목은 거기에 `id`·`z_order`·`tint` 가 붙는다(응답의 항목을 그대로 되돌려 보내도 된다 — 응답에만 있는 값은 무시한다). 응답은 `z_order` → 방향 → 성별 순.
+      - `gender` `MALE`·`FEMALE`·`UNISEX`(공용) · `direction` `FRONT`(정면)·`SIDE`(옆모습).
+      - `layer_position`(겹치는 자리) — 부위가 허용하는 자리만(아니면 400 `121109`, `value{layer_position, allowed_positions[]}`): `BODY`→`BODY`·`BODY_DETAIL` · `HAIR`→`HAIR_BACK`·`HAIR_FRONT` · `TOP`→`TOP` · `BOTTOM`→`BOTTOM` · `SHOES`→`SHOES`·`SHOES_OVER` · `HAT`→`HAT`.
+      - `z_order`(응답) — 겹치는 순서 숫자, 작을수록 뒤. **화면은 이 값으로 정렬해 그린다.** 뒤 → 앞: `BACK_BEHIND` 10 · `HAIR_BACK` 20 · `BODY` 30 · `BODY_DETAIL` 40 · `SOCKS` 50 · `SHOES` 60 · `BOTTOM` 70 · `SHOES_OVER` 80 · `TOP` 90 · `OUTER` 100 · `NECKLACE` 110 · `GLOVES` 120 · `RING` 130 · `EARRINGS` 140 · `GLASSES` 150 · `HAIR_FRONT` 160 · `HAT` 170 · `HAND` 180. 숫자는 사이에 자리를 끼워 넣을 수 있게 띄워 둔 값이라 **바뀔 수 있다 — 화면에 숫자를 박아 두지 말고 응답 값을 쓴다**.
+      - `tint`(응답) — 그 자리가 피부색을 입히는 자리면 `"SKIN"`, 아니면 `null`. **키는 늘 있다.** 지금은 `BODY`(몸)만 `SKIN` 이고, 몸 위에 얹는 얼굴 생김새·속옷 `BODY_DETAIL` 에는 입히지 않는다. 요청에서는 받지 않는다(자리에서 서버가 정한다).
+      - `image_url` — **그림 올리기(`POST /images`)가 준 주소만**(아니면 400 `121107`). 같은 (성별, 방향, 자리)는 한 장(400 `121108`). 같은 (방향, 자리)에 `UNISEX` 와 `MALE`/`FEMALE` 을 함께 둘 수 없다(400 `121110`). 최대 24장.
+  - **목록** `GET /?slot&sale_status&keyword&page&size` → `{content[], page, size, total_elements, total_pages, first, last}`(선물 내역과 같은 모양). `keyword` 는 5개 언어 이름의 부분 일치(대소문자 무시, `%`·`_` 는 글자 그대로). 정렬은 **부위(위에 적은 순서 `BODY`·`HAIR`·`TOP`·`BOTTOM`·`SHOES`·`HAT`) → `sort_order` → `id`** 로 고정. `size` 기본 20·최대 100. 줄마다 `layers` 를 싣는다.
+  - **수정** `PUT /{id}` — 등록과 같은 본문. `layers` 는 **보낸 목록으로 통째로 바꾼다**(같은 (성별, 방향, 자리)는 그 그림의 `id` 가 유지되고 주소만 바뀐다). 판매 상태는 바꾸지 않는다. 수정·삭제로 **어느 아이템도 쓰지 않게 된 그림 파일은 저장(커밋) 뒤에 저장소에서 지운다**(다른 아이템이 같은 주소를 쓰면 남긴다).
+    - 한 번이라도 판매한 아이템(`ON_SALE`·`ENDED`)은 얻는 방법을 무료(`DEFAULT`·`LEVEL`) → 유료(`PURCHASE`)로 바꿀 수 없다(400 `121106`). `DRAFT` 에서는 자유롭게 바꾼다.
+    - `ON_SALE` 인 아이템은 고친 뒤에도 아래 판매 조건을 지켜야 한다(어기면 400 `121112`, 아무것도 저장하지 않는다).
+  - **판매 상태** `PUT /{id}/status {"sale_status": "ON_SALE"}` — `DRAFT`(준비 중) → `ON_SALE`(판매 중), `ON_SALE` ↔ `ENDED`(판매 끝)만 된다. `DRAFT` 로는 되돌릴 수 없고 `DRAFT` → `ENDED` 도 안 된다(400 `121111`, `value{from, to}`). 같은 상태로의 요청은 그대로 성공(멱등).
+    `ON_SALE` 로 바꿀 때(그리고 `ON_SALE` 인 아이템을 수정할 때) 모자란 항목이 있으면 400 `121112` 이고 **`value.missing` 에 모자란 항목 이름**을 싣는다:
+
+    | `missing` 값 | 조건 |
+    |---|---|
+    | `NAME_KO` · `NAME_EN` | 한국어 이름 · 영어 이름 |
+    | `LAYER_MALE_FRONT` · `LAYER_MALE_SIDE` · `LAYER_FEMALE_FRONT` · `LAYER_FEMALE_SIDE` | (남·녀) × (정면·옆모습) 네 조합마다 그 성별 또는 `UNISEX` 그림이 한 장 이상(자리가 둘인 부위는 어느 자리든 한 장) |
+    | `PRICE` | `PURCHASE` 면 `price` 1 이상 |
+    | `ACQUIRE_LEVEL` | `LEVEL` 이면 `acquire_level` 있음 |
+
+  - **삭제** `DELETE /{id}` — `DRAFT` 인 아이템만. `ON_SALE`·`ENDED` 는 409 `121113`(`value{sale_status}` — 지우지 않고 판매 끝으로 둔다).
+  - **그림 올리기** `POST /images`(multipart 파트 `file`) → `{url, width, height, size_bytes, content_bounds{left, top, right, bottom}}`. `content_bounds` 는 보이는 픽셀(알파 > 0)이 있는 범위(양끝 포함, 왼쪽 위가 0,0)이고 **`bottom` 이 발끝 위치**다(초안 규격은 `y = 294` 근처). `url` 은 절대 주소다 — prod CDN `…/avatar/part/{uuid}.png`, dev `https://dev.level-up-together.com:8443/uploads/avatar/part/{uuid}.png`(로컬 공개 주소 `app.upload.avatar-image.public-base-url` 은 탑 이미지의 값을 따라간다 — config 추가 없음). 검사 순서: 파일 있음 → 용량 → PNG(확장자·Content-Type 이 아니라 **파일 헤더**) → 캔버스 크기 → 알파 채널 → 네 모서리 픽셀이 완전히 투명 → 보이는 픽셀이 하나 이상. 통과한 그림만 저장한다.
+  - **거절은 4xx 이고 본문은 `{code, message, value}`**(`AvatarExceptionHandler` — 아바타 패키지 한정). `message` 는 요청의 `Accept-Language`(ko·en·ja·ar·zh) 문장이다. 요청 검증·본문 형식·쿼리/경로 값의 형식 오류도 이 API 에서는 모두 400 `121102` 다(플랫폼 공통 `000710`·500 이 아니다).
+
+    | HTTP | code | message 키 | 언제 · `value` |
+    |---|---|---|---|
+    | 404 | `121101` | `error.avatar.part.not_found` | 없는 아이템 |
+    | 400 | `121102` | `error.avatar.request.invalid` | 요청 검증(필수 값 없음·길이 초과·`layers` 없음)·본문 형식(JSON 아님·모르는 enum 값)·쿼리/경로 값 형식(모르는 `slot`·`sale_status`, 숫자가 아닌 `id`·`page`) · `{field}`(틀린 필드 이름 — 요청에 적는 이름 그대로 `layers[0].image_url`, 모르면 null) |
+    | 400 | `121103` | `error.avatar.slot.not_open` | 자리만 잡아 둔 부위로 등록 · `{slot}` |
+    | 400 | `121104` | `error.avatar.slot.immutable` | 수정에서 부위를 바꿈 · `{slot, requested_slot}` |
+    | 400 | `121105` | `error.avatar.acquire.invalid_number` | `price`·`sort_order` 음수, `required_level`·`acquire_level` 1 미만 · `{field, min}` |
+    | 400 | `121106` | `error.avatar.acquire.free_to_paid` | 판매한 적 있는 무료 아이템을 다이아 구매로 |
+    | 400 | `121107` | `error.avatar.layer.image_not_owned` | 그림 올리기가 발급하지 않은 주소 · `{image_url}` |
+    | 400 | `121108` | `error.avatar.layer.duplicate` | 같은 (성별, 방향, 자리)가 두 장 · `{gender, direction, layer_position}` |
+    | 400 | `121109` | `error.avatar.layer.position_not_allowed` | 부위에 허용되지 않은 자리 · `{layer_position, allowed_positions[]}` |
+    | 400 | `121110` | `error.avatar.layer.unisex_conflict` | 같은 (방향, 자리)에 공용과 남·녀 그림 · `{direction, layer_position}` |
+    | 400 | `121111` | `error.avatar.status.invalid_transition` | 허용되지 않은 판매 상태 전환 · `{from, to}` |
+    | 400 | `121112` | `error.avatar.status.not_ready` | 판매 조건이 모자람(판매 중으로 바꿀 때·판매 중인 아이템 수정) · `{missing[]}` |
+    | 409 | `121113` | `error.avatar.part.delete_not_draft` | 판매 중·판매 끝인 아이템 삭제 · `{sale_status}` |
+    | 400 | `121120` | `error.avatar.image.file_required` | 파일 없음·빈 파일·`file` 파트 없음 |
+    | 400 | `121121` | `error.avatar.image.not_png` | PNG 가 아님(헤더로 판정)·깨진 PNG |
+    | 400 | `121122` | `error.avatar.image.too_large` | 용량 초과 · `{max_bytes, size_bytes}` |
+    | 400 | `121123` | `error.avatar.image.canvas_mismatch` | 캔버스 크기와 다름 · `{expected_width, expected_height, actual_width, actual_height}` |
+    | 400 | `121124` | `error.avatar.image.no_alpha` | 알파 채널 없음 |
+    | 400 | `121125` | `error.avatar.image.corner_not_transparent` | 네 모서리 중 완전히 투명하지 않은 곳이 있음 |
+    | 400 | `121126` | `error.avatar.image.empty` | 보이는 픽셀이 하나도 없음 |
+    | 500 | `121127` | `error.avatar.image.save_failed` | 저장소(S3·디스크) 저장 실패 |
 
 ### notification-service (notification_db)
 

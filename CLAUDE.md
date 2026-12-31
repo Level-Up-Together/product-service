@@ -62,7 +62,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `metaservice`         | meta_db         | 공통 코드, 캘린더, 레벨/출석 보상·길드 레벨 설정, **어드민 서비스 설정 `app_setting`** (Redis 캐시), 홈 화면 위젯 문장 `widget_message`. 금칙어·콘텐츠 번역 캐시 저장소도 meta_db |
 | `feedservice`         | feed_db         | 피드 (CQRS Read Model), 좋아요, 댓글              |
 | `notificationservice` | notification_db | 알림 생성/조회, FCM 푸시, 실시간(WS), 디바이스 토큰      |
-| `gamificationservice` | gamification_db | 칭호, 업적, 통계, 경험치, 출석, 이벤트, 시즌, **상점/인벤토리/다이아**, 구독, 선물하기, 좋아요 주기 업적, 연속 실천·방어권 |
+| `gamificationservice` | gamification_db | 칭호, 업적, 통계, 경험치, 출석, 이벤트, 시즌, **상점/인벤토리/다이아**, 구독, 선물하기, 좋아요 주기 업적, 연속 실천·방어권, 아바타 아이템(어드민 등록) |
 | `bffservice`          | -               | BFF API 통합, 통합 검색, 홈 화면 위젯 요약, 채팅 묶음 번역 `POST /api/v1/translations` |
 | `noticeservice`       | -               | 공지/안내 (Admin Feign)                          |
 | `supportservice`      | -               | 1:1 문의 + 신고 처리 (Admin Feign)               |
@@ -876,6 +876,24 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 보유 중이면(구매·시즌 보상 포함) 지급·알림 모두 없음(`UserItemService.grantItem` null). 지급 실패는 가입을 막지 않는다(리스너가 단계별로 예외를 삼킨다).
 기존 유저 보정은 SQL 레포 1.1.4 `V002`(user_db 비탈퇴 유저 → gamification_db, 이름 `'성장의 새싹'` 으로 id 해석·알림 없음) 몫.
 
+## 아바타 아이템 (gamificationservice/avatar)
+
+"내 아바타"는 몸이 있는 새 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 **섞지 않는다** — 표가 따로다(`avatar_part` 부위 + `avatar_part_layer` 그림, Flyway gamification `V1_3_0_002`).
+지금은 어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기)뿐이고 유저용 API·보유·구매는 없다. 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
+
+- **그림 규격**: 그림 한 장은 **캔버스 전체 크기**(`avatar.part.canvas-width`·`canvas-height`, 기본 391x300)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다 — 자리 값이 없고 같은 캔버스를 포개면 맞는다. 그래서 그림 행에는 좌표가 없고 (성별, 방향, 겹치는 자리)마다 한 장이다.
+- **enum 이 규칙을 가진다**: `AvatarSlot`(부위 — 등록할 수 있는가 `open`, 허용하는 자리) · `AvatarLayerPosition`(겹치는 자리 — 선언 순서가 뒤 → 앞, 겹치는 순서 숫자 `zOrder`, 입히는 색 `tint`). 응답의 그림마다 `z_order`(화면은 이 값으로 정렬해 그린다)와 `tint`(피부색을 입히는 `BODY` 만 `"SKIN"`, 아니면 null — **키는 늘 싣는다**, 요청에서는 받지 않는다)가 나간다.
+  부위를 열 때는 `open` 만 바꾸고, `zOrder` 숫자는 DB 에 저장하지 않아(자리 이름만) 사이에 자리를 끼워도 마이그레이션이 없다(enum 칸에 CHECK 제약 없음). **부위 값을 더하면 `AvatarPartRepository.SLOT_ORDER`(목록 정렬 CASE 식)에도 같은 순서로 더한다** — 빠지면 오류 없이 그 부위만 목록 맨 뒤로 간다(`AvatarPartRepositorySlotOrderTest`).
+- **규칙은 서버가 판정한다** (`AvatarPartRule` 순수 함수 + `AvatarPartAdminService`): 부위는 등록 뒤 못 바꾼다 · 얻는 방법에 쓰이지 않는 값은 NULL 로 저장(`AvatarPart.changeAcquire`) · 판매 상태는 `DRAFT → ON_SALE`, `ON_SALE ↔ ENDED` 만 · 판매한 적 있는 아이템은 무료 → 유료로 못 바꾸고 지울 수도 없다 · `ON_SALE` 로 바꿀 때와 `ON_SALE` 인 아이템을 수정할 때 판매 조건(이름 ko·en, 성별 × 방향 네 조합의 그림, 가격·획득 레벨)을 본다.
+  이 판정들은 "지금 상태"를 보므로 **수정·삭제·판매 상태 변경은 그 행을 잠그고 읽는다**(`findByIdForUpdate`) — 아이템을 고치는 새 경로도 이 조회를 쓸 것.
+- **그림 목록은 "통째로 바꾸기"지만 지우고 다시 넣지 않는다** (`AvatarPart.replaceLayers`): 같은 (성별, 방향, 자리)는 그 행의 주소만 바꾸고, 빠진 행만 지우고, 새 것만 넣는다. Hibernate 는 flush 때 INSERT 를 DELETE 보다 먼저 보내서, 같은 키를 지우고 새로 넣으면 유니크 제약(`uk_avatar_part_layer`)에 걸린다.
+- **그림 올리기** (`AvatarPartImageService` → `AvatarPartImageInspector`): `@ModerateImage` 가 없는 어드민 업로드라 형식을 직접 본다 — 용량 → PNG(파일 헤더) → 캔버스 크기(**헤더만 읽어 견주고, 맞을 때만 픽셀을 푼다** — 용량은 작아도 픽셀 수가 큰 그림으로 메모리를 채우지 못하게) → 알파 채널 → 네 모서리가 투명 → 보이는 픽셀이 있음.
+  저장은 prod S3 `avatar/part/{uuid}.png`, 그 외 로컬 `uploads/avatar/part/`(절대 주소는 `app.upload.avatar-image.public-base-url` — 기본값이 탑 이미지의 값을 따라가 config 추가 없음). 아이템에는 **발급한 주소만** 붙일 수 있고, 판정은 접두어 + `{uuid}.png` 한 단계까지 본다(`AvatarImageFiles.isIssued` — 접두어만 보면 `…/part/../x.png` 가 통과한다).
+- **안 쓰게 된 그림 파일은 커밋 뒤에 지운다** (`AvatarStoredFileCleaner`, 탑 `TowerStoredFileCleaner` 와 같은 방식): 어느 아이템도 쓰지 않게 된 파일만, 롤백되면 지우지 않고, 정리 중의 오류는 요청을 실패시키지 않는다. 올리고 아이템에 붙이지 않은 파일은 남는다.
+- **거절은 4xx** (`AvatarException`·`AvatarError` → `AvatarExceptionHandler`, 아바타 패키지 한정 `HIGHEST_PRECEDENCE` — 선물 `ShopGiftExceptionHandler` 와 같은 구조). 요청 검증·본문 형식·쿼리/경로 값의 형식 오류·파일 파트 없음도 이 핸들러가 400 으로 낸다(플랫폼은 뒤 둘을 500 으로 낸다 — `AvatarExceptionHandlerPrecedenceTest` 가 플랫폼 핸들러와 함께 올려 확인).
+  어드민 화면은 넘겨받은 문구를 그대로 보여 주므로 값(틀린 필드·기대 크기·모자란 항목)을 문구 안에 넣고 인자는 **문자열**로 넘긴다(app `AvatarErrorMessageTest` — 모든 코드 × 5개 언어).
+- 목록·상세는 캐시에 담지 않는다. 목록 JPQL·그림 목록 바꾸기·커밋 뒤 파일 삭제·실제 컨텍스트의 4xx 는 app `AvatarPartAdminIntegrationTest`(H2, 실제 파일)가 본다.
+
 ## 구독 (gamificationservice/subscription)
 
 상세 레퍼런스(흐름·에러 코드·config 키·운영 점검): [`docs/SUBSCRIPTION_IAP.md`](docs/SUBSCRIPTION_IAP.md).
@@ -1359,5 +1377,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 59개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`).
-README "Internal API" 절도 같은 59개를 서비스별로 요약한다(2026-12-19).
+베이스 경로는 코드 기준 60개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`).
+README "Internal API" 절도 같은 60개를 서비스별로 요약한다(2026-12-31).

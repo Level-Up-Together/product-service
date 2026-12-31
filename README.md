@@ -754,7 +754,7 @@ IR 용 KPI(DAU/WAU/MAU·리텐션·LTV·CAC)의 원천. `stats_db`(LUT-598 신�
 - `@Profile` 기반 환경별 저장소 분기 (Strategy Pattern)
 - **prod**: AWS S3 (`lut-images-prod`) 업로드 + CloudFront CDN 서빙 (`images.level-up-together.com`)
 - **dev/test**: 로컬 파일시스템 + Spring MVC 리소스 핸들러
-- S3 키 패턴: `profile/`, `guild/`, `missions/`, `events/`, `shop-items/`, `chats/`, `tower/`, `widget/`
+- S3 키 패턴: `profile/`, `guild/`, `missions/`, `events/`, `shop-items/`, `chats/`, `tower/`, `widget/`, `avatar/`
 - EC2 IAM Role 기반 인증 (AccessKey 불필요)
 
 ## 스케줄러
@@ -860,7 +860,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 `X-Internal-Api-Key` 헤더 또는 HTTP Basic 비밀번호로 키를 보내야 합니다(Grafana Alloy 스크레이프용). KPI 스냅샷은 `lut_kpi_*` Micrometer
 게이지로 `/showmethemoney/prometheus` 에 노출됩니다(`KpiMetricsExporter`).
 
-베이스 경로 **59개**(2026-12-19 코드 기준, 중첩 경로 포함 — chat·bff·notice·support 에는 내부 API 없음). 엔드포인트·도입 티켓·신고 처리
+베이스 경로 **60개**(2026-12-31 코드 기준, 중첩 경로 포함 — chat·bff·notice·support 에는 내부 API 없음). 엔드포인트·도입 티켓·신고 처리
 워크플로우 전체는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md).
 
 | 서비스 (DB)                       | 베이스 경로 (`/api/internal/` 생략)                                                                 |
@@ -871,7 +871,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 | feed (feed_db)                 | `feeds`, `feed-comments`, `feeds/given-likes`(좋아요 주기 백필), `feeds/source-locale`(원문 언어 백필) |
 | meta (meta_db)                 | `user-level-configs`, `guild-level-configs`, `attendance-reward-configs`, `mission-categories`, `profanity-words`, `app-settings`, `widget-messages`(위젯 문장·색 구간) |
 | gamification (gamification_db) | `achievements`, `achievement-categories`, `titles`, `title-grants`, `check-logic-types`, `events`, `seasons`, `seasons/{seasonId}/rank-rewards`, `experience-history`, `mvp-history` |
-| gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사), `shop-purchases`, `item-grants`, `shop-gifts`(선물 내역·선물 제한), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`), `subscription-payments`(+ `POST /reconcile`) |
+| gamification — 상점·결제          | `users/{userId}/items`(유저 보유 아이템), `shop-items`(+ 이미지 업로드), `shop-items/{itemId}/push-setting`·`shop-items/{itemId}/push-messages`(장착 아이템 푸시 슬롯·대사), `shop-purchases`, `item-grants`, `shop-gifts`(선물 내역·선물 제한), `diamonds`(원장·마이그레이션), `diamond-bundles`, `diamond-payments`(+ 환불 처리 `POST /{purchaseId}/refund`), `subscription-payments`(+ `POST /reconcile`), `avatar/parts`(아바타 아이템 등록·판매 상태 + 그림 올리기 `POST /images`) |
 | notification (notification_db) | `push-campaigns`(어드민 푸시 발송·이력)                                                  |
 | stats (stats_db)               | `stats/activity`(유저 일별 활동 수동 flush), `kpi`(daily·retention·revenue/cohorts·signups/by-channel 조회 + rebuild), `kpi/languages`(언어별 사용자 수), `kpi/first-day-retention`(첫날 리텐션), `mission-stats`(미션 통계), `guild-stats`(길드 주간 성과) |
 | tower (tower_db)               | `tower/floors`(층 CRUD + `POST /images?kind=BACKGROUND\|MASK\|NPC\|NPC_MOTION`·`POST /audio`(배경 음악)·`POST /{id}/pixel-art`), `tower/settings`(탑 전체 동시 접속 상한·NPC 노출 비율·자동 착석 지정 층), `tower`(방문객 신고·제재 `visitor-reports`·`visitor-sanctions`), `tower/floors/{floorId}/guide`(첫 방문 안내), `tower/floors/{floorId}/npcs`(NPC), `tower/npcs/{npcId}/entries`(NPC 입력 받기 수집함) |

@@ -14,6 +14,7 @@ import io.pinkspider.global.validation.KoreanTextNormalizer;
 import io.pinkspider.global.validation.NoProfanityValidator;
 import io.pinkspider.global.validation.ProfanityDetectionMode;
 import io.pinkspider.leveluptogethermvp.chatservice.application.ChatImageProperties;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.image.AvatarImageProperties;
 import io.pinkspider.leveluptogethermvp.gamificationservice.event.application.EventImageProperties;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.application.ShopItemImageProperties;
 import io.pinkspider.leveluptogethermvp.guildservice.application.GuildImageProperties;
@@ -165,6 +166,12 @@ public class ControllerTestConfig implements WebMvcConfigurer {
     @Bean
     public WidgetImageProperties widgetImageProperties() {
         return new WidgetImageProperties();
+    }
+
+    /** AvatarImageWebConfig(WebMvcConfigurer) 도 슬라이스에 올라온다 — 설정 빈을 같이 준다 */
+    @Bean
+    public AvatarImageProperties avatarImageProperties() {
+        return new AvatarImageProperties();
     }
 
     @Bean
