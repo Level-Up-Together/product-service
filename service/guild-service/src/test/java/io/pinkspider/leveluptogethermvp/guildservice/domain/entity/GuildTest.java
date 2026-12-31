@@ -2,10 +2,13 @@ package io.pinkspider.leveluptogethermvp.guildservice.domain.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildJoinType;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.enums.GuildVisibility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayName("Guild 엔티티 테스트")
 class GuildTest {
@@ -17,6 +20,35 @@ class GuildTest {
                 .masterId("master-1")
                 .categoryId(1L)
                 .build();
+    }
+
+    @Nested
+    @DisplayName("inviteLinkRequiresApproval — 초대 링크 참여가 마스터 승인을 거치는가")
+    class InviteLinkRequiresApprovalTest {
+
+        @ParameterizedTest(name = "{0} + {1} → {2}")
+        @CsvSource({
+            "PUBLIC, APPROVAL_REQUIRED, true",
+            "PUBLIC, OPEN, false",
+            // 비공개(초대 전용) 길드는 가입 방식 값과 상관없이 링크로 바로 가입된다
+            "PRIVATE, APPROVAL_REQUIRED, false",
+            "PRIVATE, OPEN, false",
+        })
+        @DisplayName("공개 길드이고 승인 가입일 때만 승인을 거친다")
+        void onlyPublicApprovalGuild(
+                GuildVisibility visibility, GuildJoinType joinType, boolean expected) {
+            Guild guild = guild();
+            guild.setVisibility(visibility);
+            guild.setJoinType(joinType);
+
+            assertThat(guild.inviteLinkRequiresApproval()).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("가입 방식을 정하지 않은 길드는 자유 가입(기본값)이라 승인을 거치지 않는다")
+        void defaultJoinTypeIsOpen() {
+            assertThat(guild().inviteLinkRequiresApproval()).isFalse();
+        }
     }
 
     @Nested

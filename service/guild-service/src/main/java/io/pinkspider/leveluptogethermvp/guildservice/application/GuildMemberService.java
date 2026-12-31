@@ -17,6 +17,7 @@ import io.pinkspider.global.translation.TitleNameUtils;
 import io.pinkspider.global.translation.enums.ContentType;
 import io.pinkspider.global.translation.event.TranslationInvalidatedEvent;
 import io.pinkspider.leveluptogethermvp.guildservice.application.exception.GuildCapacityException;
+import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildInviteJoinResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestDto;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildJoinRequestResponse;
 import io.pinkspider.leveluptogethermvp.guildservice.domain.dto.GuildMemberResponse;
@@ -144,11 +145,28 @@ public class GuildMemberService {
             throw new IllegalStateException("이미 가입 신청이 진행 중입니다.");
         }
 
+        GuildJoinRequest savedRequest =
+                createPendingJoinRequest(
+                        guild, userId, request != null ? request.getMessage() : null);
+
+        return GuildJoinRequestResponse.from(savedRequest);
+    }
+
+    /**
+     * 승인 대기(PENDING) 가입 신청을 저장하고 길드 마스터·부길드마스터에게 알린다.
+     *
+     * <p>가입 신청({@link #requestJoin} 의 승인 가입 가지)과 초대 링크 참여({@link #joinByInviteLink})가 함께 쓴다 — 두 길이
+     * 만든 신청은 같은 표의 같은 모양이고, 마스터는 같은 '가입 신청 관리'에서 승인·거절한다. 길드원 여부·정원·이미 대기 중인 신청은 부르는 쪽이 먼저 본다.
+     *
+     * @param message 신청 메시지 (초대 링크 참여는 null)
+     */
+    private GuildJoinRequest createPendingJoinRequest(Guild guild, String userId, String message) {
+        Long guildId = guild.getId();
         GuildJoinRequest joinRequest =
                 GuildJoinRequest.builder()
                         .guild(guild)
                         .requesterId(userId)
-                        .message(request != null ? request.getMessage() : null)
+                        .message(message)
                         .build();
 
         GuildJoinRequest savedRequest = joinRequestRepository.save(joinRequest);
@@ -168,7 +186,7 @@ public class GuildMemberService {
                             officerIds));
         }
 
-        return GuildJoinRequestResponse.from(savedRequest);
+        return savedRequest;
     }
 
     public Page<GuildJoinRequestResponse> getPendingJoinRequests(
@@ -614,10 +632,60 @@ public class GuildMemberService {
     }
 
     /**
-     * LUT-519: 초대 링크 합류 등에서 재사용하는 공통 멤버 추가.
+     * 초대 링크로 길드에 참여한다 — 길드 종류에 따라 바로 가입시키거나 승인 대기 신청을 만든다.
      *
-     * <p>승인/공개 여부를 따지지 않고(초대=승인) 활성 멤버로 추가한다. 이미 활성 멤버면 멱등하게 무시하고, 탈퇴/강퇴 이력이 있으면 재가입 처리한다. {@code
-     * GuildJoinedEvent} 를 발행해 업적·길드 고정 미션 자동 참여(LUT-518)가 이어지게 한다.
+     * <ul>
+     *   <li>공개 + 자유 가입, 비공개(초대 전용 — 가입 방식 값과 상관없이): {@link #addActiveMember} 로 바로 가입 → {@code
+     *       JOINED}
+     *   <li>공개 + 승인 가입({@link Guild#inviteLinkRequiresApproval()}): 가입시키지 않고 승인 대기 신청을 만든다 → {@code
+     *       PENDING}. 신청 저장과 마스터·부길드마스터 알림은 가입 신청({@link #requestJoin})과 같은 코드({@link
+     *       #createPendingJoinRequest})이고, 승인·거절도 같은 길({@link #approveJoinRequest}·{@link
+     *       #rejectJoinRequest})이다
+     * </ul>
+     *
+     * <p>다시 불러도 같다(멱등): 이미 길드원이면 어떤 길드든 {@code JOINED} 이고 신청을 만들지 않는다. 이미 대기 중인 신청이 있으면 새 신청도 알림도
+     * 만들지 않고 그 신청으로 {@code PENDING} 을 돌려준다({@link #requestJoin} 은 이때 오류를 낸다 — 그쪽 동작은 그대로다). 정원이 찼으면
+     * 새 신청을 만들지 않고 가입 신청과 같은 거절(400 {@code 040104})을 낸다 — 이미 대기 중인 신청은 정원이 찼어도 그대로 돌려준다(정원은 승인할 때
+     * 다시 본다).
+     *
+     * <p>예전에 탈퇴·추방된 사람은 길드원이 아니므로 승인 가입 길드에서는 다시 신청이 만들어지고(승인할 때 재가입 처리), 예전에 거절된 신청이 있어도 새 신청을 만든다
+     * — {@link #requestJoin} 과 같다.
+     *
+     * <p>예전에는 승인 가입 길드도 초대 링크로 바로 가입돼, 링크만 있으면 마스터 승인을 건너뛸 수 있었다(LUT-1027).
+     */
+    @Transactional(transactionManager = "guildTransactionManager")
+    public GuildInviteJoinResponse joinByInviteLink(Guild guild, String userId) {
+        Long guildId = guild.getId();
+        if (!guild.inviteLinkRequiresApproval()) {
+            addActiveMember(guild, userId); // 이미 길드원이면 아무것도 하지 않는다
+            return GuildInviteJoinResponse.joined(guildId);
+        }
+        if (isMember(guildId, userId)) {
+            return GuildInviteJoinResponse.joined(guildId);
+        }
+
+        // (길드, 신청자) 유니크 제약이 없어 대기 신청이 둘 이상일 수 있다 — 가장 먼저 만든 것을 돌려준다
+        Optional<GuildJoinRequest> pendingRequest =
+                joinRequestRepository.findFirstByGuildIdAndRequesterIdAndStatusOrderByIdAsc(
+                        guildId, userId, JoinRequestStatus.PENDING);
+        if (pendingRequest.isPresent()) {
+            return GuildInviteJoinResponse.pending(guildId, pendingRequest.get().getId());
+        }
+
+        int currentMembers = (int) guildMemberRepository.countActiveMembers(guildId);
+        if (currentMembers >= guild.getMaxMembers()) {
+            throw GuildCapacityException.guildFull();
+        }
+
+        GuildJoinRequest savedRequest = createPendingJoinRequest(guild, userId, null);
+        return GuildInviteJoinResponse.pending(guildId, savedRequest.getId());
+    }
+
+    /**
+     * LUT-519: 초대 링크 참여의 바로 가입 길({@link #joinByInviteLink})에서 쓰는 공통 멤버 추가.
+     *
+     * <p>승인/공개 여부를 따지지 않고 활성 멤버로 추가한다 — 승인을 거쳐야 하는 길드인지는 부르는 쪽이 먼저 가른다. 이미 활성 멤버면 멱등하게 무시하고, 탈퇴/강퇴
+     * 이력이 있으면 재가입 처리한다. {@code GuildJoinedEvent} 를 발행해 업적·길드 고정 미션 자동 참여(LUT-518)가 이어지게 한다.
      */
     @Transactional(transactionManager = "guildTransactionManager")
     public void addActiveMember(Guild guild, String userId) {

@@ -1075,7 +1075,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   400 `040103` 새 정원이 지금 활성 길드원 수보다 작음(`error.guild.extra_max_members.below_member_count`, `value{current_member_count, level_max_members, requested_max_members, min_extra_max_members}`). `040103` 은 늘리든 줄이든 같다 — 저장한 뒤에는 늘 "정원 ≥ 길드원 수"이고, 받아들이는 가장 작은 값은 `max(0, 길드원 수 − 레벨 정원)`.
   어드민 화면은 admin-service 가 넘겨준 문구를 그대로 보여 주므로 **숫자(범위·지금 길드원 수)를 문구 안에** 넣는다 — 인자는 문자열로 넘긴다(app `GuildExtraMaxMembersMessageTest` 가 5개 언어를 확인).
   이 핸들러는 `GuildException` 만 받는다 — 길드 서비스의 예전 오류는 지금처럼 플랫폼이 처리한다(`CustomException("404", …)` = 500, `IllegalStateException`·`IllegalArgumentException` = 400 `000710`). 길드 코드 `04` 의 가운데 두 자리 `01` = 정원.
-- **정원이 차서 가입·초대를 거절할 때는 400 `040104`** (`GuildCapacityException.guildFull()`, `error.guild.full`, `value` 없음): 사용자 API 여섯 곳 — 가입 신청·가입 승인·멤버 직접 초대(`GuildMemberService.requestJoin`·`approveJoinRequest`·`inviteMember`), 초대 발송·초대 수락(`GuildInvitationService.sendInvitation`·`acceptInvitation`), 초대 링크 합류(`GuildMemberService.addActiveMember`).
+- **정원이 차서 가입·초대를 거절할 때는 400 `040104`** (`GuildCapacityException.guildFull()`, `error.guild.full`, `value` 없음): 사용자 API 여섯 곳 — 가입 신청·가입 승인·멤버 직접 초대(`GuildMemberService.requestJoin`·`approveJoinRequest`·`inviteMember`), 초대 발송·초대 수락(`GuildInvitationService.sendInvitation`·`acceptInvitation`), 초대 링크 참여(`GuildMemberService.joinByInviteLink` — 바로 가입 `addActiveMember` 와 승인 대기 신청을 새로 만들 때 둘 다).
   문구는 요청 언어(`Accept-Language`, 5개 언어)이고 웹은 이 `message` 를 전역 오류 모달에 그대로 띄운다. 예전엔 한국어 문구를 박은 `IllegalStateException` 이라 플랫폼이 그 문구를 그대로 내보냈고(400 `000710`, MessageSource 를 거치지 않는다) 다른 언어 화면에도 한국어가 보였다(LUT-1005) — 상태 코드 400 과 한국어 문구는 예전 그대로다.
   **400 인 것은 guildservice 패키지 컨트롤러에서 나갈 때뿐이다**(핸들러가 그 패키지 한정) — 지금 이 여섯 메서드를 부르는 곳은 길드 컨트롤러 셋(`GuildController`·`GuildInvitationController`·`GuildInviteLinkController`)뿐이고, 다른 패키지(BFF 등)의 컨트롤러가 부르게 되면 플랫폼이 500 으로 낸다. 길드 서비스의 다른 한국어 고정 문구(`IllegalStateException`·`IllegalArgumentException`)는 그대로 남아 있다 — 옮길 때는 이 예외처럼 `GuildException` 을 상속하고 5개 번들에 키를 넣는다.
   슬라이스 테스트(service)에는 문구 번들이 없어(`i18n` 은 app 모듈, `MessageConfig` 는 `@WebMvcTest` 에 안 올라온다) `GuildErrorMessageTestConfig` 가 같은 키의 문구를 따로 넣어 "요청 언어 문구가 나가는 길"만 보고, 실제 번들의 5개 언어 문구는 app `GuildFullMessageTest` 가 본다.
@@ -1083,6 +1083,23 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   `@DynamicUpdate` 가 없으면 경험치 적립이 어드민이 방금 정한 추가 정원을 0 으로 되돌리고, 반대로 어드민 저장이 그사이 적립된 경험치를 지운다(오류 없음 — 추가 정원을 만들며 테스트로 확인했다, LUT-962. app `GuildExtraMaxMembersConcurrentWriteIntegrationTest` 가 두 방향을 막는다). `UserStats` 와 같은 까닭이다.
   남는 경우: 레벨이 오르는 적립과 어드민 저장이 겹치면 둘 다 `max_members` 를 써서 정원이 한쪽 계산으로 남을 수 있다 — 그 뒤의 경험치 적립이 정원을 다시 계산할 때(위 ②) 맞춰진다.
 - 통합 테스트 app `GuildExtraMaxMembersFlowIntegrationTest`(H2 — 추가 정원 저장 → 가입이 열림 → 길드원 수보다 작은 값 거절 → 경험치 적립 뒤에도 유지).
+
+## 길드 초대 링크 — 승인 가입 길드는 승인 대기 (`guildservice/application/GuildInviteLinkService`)
+
+엔드포인트 표·응답 상세: [`docs/FEATURES.md`](docs/FEATURES.md) "초대 링크" 절.
+
+- **링크로 참여했을 때 바로 가입되는지는 길드 종류로 갈린다** — 판정은 한 곳 `Guild.inviteLinkRequiresApproval()` = 공개 길드이고 승인 가입(`APPROVAL_REQUIRED`).
+  공개 + 자유 가입 길드와 **비공개 길드(초대 전용 — 가입 방식 값과 상관없이)는 바로 가입**되고, 공개 + 승인 가입 길드는 가입시키지 않고 승인 대기 신청을 만든다(마스터·부길드마스터에게 가입 신청 알림 → 승인하면 가입).
+  예전에는 어떤 길드든 링크로 바로 가입됐다 — 승인 가입 길드도 링크만 있으면 마스터 승인을 건너뛸 수 있었다(LUT-1027). **초대 링크에 응답·화면을 더할 때 "승인을 거치는가"를 따로 계산하지 말고 이 메서드를 쓸 것.**
+- **응답** (웹과 약속한 이름 — 바꾸지 않는다, 모두 추가 필드): 참여 `POST /api/v1/guild-invite-links/{code}/join` 의 `value{guild_id, status, join_request_id}` — `status` 는 `JOINED`(바로 가입됐거나 이미 길드원)·`PENDING`(승인 대기)이고 **늘 싣는다**(`GuildInviteJoinResponse` 생성자가 null 을 받지 않는다), `join_request_id` 는 `PENDING` 일 때만.
+  미리보기 `GET /api/v1/guild-invite-links/{code}` 의 `requires_approval`(길드 기준 — 누가 봐도 같다)·`join_request_pending`(승인을 거치는 길드에서 로그인한 내가 대기 중인가 — 비로그인·길드원은 false, 바로 가입되는 길드는 옛 대기 신청이 남아 있어도 false), 발급 `GET /api/v1/guilds/{guildId}/invite-link` 의 `requires_approval`. 세 값 모두 false 여도 키가 있다.
+- **다시 눌러도 같다**: 이미 길드원이면 어떤 길드든 `JOINED`(신청을 만들지 않는다). 이미 대기 중인 신청이 있으면 새 신청도 알림도 만들지 않고 그 신청으로 `PENDING` — 가입 신청 API(`requestJoin`)가 이때 내는 오류("이미 가입 신청이 진행 중입니다")와 다르다(그쪽은 그대로다).
+  정원이 차 있으면 새 신청을 만들지 않고 400 `040104`. 이미 낸 대기 신청은 정원이 찬 뒤에도 그대로 돌려준다(정원은 승인할 때 다시 본다).
+- **신청 저장·알림은 가입 신청과 같은 코드**(`GuildMemberService.createPendingJoinRequest` — `requestJoin` 의 승인 가입 가지와 `joinByInviteLink` 가 함께 쓴다, 링크 쪽은 메시지 없음). 승인·거절도 기존 길(`approveJoinRequest`·`rejectJoinRequest`)이라 마스터 화면에는 구분 없이 보인다.
+  **가입 신청을 만드는 새 길을 더하면 이 메서드를 쓸 것** — 따로 저장하면 알림·승인 처리가 갈라진다.
+- ⚠ **`guild_join_request` 에는 (길드, 신청자) 유니크 제약이 없다** — 같은 사람의 요청 두 개가 동시에 오면 "대기 신청이 있는가"를 둘 다 없다고 읽고 두 줄을 만들 수 있다(가입 신청 API 도 같다).
+  그래서 대기 신청을 다시 돌려주는 조회는 한 건을 기대하는 `findByGuildIdAndRequesterIdAndStatus`(두 줄이면 예외)가 아니라 `findFirst…OrderByIdAsc` 다. 두 줄 중 하나를 승인한 뒤 남은 줄을 또 승인하면 멤버 유니크 제약에 걸린다(`approveJoinRequest` 는 이미 길드원인 신청자를 가리지 않는다).
+- 통합 테스트 app `GuildInviteLinkApprovalFlowIntegrationTest`(H2 — 참여 → 대기 신청 1행 → 다시 참여해도 1행·알림 1번 → 승인 → 길드원, 거절 뒤 재신청, 탈퇴·추방 이력, 정원, 바로 가입 길드).
 
 ## 길드 홈 목록 순서 · 활동 표시
 
