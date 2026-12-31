@@ -41,6 +41,7 @@ public class AvatarPartAdminService {
     private final AvatarPartRepository partRepository;
     private final AvatarImageStorageService imageStorage;
     private final AvatarStoredFileCleaner fileCleaner;
+    private final AvatarLayerBoundsMeasurer boundsMeasurer;
 
     /** 목록 — 부위·판매 상태로 거르고 이름(5개 언어, 대소문자 무시)으로 찾는다. 정렬은 부위 → 정렬 순서 → ID */
     @Transactional(readOnly = true, transactionManager = "gamificationTransactionManager")
@@ -85,6 +86,7 @@ public class AvatarPartAdminService {
                 request.requiredLevel(),
                 request.acquireLevel());
         part.replaceLayers(layers);
+        boundsMeasurer.fillMissing(part);
 
         // 바로 flush 해 그림 행의 ID·생성 시각이 응답에 실리게 한다
         partRepository.saveAndFlush(part);
@@ -133,6 +135,8 @@ public class AvatarPartAdminService {
             part.changeSortOrder(request.sortOrder());
         }
         part.replaceLayers(layers);
+        // 새로 들어오거나 주소가 바뀐 그림(범위가 비어 있는 그림)의 보이는 범위를 잰다 — 못 재도 저장은 한다
+        boundsMeasurer.fillMissing(part);
         // 바로 flush 해 새 그림 행의 ID·수정 시각이 응답에 실리게 한다
         partRepository.saveAndFlush(part);
 

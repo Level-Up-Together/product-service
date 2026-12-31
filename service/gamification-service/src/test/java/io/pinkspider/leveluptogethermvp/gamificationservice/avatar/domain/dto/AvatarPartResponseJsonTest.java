@@ -44,7 +44,10 @@ class AvatarPartResponseJsonTest {
                         "layer_position",
                         "z_order",
                         "tint",
-                        "image_url");
+                        "image_url",
+                        "content_bounds");
+        // 보이는 범위를 재지 못한 그림 — 키는 있고 값이 null 이다
+        assertThat(body.get("content_bounds").isNull()).isTrue();
         assertThat(body.get("layer_position").asText()).isEqualTo("BODY");
         assertThat(body.get("z_order").asInt()).isEqualTo(30);
         assertThat(body.get("tint").asText()).isEqualTo("SKIN");

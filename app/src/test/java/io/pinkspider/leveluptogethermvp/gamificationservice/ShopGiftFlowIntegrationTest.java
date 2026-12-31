@@ -8,6 +8,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.TitleRarity;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.AvatarPurchaseService;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPurchaseResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart.AvatarPartTexts;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarAcquireType;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSaleStatus;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums.AvatarSlot;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructure.AvatarPartRepository;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondRefundService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application.DiamondService;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.DiamondRefundResponse;
@@ -87,6 +95,8 @@ class ShopGiftFlowIntegrationTest {
     @Autowired private ShopGiftRestrictionAdminService restrictionAdminService;
     @Autowired private DiamondRefundService refundService;
     @Autowired private DiamondService diamondService;
+    @Autowired private AvatarPurchaseService avatarPurchaseService;
+    @Autowired private AvatarPartRepository avatarPartRepository;
 
     @Autowired private ShopGiftRepository giftRepository;
     @Autowired private ShopGiftFundingRepository fundingRepository;
@@ -448,6 +458,39 @@ class ShopGiftFlowIntegrationTest {
                         tuple(
                                 ShopGiftRestrictionAction.RESTRICT,
                                 ShopGiftRestrictionSource.AUTO_REFUND));
+    }
+
+    @Test
+    @DisplayName("아바타 상점 구매에 쓴 핑크도 쓴 핑크로 센다 — 그 뒤 선물의 핑크 출처가 그만큼 뒤로 밀린다")
+    void avatarPurchasePinkCountsTowardGiftFunding() {
+        // 블루 50 · 핑크 50, 이미 쓴 핑크 50(1번 결제 60개 중 50)
+        AvatarPart hoodie =
+                AvatarPart.builder()
+                        .slot(AvatarSlot.TOP)
+                        .saleStatus(AvatarSaleStatus.ON_SALE)
+                        .sortOrder(0)
+                        .build();
+        hoodie.changeTexts(
+                new AvatarPartTexts(
+                        "lut887 후드", null, null, null, null, null, null, null, null, null));
+        hoodie.changeAcquire(AvatarAcquireType.PURCHASE, 60, null, null);
+        Long hoodieId = avatarPartRepository.saveAndFlush(hoodie).getId();
+
+        // 아바타 부위(60): 블루 50 을 먼저 다 쓰고 핑크 10
+        AvatarPurchaseResponse bought = avatarPurchaseService.purchasePart(SENDER, hoodieId, null);
+        assertThat(bought.blueSpent()).isEqualTo(50);
+        assertThat(bought.pinkSpent()).isEqualTo(10);
+        assertThat(diamondService.getSpentPinkTotal(SENDER)).isEqualTo(60L);
+
+        // 선물 30: 쓴 핑크가 60 이라 이번 30 은 [60,90) — 1번 결제(60개)는 다 썼고 전부 2번 결제에서 나온다.
+        // 아바타 구매의 핑크를 세지 않으면 [50,80) 이 되어 1번 결제 10 + 2번 결제 20 으로 어긋난다
+        ShopGiftSendResponse gift =
+                giftService.send(SENDER, new ShopGiftSendRequest(wingsId, FRIEND_A, null), null);
+        assertThat(gift.pinkSpent()).isEqualTo(30);
+        assertThat(gift.blueBalance()).isZero();
+        assertThat(gift.pinkBalance()).isEqualTo(10);
+        assertThat(fundingOf(gift.giftId())).containsExactly(tuple(secondPurchaseId, 30));
+        assertThat(diamondService.getSpentPinkTotal(SENDER)).isEqualTo(90L);
     }
 
     @Test

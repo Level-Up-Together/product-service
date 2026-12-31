@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.
 import io.pinkspider.global.config.s3.S3ImageProperties;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarException;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Primary;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 /**
@@ -68,6 +70,27 @@ public class S3AvatarImageStorageService implements AvatarImageStorageService {
             log.info("아바타 그림 S3 삭제: key={}", key);
         } catch (RuntimeException e) {
             log.warn("아바타 그림 S3 삭제 실패: key={}", key, e);
+        }
+    }
+
+    @Override
+    public Optional<byte[]> read(String url) {
+        if (!isOwned(url)) {
+            log.warn("아바타 그림 S3 읽기 대상 아님: {}", url);
+            return Optional.empty();
+        }
+        String key = KEY_PREFIX + url.substring(ownedPrefix().length());
+        try {
+            return Optional.of(
+                    s3Client.getObjectAsBytes(
+                                    GetObjectRequest.builder()
+                                            .bucket(s3Properties.getBucket())
+                                            .key(key)
+                                            .build())
+                            .asByteArray());
+        } catch (RuntimeException e) {
+            log.warn("아바타 그림 S3 읽기 실패: key={}", key, e);
+            return Optional.empty();
         }
     }
 

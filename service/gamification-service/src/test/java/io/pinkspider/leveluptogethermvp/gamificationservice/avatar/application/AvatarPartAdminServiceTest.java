@@ -60,6 +60,7 @@ class AvatarPartAdminServiceTest {
     @Mock private AvatarPartRepository partRepository;
     @Mock private AvatarImageStorageService imageStorage;
     @Mock private AvatarStoredFileCleaner fileCleaner;
+    @Mock private AvatarLayerBoundsMeasurer boundsMeasurer;
     @InjectMocks private AvatarPartAdminService service;
 
     @BeforeEach

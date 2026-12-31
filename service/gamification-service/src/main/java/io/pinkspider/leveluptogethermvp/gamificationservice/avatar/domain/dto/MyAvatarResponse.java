@@ -17,6 +17,7 @@ import java.util.Map;
  *       표시·저장과는 상관없다.
  *   <li>{@code configured} — 성별을 고르고 저장한 적이 있는가. false 면 {@code gender}·{@code skin_color}·{@code
  *       render} 는 null, {@code version} 은 0, {@code slots} 는 빈 배열이다.
+ *   <li>{@code skin_color} — 만든 아바타에 입힐 피부색. 색을 고르지 않고 저장했으면 색 목록의 첫 색으로 채워서 준다(색 목록이 비었으면 null).
  *   <li>{@code slots} — 저장한 그대로. {@code render} — 그것을 그릴 그림 목록(고르지 않은 몸·머리카락은 기본 제공 부위로 채운다).
  *   <li>{@code parts} — 내가 입을 수 있는 부위 전부. {@code defaults} — 성별별 기본 구성. {@code palettes} — 고를 수 있는
  *       색.

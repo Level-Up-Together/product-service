@@ -31,6 +31,10 @@ public interface AvatarPaletteRepository extends JpaRepository<AvatarPalette, Lo
     List<AvatarPalette> findByPaletteTypeForUpdate(
             @Param("paletteType") AvatarPaletteType paletteType);
 
+    /** 그 종류의 첫 색(보이는 순서) — 색을 고르지 않은 아바타에 입히는 색. 색 목록이 비었으면 없다 */
+    Optional<AvatarPalette> findFirstByPaletteTypeOrderBySortOrderAscIdAsc(
+            AvatarPaletteType paletteType);
+
     /**
      * 유저가 고른 색을 <b>함께 쓰는 잠금</b>으로 읽는다 — 그 색을 지우는 어드민 저장({@link #findByPaletteTypeForUpdate})과 차례를
      * 맞춘다. 어드민이 먼저면 이 조회가 기다렸다가 "없는 색"으로 답하고, 유저가 먼저면 어드민이 기다렸다가 "쓰는 색"으로 거절한다. 잠그지 않으면 검사와 저장 사이에

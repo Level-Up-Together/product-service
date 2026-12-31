@@ -609,6 +609,8 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
 - **저장** `PUT /api/v1/avatar/me` — 성별·피부색·입을 부위를 통째로 저장(상의·하의 필수), 저장할 때마다 `version` +1
 - **남의 아바타** `GET /api/v1/avatars/{userId}` — **비로그인 열람 허용**. 그릴 것만 준다. 아바타가 없는 유저·내가 차단한 유저는 `configured: false`
 - **`available`** — 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 true. 그 전에는 웹이 아바타 입구를 보여 주지 않는다
+- **아바타 상점** `GET /api/v1/avatar/catalog` — **비로그인 열람 허용**. 판매 중인 부위 + 내가 가진 부위, 부위마다 가졌는가·잠겼는가·살 수 있는가
+- **부위 구매** `POST /api/v1/avatar/parts/{partId}/purchase` — 블루 다이아 먼저, 모자란 만큼 핑크. `Idempotency-Key` 로 한 번만 결제, 구매 알림 `AVATAR_PART_PURCHASED`
 - **어드민 연동** — `/api/internal/avatar/parts`(부위·그림 등록), `/api/internal/avatar/palettes`(색 목록)
 - 상세: [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타"
 

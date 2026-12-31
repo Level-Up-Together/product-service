@@ -15,7 +15,11 @@ public enum DiamondType {
     SUBSCRIPTION("구독 스티펜드"),
     // LUT-887: 선물에 쓴 핑크 다이아. SHOP 과 나누는 이유 — 어드민 구매 이력이 SHOP 행으로 만들어져 선물이
     // "보낸 사람의 구매" 로 보이게 된다. source_id = 선물한 상점 아이템 ID, amount = pink_amount = -가격
-    GIFT("선물 사용");
+    GIFT("선물 사용"),
+    // 아바타 상점에서 쓴 다이아(블루 먼저, 모자란 만큼 핑크). SHOP 과 나누는 이유 — 어드민 아이템 구매 이력이 SHOP 행의
+    // source_id 를 프로필 꾸미기 아이템(shop_item) ID 로 읽는다. source_id = 아바타 구매 기록(avatar_purchase) ID,
+    // amount = -가격, pink_amount = -핑크에서 나간 양
+    AVATAR_SHOP("아바타 상점 사용");
 
     private final String description;
 }

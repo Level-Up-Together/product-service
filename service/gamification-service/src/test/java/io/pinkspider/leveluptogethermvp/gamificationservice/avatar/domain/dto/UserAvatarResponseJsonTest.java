@@ -88,7 +88,8 @@ class UserAvatarResponseJsonTest {
                                 AvatarLayerPosition.BODY,
                                 30,
                                 "https://cdn/avatar/part/body.png",
-                                AvatarLayerTint.SKIN),
+                                AvatarLayerTint.SKIN,
+                                new AvatarContentBounds(120, 40, 270, 294)),
                         new AvatarRenderLayerResponse(
                                 12L,
                                 AvatarSlot.TOP,
@@ -179,7 +180,20 @@ class UserAvatarResponseJsonTest {
         assertThat(bodyLayer.fieldNames())
                 .toIterable()
                 .containsExactly(
-                        "part_id", "slot", "layer_position", "z_order", "image_url", "tint");
+                        "part_id",
+                        "slot",
+                        "layer_position",
+                        "z_order",
+                        "image_url",
+                        "tint",
+                        "content_bounds");
+        // 보이는 범위 — 재 둔 그림은 네 값, 재지 못한 그림은 null 인데 키는 늘 있다
+        assertThat(bodyLayer.get("content_bounds").fieldNames())
+                .toIterable()
+                .containsExactly("left", "top", "right", "bottom");
+        assertThat(bodyLayer.get("content_bounds").get("right").asInt()).isEqualTo(270);
+        assertThat(body.get("render").get("front").get(1).has("content_bounds")).isTrue();
+        assertThat(body.get("render").get("front").get(1).get("content_bounds").isNull()).isTrue();
         assertThat(bodyLayer.get("tint").asText()).isEqualTo("SKIN");
         JsonNode topLayer = body.get("render").get("front").get(1);
         assertThat(topLayer.has("tint")).isTrue();
@@ -199,7 +213,14 @@ class UserAvatarResponseJsonTest {
         assertThat(part.get("layers").get(0).fieldNames())
                 .toIterable()
                 .containsExactly(
-                        "gender", "direction", "layer_position", "z_order", "image_url", "tint");
+                        "gender",
+                        "direction",
+                        "layer_position",
+                        "z_order",
+                        "image_url",
+                        "tint",
+                        "content_bounds");
+        assertThat(part.get("layers").get(0).get("content_bounds").isNull()).isTrue();
         assertThat(part.get("layers").get(0).get("tint").isNull()).isTrue();
         assertThat(body.get("defaults").get("FEMALE").get(0).fieldNames())
                 .toIterable()

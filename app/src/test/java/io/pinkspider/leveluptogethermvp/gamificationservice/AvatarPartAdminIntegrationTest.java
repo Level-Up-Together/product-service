@@ -15,6 +15,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.A
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarException;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.image.AvatarImageProperties;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarContentBounds;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPartImageUploadResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPartImageUploadResponse.ContentBounds;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarPartLayerRequest;
@@ -125,13 +126,18 @@ class AvatarPartAdminIntegrationTest {
     }
 
     private String upload() {
+        return upload(120, 40, 270, 294);
+    }
+
+    /** (left, top)~(right, bottom) 을 칠한 그림을 올린다 */
+    private String upload(int left, int top, int right, int bottom) {
         AvatarPartImageUploadResponse uploaded =
                 imageService.upload(
                         new MockMultipartFile(
                                 "file",
                                 "part.png",
                                 "image/png",
-                                png(CANVAS_WIDTH, CANVAS_HEIGHT, 120, 40, 270, 294)));
+                                png(CANVAS_WIDTH, CANVAS_HEIGHT, left, top, right, bottom)));
         uploadedUrls.add(uploaded.url());
         return uploaded.url();
     }
@@ -229,6 +235,122 @@ class AvatarPartAdminIntegrationTest {
                             caught[0] = e;
                         });
         return caught[0];
+    }
+
+    // ---------- 그림의 보이는 범위 ----------
+
+    private static AvatarPartLayerResponse layerOf(
+            AvatarPartResponse part, AvatarDirection direction) {
+        return part.layers().stream()
+                .filter(layer -> layer.direction() == direction)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    @DisplayName("그림의 보이는 범위 — 저장할 때 저장소의 파일을 읽어 채우고, 주소가 그대로면 다시 읽지 않고, 주소가 바뀐 그림만 다시 잰다")
+    void contentBounds() throws IOException {
+        String hatFront = upload(150, 8, 240, 60);
+        String hatSide = upload(160, 10, 230, 58);
+        AvatarPartRequest request =
+                request(
+                        AvatarSlot.HAT,
+                        MARK + "-bounds 모자",
+                        "Bounds hat",
+                        AvatarAcquireType.DEFAULT,
+                        null,
+                        null,
+                        0,
+                        List.of(
+                                layer(
+                                        AvatarGender.UNISEX,
+                                        AvatarDirection.FRONT,
+                                        AvatarLayerPosition.HAT,
+                                        hatFront),
+                                layer(
+                                        AvatarGender.UNISEX,
+                                        AvatarDirection.SIDE,
+                                        AvatarLayerPosition.HAT,
+                                        hatSide)));
+
+        // 등록 — 그림마다 범위가 채워진다(그림 올리기가 준 값과 같다)
+        AvatarPartResponse created = create(request);
+        assertThat(layerOf(created, AvatarDirection.FRONT).contentBounds())
+                .isEqualTo(new AvatarContentBounds(150, 8, 240, 60));
+        assertThat(layerOf(created, AvatarDirection.SIDE).contentBounds())
+                .isEqualTo(new AvatarContentBounds(160, 10, 230, 58));
+        assertThat(layerOf(service.get(created.id()), AvatarDirection.FRONT).contentBounds())
+                .isEqualTo(new AvatarContentBounds(150, 8, 240, 60));
+
+        // 주소가 그대로면 다시 읽지 않는다 — 파일을 지워도 재 둔 범위가 남는다
+        Files.delete(fileOf(hatFront));
+        AvatarPartResponse unchanged = service.update(created.id(), request);
+        assertThat(layerOf(unchanged, AvatarDirection.FRONT).contentBounds())
+                .isEqualTo(new AvatarContentBounds(150, 8, 240, 60));
+
+        // 옆모습 그림만 바꾼다 — 그 그림만 다시 잰다
+        String newSide = upload(100, 20, 200, 90);
+        AvatarPartResponse changed =
+                service.update(
+                        created.id(),
+                        request(
+                                AvatarSlot.HAT,
+                                MARK + "-bounds 모자",
+                                "Bounds hat",
+                                AvatarAcquireType.DEFAULT,
+                                null,
+                                null,
+                                0,
+                                List.of(
+                                        layer(
+                                                AvatarGender.UNISEX,
+                                                AvatarDirection.FRONT,
+                                                AvatarLayerPosition.HAT,
+                                                hatFront),
+                                        layer(
+                                                AvatarGender.UNISEX,
+                                                AvatarDirection.SIDE,
+                                                AvatarLayerPosition.HAT,
+                                                newSide))));
+        assertThat(layerOf(changed, AvatarDirection.FRONT).contentBounds())
+                .isEqualTo(new AvatarContentBounds(150, 8, 240, 60));
+        assertThat(layerOf(changed, AvatarDirection.SIDE).contentBounds())
+                .isEqualTo(new AvatarContentBounds(100, 20, 200, 90));
+    }
+
+    @Test
+    @DisplayName("그림 파일을 읽지 못해도 아이템 저장은 성공한다 — 범위만 비고(null), 다음에 저장할 때 다시 잰다")
+    void contentBoundsUnreadable() throws IOException {
+        String url = upload(150, 8, 240, 60);
+        Path file = fileOf(url);
+        byte[] png = Files.readAllBytes(file);
+        Files.delete(file);
+        AvatarPartRequest request =
+                request(
+                        AvatarSlot.HAT,
+                        MARK + "-unreadable 모자",
+                        null,
+                        AvatarAcquireType.DEFAULT,
+                        null,
+                        null,
+                        0,
+                        List.of(
+                                layer(
+                                        AvatarGender.UNISEX,
+                                        AvatarDirection.FRONT,
+                                        AvatarLayerPosition.HAT,
+                                        url)));
+
+        AvatarPartResponse created = create(request);
+
+        assertThat(created.layers()).hasSize(1);
+        assertThat(created.layers().get(0).contentBounds()).isNull();
+
+        // 파일이 돌아온 뒤 같은 내용으로 다시 저장하면 비어 있던 범위가 채워진다
+        Files.write(file, png);
+        AvatarPartResponse saved = service.update(created.id(), request);
+        assertThat(saved.layers().get(0).contentBounds())
+                .isEqualTo(new AvatarContentBounds(150, 8, 240, 60));
     }
 
     // ---------- 목록 JPQL ----------

@@ -23,6 +23,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.U
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarError;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application.exception.AvatarException;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarCanvasResponse;
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarContentBounds;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarRenderLayerResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarRenderResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarSkinColorResponse;
@@ -111,7 +112,13 @@ class UserAvatarControllerTest {
                                 BOTTOM_URL,
                                 null),
                         new AvatarRenderLayerResponse(
-                                12L, AvatarSlot.TOP, AvatarLayerPosition.TOP, 90, TOP_URL, null));
+                                12L,
+                                AvatarSlot.TOP,
+                                AvatarLayerPosition.TOP,
+                                90,
+                                TOP_URL,
+                                null,
+                                new AvatarContentBounds(120, 96, 270, 190)));
         return new AvatarRenderResponse(front, front);
     }
 
@@ -162,7 +169,8 @@ class UserAvatarControllerTest {
                                                 AvatarLayerPosition.TOP,
                                                 90,
                                                 TOP_URL,
-                                                null)))),
+                                                null,
+                                                new AvatarContentBounds(120, 96, 270, 190))))),
                 defaults,
                 palettes);
     }
@@ -213,6 +221,28 @@ class UserAvatarControllerTest {
                         .description(
                                 "SKIN 이면 유저의 피부색을 곱하기(multiply)로 입히는 그림, 아니면 null — 키는 늘"
                                         + " 있다. 피부색이 없으면(skin_color null) 입히지 않는다")
+                        .optional(),
+                fieldWithPath(prefix + "[].content_bounds")
+                        .type(JsonFieldType.OBJECT)
+                        .description(
+                                "그 그림에서 보이는 픽셀이 있는 범위(캔버스 좌표, 양끝 포함) — 재지 못한 그림은"
+                                        + " null(캔버스 전체로 본다). 키는 늘 있다")
+                        .optional(),
+                fieldWithPath(prefix + "[].content_bounds.left")
+                        .type(JsonFieldType.NUMBER)
+                        .description("보이는 범위의 왼쪽 끝")
+                        .optional(),
+                fieldWithPath(prefix + "[].content_bounds.top")
+                        .type(JsonFieldType.NUMBER)
+                        .description("보이는 범위의 위쪽 끝")
+                        .optional(),
+                fieldWithPath(prefix + "[].content_bounds.right")
+                        .type(JsonFieldType.NUMBER)
+                        .description("보이는 범위의 오른쪽 끝(포함)")
+                        .optional(),
+                fieldWithPath(prefix + "[].content_bounds.bottom")
+                        .type(JsonFieldType.NUMBER)
+                        .description("보이는 범위의 아래쪽 끝(포함)")
                         .optional());
     }
 
@@ -232,7 +262,10 @@ class UserAvatarControllerTest {
         fields.add(
                 fieldWithPath("value.skin_color")
                         .type(JsonFieldType.OBJECT)
-                        .description("고른 피부색 — 고르지 않았으면 null(색을 입히지 않고 그린다)")
+                        .description(
+                                "입힐 피부색 — 고른 색. 만든 아바타가 색을 고르지 않았으면 색 목록의 첫 색으로"
+                                        + " 채워서 준다(저장된 값은 그대로). 색 목록이 비었거나 아바타를"
+                                        + " 만들지 않았으면 null")
                         .optional());
         fields.add(
                 fieldWithPath("value.skin_color.id")
@@ -345,6 +378,18 @@ class UserAvatarControllerTest {
                         .type(JsonFieldType.STRING)
                         .description("SKIN 또는 null (키는 늘 있다)")
                         .optional());
+        fields.add(
+                fieldWithPath("value.parts[].layers[].content_bounds")
+                        .type(JsonFieldType.OBJECT)
+                        .description("그 그림에서 보이는 픽셀의 범위 또는 null (키는 늘 있다)")
+                        .optional());
+        for (String side : List.of("left", "top", "right", "bottom")) {
+            fields.add(
+                    fieldWithPath("value.parts[].layers[].content_bounds." + side)
+                            .type(JsonFieldType.NUMBER)
+                            .description("보이는 범위의 " + side + " 끝(캔버스 좌표, 양끝 포함)")
+                            .optional());
+        }
         for (String gender : List.of("MALE", "FEMALE")) {
             fields.add(
                     fieldWithPath("value.defaults." + gender)
@@ -396,6 +441,17 @@ class UserAvatarControllerTest {
                 .andExpect(jsonPath("$.value.slots[0].part_id").value(12))
                 .andExpect(jsonPath("$.value.render.front[0].tint").value("SKIN"))
                 .andExpect(jsonPath("$.value.render.front[2].z_order").value(90))
+                // 보이는 범위 — 재 둔 그림은 값, 재지 못한 그림은 null 인데 키는 늘 있다
+                .andExpect(jsonPath("$.value.render.front[2].content_bounds.left").value(120))
+                .andExpect(jsonPath("$.value.render.front[2].content_bounds.bottom").value(190))
+                .andExpect(
+                        jsonPath(
+                                "$.value.render.front[0]",
+                                org.hamcrest.Matchers.hasKey("content_bounds")))
+                .andExpect(
+                        jsonPath("$.value.render.front[0].content_bounds")
+                                .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.value.parts[0].layers[0].content_bounds.top").value(96))
                 .andExpect(jsonPath("$.value.canvas.width").value(391))
                 .andExpect(jsonPath("$.value.parts[0].name").value("흰 티"))
                 .andExpect(jsonPath("$.value.defaults.MALE[0].part_id").value(1))

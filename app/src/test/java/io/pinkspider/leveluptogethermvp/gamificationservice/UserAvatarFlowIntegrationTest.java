@@ -608,7 +608,11 @@ class UserAvatarFlowIntegrationTest {
                 save(ME, "FEMALE", null, AvatarSlot.BOTTOM, bottom, AvatarSlot.TOP, otherTop);
 
         assertThat(second.version()).isEqualTo(2);
-        assertThat(second.skinColor()).isNull();
+        // 색을 고르지 않고 저장했다 — 저장된 값은 비어 있고, 응답에서만 색 목록의 첫 색으로 채운다
+        assertThat(userAvatarRepository.findById(ME).orElseThrow().getSkinPaletteId()).isNull();
+        assertThat(second.skinColor()).isEqualTo(new AvatarSkinColorResponse(skin[0], "#f6d7c3"));
+        assertThat(service.getPublic(null, ME).skinColor())
+                .isEqualTo(new AvatarSkinColorResponse(skin[0], "#f6d7c3"));
         assertThat(second.slots())
                 .containsExactly(
                         new AvatarSlotRef(AvatarSlot.TOP, otherTop),
@@ -1077,6 +1081,11 @@ class UserAvatarFlowIntegrationTest {
         assertThat(paletteAdminService.list().palettes().get(AvatarPaletteType.SKIN))
                 .extracting(AvatarPaletteColorResponse::inUseCount)
                 .containsExactly(2L);
+        // 색을 고르지 않은 유저는 응답에서 첫 색(지금은 남은 색 하나)으로 채워지지만 쓰는 유저로 세지 않는다
+        assertThat(service.getMine(OTHER, "ko").skinColor())
+                .isEqualTo(new AvatarSkinColorResponse(skin[2], "#8d5a3c"));
+        assertThat(service.getPublic(null, OTHER).skinColor())
+                .isEqualTo(new AvatarSkinColorResponse(skin[2], "#8d5a3c"));
         // 지워진 색은 고를 수 없다
         rejected(
                 AvatarError.ME_SKIN_COLOR_NOT_FOUND,

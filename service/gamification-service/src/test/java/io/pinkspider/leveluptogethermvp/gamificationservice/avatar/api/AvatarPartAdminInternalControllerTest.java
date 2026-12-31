@@ -252,6 +252,28 @@ class AvatarPartAdminInternalControllerTest {
             fieldWithPath(prefix + "layers[].image_url")
                     .type(JsonFieldType.STRING)
                     .description("그림 주소(캔버스 전체 크기의 투명 배경 PNG)"),
+            fieldWithPath(prefix + "layers[].content_bounds")
+                    .type(JsonFieldType.OBJECT)
+                    .description(
+                            "그 그림에서 보이는 픽셀이 있는 범위(캔버스 좌표, 양끝 포함) — 목록 칸에 그 부위만 잘라 크게 보여 주는 데 쓴다. 재지"
+                                    + " 못한 그림은 null(캔버스 전체로 본다). 키는 늘 있다")
+                    .optional(),
+            fieldWithPath(prefix + "layers[].content_bounds.left")
+                    .type(JsonFieldType.NUMBER)
+                    .description("보이는 범위의 왼쪽 끝")
+                    .optional(),
+            fieldWithPath(prefix + "layers[].content_bounds.top")
+                    .type(JsonFieldType.NUMBER)
+                    .description("보이는 범위의 위쪽 끝")
+                    .optional(),
+            fieldWithPath(prefix + "layers[].content_bounds.right")
+                    .type(JsonFieldType.NUMBER)
+                    .description("보이는 범위의 오른쪽 끝(포함)")
+                    .optional(),
+            fieldWithPath(prefix + "layers[].content_bounds.bottom")
+                    .type(JsonFieldType.NUMBER)
+                    .description("보이는 범위의 아래쪽 끝(포함)")
+                    .optional(),
             fieldWithPath(prefix + "created_at")
                     .type(JsonFieldType.STRING)
                     .description("생성 일시(UTC)"),

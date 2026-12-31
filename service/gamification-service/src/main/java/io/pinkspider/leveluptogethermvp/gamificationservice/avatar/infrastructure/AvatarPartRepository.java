@@ -71,9 +71,31 @@ public interface AvatarPartRepository extends JpaRepository<AvatarPart, Long> {
                     + ") OR p.id IN :partIds")
     List<AvatarPart> findWearableWithLayers(@Param("partIds") Collection<Long> partIds);
 
+    /**
+     * 상점 목록에 쓸 부위를 그림과 함께 한 번에 읽는다 — <b>판매 중인 부위 전부</b>(기본 제공·레벨 획득·다이아 구매) + 기본 제공 부위(판매가 끝났어도 —
+     * 모든 유저가 가진 것으로 본다) + {@code partIds}(유저가 가진 부위 — 판매가 끝났어도). 준비 중인 부위는 유저가 가질 수 없어 오지 않는다.
+     * 부위·순서로 거르고 줄 세우는 것은 부르는 쪽이 한다(성별별 기본 구성은 모든 부위로 정해야 한다).
+     *
+     * @param partIds 비어 있으면 안 된다({@code IN ()} 은 오류다) — 없으면 어느 부위의 ID 도 아닌 값을 넘긴다
+     */
+    @Query(
+            "SELECT DISTINCT p FROM AvatarPart p LEFT JOIN FETCH p.layers"
+                    + " WHERE p.saleStatus = "
+                    + STATUS_ON_SALE
+                    + " OR (p.acquireType = "
+                    + ACQUIRE_DEFAULT
+                    + " AND p.saleStatus <> "
+                    + STATUS_DRAFT
+                    + ") OR p.id IN :partIds")
+    List<AvatarPart> findCatalogWithLayers(@Param("partIds") Collection<Long> partIds);
+
     String ACQUIRE_DEFAULT =
             "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"
                     + ".AvatarAcquireType.DEFAULT";
+
+    String STATUS_ON_SALE =
+            "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"
+                    + ".AvatarSaleStatus.ON_SALE";
 
     String STATUS_DRAFT =
             "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"

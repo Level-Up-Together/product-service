@@ -40,6 +40,8 @@
 | UserItemService·ItemGrantAdminService·ShopGiftRevokeService | `ItemEquippedEvent` | `HomeCacheEvictListener` | 아이템 장착/해제(+장착 중 아이템 관리자 회수·선물 회수 LUT-887) 시 MVP·시즌 캐시 무효화 (LUT-427) |
 | UserItemService·ItemGrantAdminService·ShopGiftRevokeService | `ItemEquippedEvent` | `TowerAvatarChangeListener.onItemEquipped` (tower) | 탑에 있으면 아바타(장착 아이템)를 다시 채우고 같은 방에 `ENTER`. `fallbackExecution = true` (LUT-737) |
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |
+| AvatarPurchaseTxService      | `AvatarPartPurchasedEvent`         | `NotificationEventListener`          | 아바타 상점 구매 알림 `AVATAR_PART_PURCHASED` — 받는 사람 언어의 이름, `referenceId` = 구매 기록 ID, 누르면 받는 사람 프로필의 내 아바타 탭(`/profile/{userId}?tab=avatar`) |
+| (아직 없음 — 레벨 보상이 낸다) | `AvatarPartGrantedEvent`           | `NotificationEventListener`          | 사지 않고 받은 아바타 부위 알림 `AVATAR_PART_GRANTED` — `referenceId` = 부위 ID, 리스너는 `fallbackExecution` |
 | SeasonRewardProcessorService | `SeasonRewardItemGrantedEvent`     | `NotificationEventListener`          | 시즌 보상 아이템 알림 `SEASON_REWARD_ITEM` — 신규 지급 시에만 (LUT-410) |
 | ItemGrantAdminService        | `ItemGrantedByAdminEvent`          | `NotificationEventListener`          | 관리자 수동 지급 알림 `ITEM_GRANTED` (LUT-472)        |
 | ShopGiftTxService            | `ShopGiftReceivedEvent`            | `NotificationEventListener`          | 선물 도착 알림 `GIFT_RECEIVED` — 받는 사람에게, referenceId = 선물 ID, 보낸 사람 닉네임·수신자 locale 아이템명·메시지 (LUT-887) |

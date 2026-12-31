@@ -564,7 +564,7 @@ DELETE /api/v1/guild-invitations/{id}               - 초대 취소 (마스터/�
 /api/v1/tower/floors, /tower/floors/*/instances, /tower/instances/*/presence, /tower/instances/*/mission-translations,
 /tower/instances/*/chat, /tower/chat/reactions, /tower/queue/*, /tower/npcs/*/entries/random (LUT-629·631·633·701·738·760)
 /api/v1/support/inquiries/types (비로그인 문의 접수 폼)
-/api/v1/avatars/{userId} (남의 아바타 — 그릴 것만)
+/api/v1/avatars/{userId} (남의 아바타 — 그릴 것만), /api/v1/avatar/catalog (아바타 상점 목록 — 구경만)
 ```
 
 GET 이 아닌 비로그인 허용(방문객이 쓰는 탑·NPC 쪽지·채팅 묶음 번역, 고객 문의 접수):
@@ -586,7 +586,7 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 ## 내 아바타 — `gamificationservice/avatar` (`UserAvatarService`)
 
 몸이 있는 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 표가 다르다. 부위(`avatar_part`)와 색 목록(`avatar_palette`)은 어드민이 등록하고(`docs/INTERNAL_API.md` "아바타 아이템"·"아바타 색 목록"), 유저는 성별·피부색·입을 부위를 골라 저장한다.
-부위를 사거나 레벨로 얻는 길은 아직 없다 — 지금 입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다.
+입을 수 있는 것은 기본 제공 부위(모든 유저가 가진 것으로 본다)와 보유 행(`user_avatar_part`)이 있는 부위다. 다이아로 사는 길은 아래 "아바타 상점"이고, 레벨로 받는 길과 묶음(한 벌) 판매는 아직 없다.
 
 | API | 인증 | 하는 일 |
 |---|---|---|
@@ -632,12 +632,13 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 |---|---|
 | `available` | **새로 만들 수 있는가** — 남·녀 각각의 기본 구성에 몸·상의·하의가 모두 있다. 어드민이 기본 부위를 등록하기 전에는 false 이고 웹이 아바타 입구를 보여 주지 않는다. 이미 만든 아바타의 표시·저장과는 상관없다(false 여도 `configured`·`slots`·`render` 는 저장된 상태 그대로) |
 | `configured` | 저장한 적이 있는가. false 면 `gender`·`skin_color`·`render` 는 null, `version` 0, `slots` `[]` |
-| `skin_color` | 고른 피부색 `{id, color}`. 고르지 않았거나 그 색이 색 목록에서 빠졌으면 null(색을 입히지 않고 그린다) |
+| `skin_color` | 입힐 피부색 `{id, color}` — 고른 색. **만든 아바타가 색을 고르지 않았거나 그 색이 색 목록에서 빠졌으면 색 목록의 첫 색으로 채워서 준다**(응답에서만 — 저장된 값은 그대로이고 색 목록의 "쓰는 유저 수"에 세지 않는다). 색 목록이 비었거나 아바타를 만들지 않았으면 null(색을 입히지 않고 그린다) |
 | `version` | 저장할 때마다 1 오른다 — 화면이 그림을 다시 그릴지 가르는 값 |
 | `slots` | 저장한 구성 그대로(슬롯 순서). 채워서 그린 몸·머리카락은 여기 없다 |
 | `render.front`·`side` | 그릴 그림 — **받은 순서대로 포갠다**(`z_order` 오름차순, 같으면 `part_id`). `side` 는 왼쪽을 보는 옆모습(오른쪽은 화면이 뒤집는다) |
 | `render[].tint` | `"SKIN"` 이면 피부색을 **곱하기(multiply)** 로 입히는 그림(흰색 = 피부색 그대로, 회색 = 그만큼 어둡게, 투명한 곳은 그대로), 아니면 null |
 | `render[].image_url` | 캔버스 전체 크기의 투명 배경 PNG — 그대로 포갠다. **주소는 바뀌지 않는다**(같은 주소 = 같은 그림, 그림을 바꾸면 새 주소) |
+| `render[].content_bounds` | 그 그림에서 보이는 픽셀이 있는 범위 `{left, top, right, bottom}`(캔버스 좌표, 양끝 포함) — 목록 칸에 그 부위만 잘라 크게 보여 주는 데 쓴다. **null 일 수 있다**(재지 못한 그림 — 캔버스 전체로 본다). 키는 늘 있다. `parts[].layers[]` 와 상점 목록의 그림에도 같은 값이 붙는다 |
 | `canvas` | 캔버스 크기(기본 391x300, `avatar.part.canvas-*`) |
 | `parts` | 내가 입을 수 있는 부위 전부 = 기본 제공 부위(판매 중·판매 끝) + 내가 가진 부위. 부위 → `sort_order` → `id` 순. `name` 은 `Accept-Language` 의 이름(없으면 한국어). `layers` 는 화면이 입어 보는 모습을 직접 포갤 때 쓴다 |
 | `defaults` | 성별별 기본 구성 — 슬롯마다 기본 제공 + 판매 중 부위 중 `sort_order` 가 가장 작은 것(그 성별의 정면·옆모습 그림이 있는 것만). 기본 부위가 없는 슬롯은 빠진다. 키 `MALE`·`FEMALE` 은 늘 있다 |
@@ -649,7 +650,7 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 
 - **통째로 저장한다** — 부분 저장이 없고 보낸 것이 전부다(예전에 입은 부위는 지워진다). 하나라도 걸리면 전체를 거절하고 아무것도 바꾸지 않는다.
 - `TOP`·`BOTTOM` 은 꼭 있어야 한다. `BODY`·`HAIR` 는 보내면 다른 슬롯처럼 검사해 저장하고, 보내지 않으면 저장하지 않고 그릴 때 채운다. `SHOES`·`HAT` 은 선택. 그 밖의 슬롯은 아직 쓰지 않는다.
-- `skin_color_id` 는 `palettes.SKIN` 의 `id` 또는 null(색 목록이 있어도 null 일 수 있다 — 색을 입히지 않는다).
+- `skin_color_id` 는 `palettes.SKIN` 의 `id` 또는 null(색 목록이 있어도 null 로 저장할 수 있다 — 그때 응답의 `skin_color` 는 색 목록의 첫 색이다).
 - 입을 수 있는 부위 = 기본 제공 부위(판매 중·판매 끝) + 내가 가진 부위. 판매가 끝났어도 입을 수 있고, 준비 중인 부위는 없는 부위다.
 - 고른 성별의 그림(정면·옆모습 둘 다, 그 성별 그림 또는 공용)이 없는 부위는 입을 수 없다. **성별을 바꿀 때 서버는 입은 부위를 고쳐 주지 않는다** — 웹이 새 성별의 그림이 있는 부위는 그대로 두고, 없는 부위만 새 성별의 `defaults` 로 바꿔(그 슬롯의 기본 부위가 없으면 빼고) 보낸다.
 - 저장은 `available` 을 보지 않는다(보낸 구성만 검사한다).
@@ -678,12 +679,80 @@ POST   /api/v1/support/inquiries (고객 문의 접수 — 비로그인은 email
 
 `GET /api/v1/avatars/{userId}` → `{configured, gender, skin_color, version, render, canvas}` — 그릴 것만 준다(가진 부위·색 목록 없음). 필드의 뜻은 내 아바타와 같다.
 
+만든 아바타가 색을 고르지 않았으면 `skin_color` 는 색 목록의 첫 색이다(내 아바타와 같은 규칙).
+
 아바타가 없는 경우는 모두 **200 + `configured: false`**(`gender`·`skin_color`·`render` null, `version` 0, `canvas` 는 그대로)다:
 
 - 아바타를 만들지 않은 유저, 없는 유저
 - **로그인한 내가 차단한 유저** — 내가 차단한 경우만이다(차단당한 쪽과 비로그인에는 그대로 보인다). 차단 목록을 읽지 못하면 아바타를 주지 않는다.
 
 저장된 아바타가 있으면 `available`(기본 구성이 준비됐는가)과 상관없이 그려 준다.
+
+## 아바타 상점 — `gamificationservice/avatar` (`AvatarShopService`·`AvatarPurchaseService`)
+
+다이아로 아바타 부위를 한 개씩 산다. 구매 규칙은 프로필 상점과 같다 — **블루 다이아를 먼저 쓰고 모자란 만큼 핑크 다이아를 쓴다.** 선물 대상이 아니고 산 것은 되돌릴 수 없다. 묶음(한 벌) 판매는 아직 없다(`bundles` 는 늘 빈 배열).
+
+부위마다 얻는 방법은 하나다: 기본 제공(`DEFAULT` — 모든 유저가 가진 것) · 레벨 획득(`LEVEL` — 살 수 없다) · 다이아 구매(`PURCHASE` — "필요한 레벨"이 있으면 그 레벨 전에는 잠긴다. 입어 보기는 되고 구매는 안 된다).
+
+| API | 인증 | 하는 일 |
+|---|---|---|
+| `GET /api/v1/avatar/catalog?slot=` | **비로그인 허용** | 상점 목록 — 판매 중인 부위 전부 + 내가 가진 부위, 입혀 보기용 성별별 기본 구성 |
+| `POST /api/v1/avatar/parts/{partId}/purchase` | 로그인 | 부위 구매. 본문 없음, 헤더 `Idempotency-Key` 선택 |
+
+잔액은 여기 없다 — `GET /api/v1/diamonds/me`(`blue_balance`·`pink_balance`·`balance`)를 쓴다. 산 부위는 바로 입을 수 있다(`PUT /api/v1/avatar/me`).
+
+### 목록 응답
+
+```json
+{
+  "canvas": {"width": 391, "height": 300},
+  "defaults": {"MALE": [{"slot": "BODY", "part_id": 1}], "FEMALE": [{"slot": "BODY", "part_id": 2}]},
+  "parts": [
+    {"id": 31, "slot": "TOP", "name": "초록 후드", "description": "…", "acquire_type": "PURCHASE", "sale_status": "ON_SALE", "sort_order": 3,
+     "price": 30, "required_level": 5, "acquire_level": null,
+     "owned": false, "locked": true, "purchasable": false,
+     "layers": [{"gender": "UNISEX", "direction": "FRONT", "layer_position": "TOP", "z_order": 90, "image_url": "https://…", "tint": null,
+                 "content_bounds": {"left": 120, "top": 96, "right": 270, "bottom": 190}}]}
+  ],
+  "bundles": [],
+  "palettes": {"SKIN": [{"id": 1, "color": "#f6d7c3"}]}
+}
+```
+
+- `slot`(선택): 그 슬롯의 부위만. 없으면 전체. 모르는 값은 400 `121102`. `defaults` 는 `slot` 과 상관없이 전체다.
+- `parts`: **판매 중인 부위 전부**(기본 제공·레벨 획득·다이아 구매) + **내가 가진 부위**(판매가 끝났어도 — 기본 제공 부위는 모두가 가진 것이라 판매가 끝나도 실린다). 준비 중은 없다. 순서는 슬롯 → `sort_order` → `id`. 키는 늘 모두 있다.
+  - `name`·`description`: `Accept-Language` 의 값(없으면 한국어, 설명이 없으면 null).
+  - `price`·`required_level`: `PURCHASE` 만, 그 밖은 null(`required_level` null = 제한 없음). `acquire_level`: `LEVEL` 만.
+  - `owned`: 기본 제공 부위는 늘 true. 비로그인은 기본 제공만 true.
+  - `locked`: `PURCHASE` 이고 내 레벨 < `required_level`. 비로그인은 레벨 1 로 판정한다.
+  - `purchasable`: 로그인했고 · `PURCHASE` · 판매 중 · 가지지 않음 · 잠기지 않음. 다이아가 모자란지는 넣지 않는다(화면이 잔액과 견준다).
+- `palettes`: 고를 수 있는 색 — 내 아바타 응답과 같은 모양·같은 순서(`SKIN` 키 하나, 비어 있을 수 있다). 비로그인·아바타를 만들지 않은 사람의 입혀 보기는 **첫 색**으로 몸을 물들인다(목록이 비면 그대로 그린다).
+- 캐시하지 않는다 — 어드민에서 바꾼 값이 다음 조회부터 나온다.
+
+### 구매
+
+성공 응답 `{"part_id": 31, "paid_price": 30, "blue_spent": 10, "pink_spent": 20, "balance": {"blue": 0, "pink": 15, "total": 15}}`.
+
+- 확인은 모두 **차감 전**이고, 통과하면 한 트랜잭션으로 구매 기록(`avatar_purchase`)·다이아 차감·원장(`diamond_history` 타입 `AVATAR_SHOP`, `source_id` = 구매 기록 ID, 핑크에서 나간 양은 `pink_amount` 음수)·보유 행(`user_avatar_part`)을 남긴다.
+- **`Idempotency-Key`**(영숫자·하이픈 8~64자, 선물하기와 같은 규칙): 같은 유저·같은 키의 재요청은 차감 없이 저장된 구매의 값과 **지금** 잔액으로 응답한다. 다른 부위를 살 때 쓴 키를 다시 쓰면 400 `121150`.
+- 키 없이 두 번 누르면 두 번째는 "이미 보유" 409 로 끝난다(동시에 와도 한 번만 결제된다).
+- 구매 알림 `AVATAR_PART_PURCHASED` 가 온다 — 누르면 프로필의 '내 아바타' 탭(`/profile/{userId}?tab=avatar`).
+
+**거절**(4xx, 본문 `{code, message, value}` — `message` 는 `Accept-Language` 의 문장). **웹은 코드 번호가 아니라 `value` 의 키로 화면을 가른다**: `shortage` = 잔액 부족(충전으로 안내), `required_level` = 레벨 잠금, `owned` = 이미 보유(목록을 다시 읽는다), `in_progress` = 처리 중.
+
+| HTTP | code | message 키 | 언제 · `value` |
+|---|---|---|---|
+| 400 | `121150` | `error.avatar.shop.key_invalid` | `Idempotency-Key` 형식 오류 · 다른 것을 살 때 쓴 키 |
+| 409 | `121151` | `error.avatar.shop.in_progress` | 같은 키의 요청이 처리 중 · `{in_progress: true}` |
+| 404 | `121152` | `error.avatar.shop.part_not_found` | 없는 부위·준비 중인 부위 |
+| 400 | `121153` | `error.avatar.shop.not_on_sale` | 판매가 끝난 부위 |
+| 400 | `121154` | `error.avatar.shop.not_purchasable` | 다이아로 사는 종류가 아님(기본 제공·레벨 획득) |
+| 409 | `121155` | `error.avatar.shop.already_owned` | 이미 가지고 있다 · `{owned: true}` |
+| 403 | `121156` | `error.avatar.shop.level_locked` | 내 레벨이 필요한 레벨보다 낮다 · `{required_level, level}` (문구에 필요한 레벨) |
+| 400 | `121157` | `error.avatar.shop.insufficient_diamonds` | 블루 + 핑크가 가격보다 적다 · `{shortage, price, balance}` (문구에 모자란 개수) |
+| 400 | `121102` | `error.avatar.request.invalid` | 부위 ID 가 숫자가 아님 · 모르는 `slot` 값 |
+
+먼저 걸리는 사유가 나간다(표의 `121150` → `121152` → `121153` → `121154` → `121155` → `121156` → `121157` 순). 로그인하지 않은 구매는 401.
 
 ## 닉네임 옆 국기 (LUT-904) — 사용자가 고른 국가, 켠 사람만
 

@@ -61,7 +61,26 @@ public enum AvatarError {
     ME_PART_SLOT_MISMATCH("121147", "error.avatar.me.part_slot_mismatch", HttpStatus.BAD_REQUEST),
     ME_PART_NOT_OWNED("121148", "error.avatar.me.part_not_owned", HttpStatus.FORBIDDEN),
     ME_PART_GENDER_UNAVAILABLE(
-            "121149", "error.avatar.me.part_gender_unavailable", HttpStatus.BAD_REQUEST);
+            "121149", "error.avatar.me.part_gender_unavailable", HttpStatus.BAD_REQUEST),
+
+    // ---- 아바타 상점 구매 ----
+    /** Idempotency-Key 형식이 틀렸거나(영숫자·하이픈 8~64자), 다른 것을 살 때 이미 쓴 키다 */
+    SHOP_KEY_INVALID("121150", "error.avatar.shop.key_invalid", HttpStatus.BAD_REQUEST),
+    /** 같은 키의 요청이 처리 중이다 — {@code value.in_progress} */
+    SHOP_IN_PROGRESS("121151", "error.avatar.shop.in_progress", HttpStatus.CONFLICT),
+    /** 없는 부위·준비 중인 부위 */
+    SHOP_PART_NOT_FOUND("121152", "error.avatar.shop.part_not_found", HttpStatus.NOT_FOUND),
+    /** 판매가 끝난 부위 */
+    SHOP_NOT_ON_SALE("121153", "error.avatar.shop.not_on_sale", HttpStatus.BAD_REQUEST),
+    /** 살 수 없는 종류(기본 제공·레벨 획득) */
+    SHOP_NOT_PURCHASABLE("121154", "error.avatar.shop.not_purchasable", HttpStatus.BAD_REQUEST),
+    /** 이미 가진 부위 — {@code value.owned} */
+    SHOP_ALREADY_OWNED("121155", "error.avatar.shop.already_owned", HttpStatus.CONFLICT),
+    /** 내 레벨이 필요한 레벨보다 낮다 — {@code value.required_level}·{@code level} */
+    SHOP_LEVEL_LOCKED("121156", "error.avatar.shop.level_locked", HttpStatus.FORBIDDEN),
+    /** 블루 + 핑크가 가격보다 적다 — {@code value.shortage}·{@code price}·{@code balance} */
+    SHOP_INSUFFICIENT_DIAMONDS(
+            "121157", "error.avatar.shop.insufficient_diamonds", HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String messageKey;

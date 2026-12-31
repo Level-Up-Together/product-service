@@ -148,6 +148,7 @@
     | `ACQUIRE_LEVEL` | `LEVEL` 이면 `acquire_level` 있음 |
 
   - **삭제** `DELETE /{id}` — `DRAFT` 인 아이템만. `ON_SALE`·`ENDED` 는 409 `121113`(`value{sale_status}` — 지우지 않고 판매 끝으로 둔다).
+  - **그림의 보이는 범위 `content_bounds`**: 응답의 `layers[]` 마다 `content_bounds`(`{left, top, right, bottom}` 또는 null — **키는 늘 있다**)가 나간다. 그 그림에서 보이는 픽셀이 있는 범위(캔버스 좌표, 양끝 포함)이고 유저 화면이 목록 칸에 그 부위만 잘라 보여 주는 데 쓴다. **요청에서는 받지 않는다** — 등록·수정할 때 서버가 범위가 비어 있는 그림(새 그림·주소가 바뀐 그림·예전에 재지 못한 그림)의 파일을 저장소에서 읽어 채운다. 읽지 못해도 저장은 성공하고 그 그림만 null 이다. 이 값이 생기기 전에 등록한 그림은 null 이고, 그 아이템을 다시 저장하면 채워진다.
   - **그림 올리기** `POST /images`(multipart 파트 `file`) → `{url, width, height, size_bytes, content_bounds{left, top, right, bottom}}`. `content_bounds` 는 보이는 픽셀(알파 > 0)이 있는 범위(양끝 포함, 왼쪽 위가 0,0)이고 **`bottom` 이 발끝 위치**다(초안 규격은 `y = 294` 근처). `url` 은 절대 주소다 — prod CDN `…/avatar/part/{uuid}.png`, dev `https://dev.level-up-together.com:8443/uploads/avatar/part/{uuid}.png`(로컬 공개 주소 `app.upload.avatar-image.public-base-url` 은 탑 이미지의 값을 따라간다 — config 추가 없음). 검사 순서: 파일 있음 → 용량 → PNG(확장자·Content-Type 이 아니라 **파일 헤더**) → 캔버스 크기 → 알파 채널 → 네 모서리 픽셀이 완전히 투명 → 보이는 픽셀이 하나 이상. 통과한 그림만 저장한다.
   - **거절은 4xx 이고 본문은 `{code, message, value}`**(`AvatarExceptionHandler` — 아바타 패키지 한정). `message` 는 요청의 `Accept-Language`(ko·en·ja·ar·zh) 문장이다. 요청 검증·본문 형식·쿼리/경로 값의 형식 오류도 이 API 에서는 모두 400 `121102` 다(플랫폼 공통 `000710`·500 이 아니다).
 

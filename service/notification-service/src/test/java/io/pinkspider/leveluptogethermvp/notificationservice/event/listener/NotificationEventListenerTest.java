@@ -16,6 +16,8 @@ import static org.mockito.Mockito.when;
 
 import io.pinkspider.global.enums.NotificationType;
 import io.pinkspider.global.event.AchievementCompletedEvent;
+import io.pinkspider.global.event.AvatarPartGrantedEvent;
+import io.pinkspider.global.event.AvatarPartPurchasedEvent;
 import io.pinkspider.global.event.ContentReportedEvent;
 import io.pinkspider.global.event.FeedCommentEvent;
 import io.pinkspider.global.event.FeedCommentLikedEvent;
@@ -333,6 +335,51 @@ class NotificationEventListenerTest {
             assertThat(args.apply(Locale.ENGLISH)[0]).isEqualTo("Medic Wings");
             assertThat(args.apply(Locale.JAPANESE)[0]).isEqualTo("メディックの翼");
             assertThat(args.apply(Locale.forLanguageTag("ar"))[0]).isEqualTo("أجنحة المسعف");
+        }
+
+        @Test
+        @DisplayName(
+                "아바타 구매 이벤트 — AVATAR_PART_PURCHASED 알림을 구매 기록 ID 로, 받는 사람 언어의 이름과 유저 ID(이동 링크용)로"
+                        + " 보낸다")
+        void shouldNotifyAvatarPartPurchased() {
+            AvatarPartPurchasedEvent event =
+                    new AvatarPartPurchasedEvent(
+                            "user-123", 700L, 31L, "초록 후드", "Green hoodie", null, "緑のパーカー", "绿色卫衣");
+
+            eventListener.handleAvatarPartPurchased(event);
+
+            Function<Locale, Object[]> args =
+                    captureLocalizedArgs(NotificationType.AVATAR_PART_PURCHASED, 700L);
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("초록 후드", "user-123");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Green hoodie", "user-123");
+            assertThat(args.apply(Locale.JAPANESE)[0]).isEqualTo("緑のパーカー");
+            assertThat(args.apply(Locale.forLanguageTag("zh"))[0]).isEqualTo("绿色卫衣");
+            // 그 언어 이름이 없으면 대표 이름(한국어)
+            assertThat(args.apply(Locale.forLanguageTag("ar"))[0]).isEqualTo("초록 후드");
+            // 인자 {1} 이 이동 링크의 유저 ID 가 된다
+            assertThat(
+                            NotificationType.AVATAR_PART_PURCHASED.resolveActionUrl(
+                                    700L, args.apply(Locale.KOREAN)))
+                    .isEqualTo("/profile/user-123?tab=avatar");
+        }
+
+        @Test
+        @DisplayName("아바타 획득 이벤트 — AVATAR_PART_GRANTED 알림을 부위 ID 로, 받는 사람 언어의 이름과 유저 ID 로 보낸다")
+        void shouldNotifyAvatarPartGranted() {
+            AvatarPartGrantedEvent event =
+                    new AvatarPartGrantedEvent(
+                            "user-123", 44L, "밀짚모자", "Straw hat", null, null, null, 5);
+
+            eventListener.handleAvatarPartGranted(event);
+
+            Function<Locale, Object[]> args =
+                    captureLocalizedArgs(NotificationType.AVATAR_PART_GRANTED, 44L);
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Straw hat", "user-123");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("밀짚모자", "user-123");
+            assertThat(
+                            NotificationType.AVATAR_PART_GRANTED.resolveActionUrl(
+                                    44L, args.apply(Locale.ENGLISH)))
+                    .isEqualTo("/profile/user-123?tab=avatar");
         }
 
         @Test
