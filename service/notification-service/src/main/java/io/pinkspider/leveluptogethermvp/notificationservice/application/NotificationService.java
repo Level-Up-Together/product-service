@@ -50,6 +50,7 @@ public class NotificationService {
     private final UserRepository userRepository;
     private final NotificationRealtimePublisher realtimePublisher;
     private final NotificationCreator notificationCreator;
+    private final NotificationPreferenceCreator preferenceCreator;
     private final NotificationPushMarkReverter pushMarkReverter;
 
     // 알림 생성
@@ -444,14 +445,26 @@ public class NotificationService {
     }
 
     private NotificationPreference getOrCreatePreference(String userId) {
+        return preferenceRepository.findByUserId(userId).orElseGet(() -> createPreference(userId));
+    }
+
+    /**
+     * 알림 설정 행이 없는 유저의 첫 알림 — 기본 설정 행을 별도 트랜잭션에서 만들고 다시 읽는다. 같은 유저의 알림 두 건이 동시에 여기에 오면 늦은 쪽은 유니크 제약에
+     * 걸리는데, 그 예외는 만든 쪽 트랜잭션에서 난 것이라 이 트랜잭션은 그대로다 — 먼저 만든 행을 읽어 이어 간다.
+     */
+    private NotificationPreference createPreference(String userId) {
+        try {
+            preferenceCreator.create(userId);
+        } catch (DataIntegrityViolationException e) {
+            log.debug("알림 설정 행 — 다른 요청이 먼저 만들었다: userId={}", userId);
+        }
         return preferenceRepository
                 .findByUserId(userId)
-                .orElseGet(
-                        () -> {
-                            NotificationPreference newPref =
-                                    NotificationPreference.createDefault(userId);
-                            return preferenceRepository.save(newPref);
-                        });
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        "NotificationPreference not found after creation: userId="
+                                                + userId));
     }
 
     private NotificationResponse createNotificationInternal(

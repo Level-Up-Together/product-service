@@ -101,6 +101,47 @@ public interface AvatarPartRepository extends JpaRepository<AvatarPart, Long> {
             "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"
                     + ".AvatarSaleStatus.DRAFT";
 
+    String ACQUIRE_LEVEL =
+            "io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.enums"
+                    + ".AvatarAcquireType.LEVEL";
+
+    /**
+     * 레벨 달성 보상의 대상 — <b>판매 중인 레벨 획득 부위 중 그 유저가 아직 안 가진 것</b>. 뒤에 "획득 레벨 ≤ (유저 레벨)"의 오른쪽을 붙여 쓴다. 레벨
+     * 보상을 고르는 두 쿼리(지급할 부위·빠진 것이 있는가)가 이 조건 하나를 함께 쓴다 — 준비 중·판매 끝 부위는 주지 않는다.
+     */
+    String MISSING_LEVEL_REWARD =
+            " FROM AvatarPart p WHERE p.acquireType = "
+                    + ACQUIRE_LEVEL
+                    + " AND p.saleStatus = "
+                    + STATUS_ON_SALE
+                    + " AND NOT EXISTS (SELECT up.id FROM UserAvatarPart up"
+                    + " WHERE up.userId = :userId AND up.partId = p.id)"
+                    + " AND p.acquireLevel <= ";
+
+    /** 그 레벨의 유저가 받아야 하는데 아직 안 가진 레벨 획득 부위 — 획득 레벨 → ID 순 */
+    @Query("SELECT p" + MISSING_LEVEL_REWARD + ":level ORDER BY p.acquireLevel, p.id")
+    List<AvatarPart> findMissingLevelRewards(
+            @Param("userId") String userId, @Param("level") int level);
+
+    /**
+     * 그 유저가 <b>지금 레벨</b>로 받아야 하는데 아직 안 가진 레벨 획득 부위의 수 — 읽을 때 채우기가 "빠진 것이 있는가"를 조회 한 번으로 본다. 레벨은 경험치
+     * 행에서 읽고, 행이 없는 유저는 레벨 1 이다({@code UserExperienceService.getUserLevel} 과 같다).
+     */
+    @Query(
+            "SELECT COUNT(p)"
+                    + MISSING_LEVEL_REWARD
+                    + "COALESCE((SELECT ue.currentLevel FROM UserExperience ue"
+                    + " WHERE ue.userId = :userId), 1)")
+    long countMissingLevelRewardsAtCurrentLevel(@Param("userId") String userId);
+
+    /** 판매 중인 레벨 획득 부위의 가장 낮은 획득 레벨 — 없으면 null (레벨 보상이 아직 없다) */
+    @Query(
+            "SELECT MIN(p.acquireLevel) FROM AvatarPart p WHERE p.acquireType = "
+                    + ACQUIRE_LEVEL
+                    + " AND p.saleStatus = "
+                    + STATUS_ON_SALE)
+    Integer findLowestLevelRewardLevel();
+
     /** 이름 검색에서 {@code %}·{@code _} 를 글자 그대로 찾기 위한 이스케이프 문자 */
     char LIKE_ESCAPE = '!';
 

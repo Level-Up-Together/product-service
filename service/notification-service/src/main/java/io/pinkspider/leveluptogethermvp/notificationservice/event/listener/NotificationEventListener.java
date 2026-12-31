@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.notificationservice.event.listener;
 
 import static io.pinkspider.global.config.AsyncConfig.EVENT_EXECUTOR;
 
+import io.pinkspider.global.avatar.event.AvatarLevelRewardGrantedEvent;
 import io.pinkspider.global.enums.NotificationType;
 import io.pinkspider.global.event.AchievementCompletedEvent;
 import io.pinkspider.global.event.AvatarPartGrantedEvent;
@@ -389,8 +390,8 @@ public class NotificationEventListener {
     }
 
     /**
-     * 아바타 부위를 사지 않고 받음(레벨 보상·운영 지급) — 받은 사람에게. referenceId = 부위 ID(유저는 같은 부위를 한 번만 받는다). 레벨업 처리처럼
-     * 커밋 뒤 콜백 안에서 지급하는 경로가 내도 받도록 fallbackExecution 을 켠다(끄면 활성 트랜잭션이 없을 때 이벤트가 조용히 버려진다).
+     * 아바타 부위 하나를 사지 않고 받음(운영 지급 등) — 받은 사람에게. referenceId = 부위 ID(유저는 같은 부위를 한 번만 받는다). 커밋 뒤 콜백 안에서
+     * 지급하는 경로가 내도 받도록 fallbackExecution 을 켠다(끄면 활성 트랜잭션이 없을 때 이벤트가 조용히 버려진다).
      */
     @Async(EVENT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -404,16 +405,54 @@ public class NotificationEventListener {
                                 event.partId(),
                                 null,
                                 locale ->
-                                        new Object[] {
-                                            localizedItemName(
-                                                    event.itemName(),
-                                                    event.itemNameEn(),
-                                                    event.itemNameAr(),
-                                                    event.itemNameJa(),
-                                                    event.itemNameZh(),
-                                                    locale),
-                                            event.userId()
-                                        }));
+                                        avatarGrantedArgs(
+                                                localizedItemName(
+                                                        event.itemName(),
+                                                        event.itemNameEn(),
+                                                        event.itemNameAr(),
+                                                        event.itemNameJa(),
+                                                        event.itemNameZh(),
+                                                        locale),
+                                                event.userId(),
+                                                0)));
+    }
+
+    /**
+     * 레벨 달성 보상으로 아바타 부위를 받음 — <b>한 번의 레벨업에 알림 한 건</b>. 여러 부위를 함께 받았으면 대표 부위의 이름과 나머지 개수로 한 문장을
+     * 만든다("'초록 후드' 외 2개 …"). 알림 종류는 부위 하나를 받았을 때와 같은 AVATAR_PART_GRANTED 이고 referenceId 는 대표 부위의 ID
+     * 다 (유저는 같은 부위를 한 번만 받으므로 같은 지급이 두 건이 되지 않는다).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void handleAvatarLevelRewardGranted(AvatarLevelRewardGrantedEvent event) {
+        safeHandle(
+                "아바타 레벨 보상",
+                () ->
+                        notificationService.sendLocalizedNotification(
+                                event.userId(),
+                                NotificationType.AVATAR_PART_GRANTED,
+                                event.partId(),
+                                null,
+                                locale ->
+                                        avatarGrantedArgs(
+                                                localizedItemName(
+                                                        event.itemName(),
+                                                        event.itemNameEn(),
+                                                        event.itemNameAr(),
+                                                        event.itemNameJa(),
+                                                        event.itemNameZh(),
+                                                        locale),
+                                                event.userId(),
+                                                event.otherCount())));
+    }
+
+    /**
+     * AVATAR_PART_GRANTED 문구의 인자 — {0} 부위 이름(받는 사람 언어) · {1} 받는 사람 유저 ID(이동 링크에만 쓴다) · {2} 함께 받은 다른
+     * 부위 수(문구가 "외 N개"를 붙일지 고르는 숫자) · {3} 같은 수의 글자(문장에 찍는 값 — 숫자로 넘기면 언어에 따라 다른 숫자 글자로 바뀐다). <b>네 개를
+     * 늘 모두 넘긴다</b> — 문구가 {2}·{3} 을 쓰므로 빠지면 "{2}" 가 그대로 찍힌다.
+     */
+    private static Object[] avatarGrantedArgs(String itemName, String userId, int otherCount) {
+        return new Object[] {itemName, userId, otherCount, String.valueOf(otherCount)};
     }
 
     private String localizedItemName(

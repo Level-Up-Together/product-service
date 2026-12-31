@@ -69,6 +69,8 @@ class NotificationServiceTest {
 
     @Mock private NotificationCreator notificationCreator;
 
+    @Mock private NotificationPreferenceCreator preferenceCreator;
+
     @Mock private NotificationPushMarkReverter pushMarkReverter;
 
     @InjectMocks private NotificationService notificationService;
@@ -169,9 +171,10 @@ class NotificationServiceTest {
             Notification savedNotification =
                     createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
 
-            when(preferenceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
-            when(preferenceRepository.save(any(NotificationPreference.class)))
-                    .thenReturn(newPreference);
+            // 처음에는 없고, 따로 커밋된 뒤 다시 읽으면 있다
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(newPreference));
             when(notificationRepository.save(any(Notification.class)))
                     .thenReturn(savedNotification);
 
@@ -180,9 +183,53 @@ class NotificationServiceTest {
                     notificationService.createNotification(
                             TEST_USER_ID, NotificationType.CONTENT_REPORTED, "테스트", "메시지");
 
-            // then
+            // then — 설정 행은 전용 빈이 별도 트랜잭션에서 만든다(이 트랜잭션에서 저장하지 않는다)
             assertThat(result).isNotNull();
-            verify(preferenceRepository).save(any(NotificationPreference.class));
+            verify(preferenceCreator).create(TEST_USER_ID);
+            verify(preferenceRepository, never()).save(any(NotificationPreference.class));
+        }
+
+        @Test
+        @DisplayName("알림 설정 행을 다른 요청이 먼저 만들었으면(유니크 제약) 그 행을 읽어 알림을 그대로 만든다")
+        void createNotification_preferenceCreatedConcurrently() {
+            NotificationPreference created = NotificationPreference.createDefault(TEST_USER_ID);
+            setId(created, 1L);
+            Notification savedNotification =
+                    createTestNotification(1L, TEST_USER_ID, NotificationType.CONTENT_REPORTED);
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(created));
+            org.mockito.Mockito.doThrow(
+                            new org.springframework.dao.DataIntegrityViolationException(
+                                    "duplicate"))
+                    .when(preferenceCreator)
+                    .create(TEST_USER_ID);
+            when(notificationRepository.save(any(Notification.class)))
+                    .thenReturn(savedNotification);
+
+            NotificationResponse result =
+                    notificationService.createNotification(
+                            TEST_USER_ID, NotificationType.CONTENT_REPORTED, "테스트", "메시지");
+
+            assertThat(result).isNotNull();
+            verify(notificationRepository).save(any(Notification.class));
+        }
+
+        @Test
+        @DisplayName("알림 설정 행을 만들고도 읽히지 않으면 조용히 넘어가지 않는다")
+        void createNotification_preferenceStillMissing() {
+            when(preferenceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    notificationService.createNotification(
+                                            TEST_USER_ID,
+                                            NotificationType.CONTENT_REPORTED,
+                                            "테스트",
+                                            "메시지"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(TEST_USER_ID);
+            verify(notificationRepository, never()).save(any(Notification.class));
         }
 
         @Test
@@ -849,9 +896,9 @@ class NotificationServiceTest {
                     NotificationPreference.createDefault(TEST_USER_ID);
             setId(newPreference, 1L);
 
-            when(preferenceRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
-            when(preferenceRepository.save(any(NotificationPreference.class)))
-                    .thenReturn(newPreference);
+            when(preferenceRepository.findByUserId(TEST_USER_ID))
+                    .thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(newPreference));
 
             // when
             NotificationPreferenceResponse result =
@@ -859,7 +906,7 @@ class NotificationServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(preferenceRepository).save(any(NotificationPreference.class));
+            verify(preferenceCreator).create(TEST_USER_ID);
         }
     }
 

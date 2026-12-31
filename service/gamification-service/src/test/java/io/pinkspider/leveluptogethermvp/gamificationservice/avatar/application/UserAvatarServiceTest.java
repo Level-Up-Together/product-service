@@ -69,6 +69,7 @@ class UserAvatarServiceTest {
     @Mock private AvatarPartRepository partRepository;
     @Mock private AvatarPaletteRepository paletteRepository;
     @Mock private UserQueryFacade userQueryFacade;
+    @Mock private AvatarLevelRewardService levelRewardService;
     private UserAvatarService service;
 
     private final List<AvatarPart> stored = new ArrayList<>();
@@ -96,7 +97,8 @@ class UserAvatarServiceTest {
                         userAvatarPartRepository,
                         partRepository,
                         paletteRepository,
-                        userQueryFacade);
+                        userQueryFacade,
+                        levelRewardService);
         lenient()
                 .when(partRepository.findWearableWithLayers(anyCollection()))
                 .thenAnswer(
@@ -386,9 +388,13 @@ class UserAvatarServiceTest {
         }
 
         @Test
-        @DisplayName("내 아바타는 읽기 서비스에 그대로 맡긴다")
+        @DisplayName("내 아바타 — 빠진 레벨 보상을 먼저 채우고, 읽는 일은 읽기 서비스에 맡긴다")
         void getMine() {
             assertThat(service.getMine(USER, "ko")).isSameAs(mine);
+
+            InOrder order = inOrder(levelRewardService, reader);
+            order.verify(levelRewardService).fillOnRead(USER);
+            order.verify(reader).readMine(USER, "ko");
         }
 
         @Test

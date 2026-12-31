@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.global.avatar.event.AvatarLevelRewardGrantedEvent;
 import io.pinkspider.global.enums.NotificationType;
 import io.pinkspider.global.event.AchievementCompletedEvent;
 import io.pinkspider.global.event.AvatarPartGrantedEvent;
@@ -374,12 +375,86 @@ class NotificationEventListenerTest {
 
             Function<Locale, Object[]> args =
                     captureLocalizedArgs(NotificationType.AVATAR_PART_GRANTED, 44L);
-            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Straw hat", "user-123");
-            assertThat(args.apply(Locale.JAPANESE)).containsExactly("밀짚모자", "user-123");
+            // {2}·{3} = 함께 받은 다른 부위 수(숫자·글자) — 하나만 받았으니 0. 문구가 이 둘을 쓰므로 늘 넘긴다
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Straw hat", "user-123", 0, "0");
+            assertThat(args.apply(Locale.JAPANESE)).containsExactly("밀짚모자", "user-123", 0, "0");
             assertThat(
                             NotificationType.AVATAR_PART_GRANTED.resolveActionUrl(
                                     44L, args.apply(Locale.ENGLISH)))
                     .isEqualTo("/profile/user-123?tab=avatar");
+        }
+
+        @Test
+        @DisplayName(
+                "아바타 레벨 보상 이벤트 — AVATAR_PART_GRANTED 알림 한 건을 대표 부위 ID 로, 대표 부위의 이름과 나머지 개수로 보낸다")
+        void shouldNotifyAvatarLevelRewardGranted() {
+            AvatarLevelRewardGrantedEvent event =
+                    new AvatarLevelRewardGrantedEvent(
+                            "user-123", 5, 44L, "밀짚모자", "Straw hat", null, "麦わら帽子", null, 2);
+
+            eventListener.handleAvatarLevelRewardGranted(event);
+
+            Function<Locale, Object[]> args =
+                    captureLocalizedArgs(NotificationType.AVATAR_PART_GRANTED, 44L);
+            assertThat(args.apply(Locale.KOREAN)).containsExactly("밀짚모자", "user-123", 2, "2");
+            assertThat(args.apply(Locale.ENGLISH)).containsExactly("Straw hat", "user-123", 2, "2");
+            assertThat(args.apply(Locale.JAPANESE)[0]).isEqualTo("麦わら帽子");
+            // 그 언어 이름이 없으면 대표 이름(한국어)
+            assertThat(args.apply(Locale.forLanguageTag("zh"))[0]).isEqualTo("밀짚모자");
+            assertThat(
+                            NotificationType.AVATAR_PART_GRANTED.resolveActionUrl(
+                                    44L, args.apply(Locale.KOREAN)))
+                    .isEqualTo("/profile/user-123?tab=avatar");
+        }
+
+        @Test
+        @DisplayName(
+                "아바타 획득 알림 두 리스너는 커밋 뒤에 돌고 트랜잭션 밖에서 발행된 이벤트도 받는다(fallbackExecution) — 끄면 레벨업"
+                        + " 처리처럼 커밋 뒤 콜백 안에서 낸 이벤트가 오류 없이 버려진다")
+        void avatarGrantedListenersFallBack() throws NoSuchMethodException {
+            for (java.lang.reflect.Method method :
+                    List.of(
+                            NotificationEventListener.class.getMethod(
+                                    "handleAvatarLevelRewardGranted",
+                                    AvatarLevelRewardGrantedEvent.class),
+                            NotificationEventListener.class.getMethod(
+                                    "handleAvatarPartGranted", AvatarPartGrantedEvent.class))) {
+                org.springframework.transaction.event.TransactionalEventListener declared =
+                        method.getAnnotation(
+                                org.springframework.transaction.event.TransactionalEventListener
+                                        .class);
+
+                assertThat(declared.phase())
+                        .isEqualTo(
+                                org.springframework.transaction.event.TransactionPhase
+                                        .AFTER_COMMIT);
+                assertThat(declared.fallbackExecution()).isTrue();
+            }
+        }
+
+        @Test
+        @DisplayName("아바타 레벨 보상 알림이 실패해도 예외를 밖으로 내지 않는다")
+        void avatarLevelRewardFailureIsSwallowed() {
+            doThrow(new RuntimeException("boom"))
+                    .when(notificationService)
+                    .sendLocalizedNotification(
+                            eq("user-123"),
+                            eq(NotificationType.AVATAR_PART_GRANTED),
+                            eq(44L),
+                            isNull(),
+                            any());
+
+            eventListener.handleAvatarLevelRewardGranted(
+                    new AvatarLevelRewardGrantedEvent(
+                            "user-123", 5, 44L, "밀짚모자", null, null, null, null, 0));
+
+            verify(notificationService)
+                    .sendLocalizedNotification(
+                            eq("user-123"),
+                            eq(NotificationType.AVATAR_PART_GRANTED),
+                            eq(44L),
+                            isNull(),
+                            any());
         }
 
         @Test

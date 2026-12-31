@@ -52,4 +52,16 @@ public interface UserExperienceRepository extends JpaRepository<UserExperience, 
     /** 여러 사용자의 경험치 정보 배치 조회 (N+1 방지) */
     @Query("SELECT ue FROM UserExperience ue WHERE ue.userId IN :userIds")
     List<UserExperience> findByUserIdIn(@Param("userIds") List<String> userIds);
+
+    /**
+     * 그 레벨 이상인 유저를 유저 ID 순으로 이어서 읽는다(커서) — 아바타 레벨 보상 채우기가 쓴다. 처음에는 {@code afterUserId} 에 빈 문자열을
+     * 넘기고, 다음부터는 앞에서 읽은 마지막 유저 ID 를 넘긴다.
+     */
+    @Query(
+            "SELECT ue FROM UserExperience ue WHERE ue.currentLevel >= :minLevel"
+                    + " AND ue.userId > :afterUserId ORDER BY ue.userId")
+    List<UserExperience> findAtLeastLevelAfter(
+            @Param("minLevel") int minLevel,
+            @Param("afterUserId") String afterUserId,
+            Pageable pageable);
 }

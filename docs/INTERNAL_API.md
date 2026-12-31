@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **63개 · 베이스 경로 62개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **64개 · 베이스 경로 63개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -121,8 +121,9 @@
 | `/api/internal/avatar/parts` | 아바타 아이템(부위) — 몸이 있는 "내 아바타" 캐릭터의 부위. 프로필 꾸미기 아이템(`shop-items`)과 다른 표다(`avatar_part`·`avatar_part_layer`). `GET /?slot&sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 부위 → `sort_order` → `id` 고정, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(그림 목록은 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`) · `POST /images`(multipart `file` — 캔버스 전체 크기의 투명 배경 PNG, 치수 검사). 거절은 4xx `1211xx` — 아래 "아바타 아이템" | 아바타 아이템(2026-12) |
 | `/api/internal/avatar/palettes` | 아바타 색 목록 — 유저가 아바타에 고를 수 있는 색(지금은 피부색 `SKIN` 하나, `HAIR`·`EYE` 는 값만 잡아 둠). 표 `avatar_palette`. `GET /` → `{palettes: {SKIN: [{id, color, sort_order, in_use_count}], HAIR: [], EYE: []}}`(캐시 없음) · `PUT / {type, colors[{id?, color}]}` = 그 종류의 목록을 보낸 것으로 통째로 바꿈(목록 순서 = 보이는 순서, 응답은 조회와 같은 모양). 거절은 4xx `12113x` — 아래 "아바타 색 목록" | 아바타 색 목록(2026-12) |
 | `/api/internal/avatar/bundles` | 아바타 묶음(한 벌) — 부위 여러 개를 한 번에 사는 상품. 표 `avatar_bundle`·`avatar_bundle_part`. `GET /?sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 `sort_order` → `id`, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(든 부위는 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`). 거절은 4xx `12116x` — 아래 "아바타 묶음" | 아바타 묶음(2026-12) |
+| `/api/internal/avatar/level-rewards` | 아바타 레벨 보상 — `POST /backfill`: 이미 그 레벨을 넘은 유저에게 레벨 획득 부위를 채운다(운영자가 배포 뒤 한 번, 본문 없음, 알림 없음, 다시 불러도 같은 결과). 응답 `{lowest_acquire_level, scanned_users, skipped_users, granted_users, granted_parts}` — 아래 "아바타 레벨 보상" | 아바타 레벨 보상(2026-12) |
 
-- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 유저의 아바타 꾸미기 화면에 나온다(기본 제공 부위는 판매 중으로 바꾸는 순간 모든 유저가 입을 수 있다. 다이아 구매 부위는 아바타 상점에서 낱개로 또는 묶음으로 산다. 레벨로 얻는 길은 아직 없다). 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 웹에 아바타 입구가 열린다 — `docs/FEATURES.md` "내 아바타". 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
+- **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 유저의 아바타 꾸미기 화면에 나온다(기본 제공 부위는 판매 중으로 바꾸는 순간 모든 유저가 입을 수 있다. 다이아 구매 부위는 아바타 상점에서 낱개로 또는 묶음으로 산다. 레벨 획득 부위는 판매 중으로 바꾸면 그 레벨이 되는 유저가 받는다 — 이미 그 레벨을 넘은 유저에게는 아래 "아바타 레벨 보상" 채우기를 부른다). 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 웹에 아바타 입구가 열린다 — `docs/FEATURES.md` "내 아바타". 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
   - **그림 규격**: 한 부위의 그림 한 장은 **캔버스 전체 크기**(기본 `391x300`)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다. 자리 값이 따로 없고 같은 캔버스를 포개면 맞는다. 규격은 product 설정 `avatar.part.canvas-width`·`canvas-height`·`avatar.part.image.max-bytes`(기본 2MB).
   - **아이템 필드**(요청·응답 같음, snake_case): `slot` · `name`(ko, 필수 50자)·`name_en`·`name_ar`·`name_ja`·`name_zh` · `description`(+ `_en`·`_ar`·`_ja`·`_zh`, 2000자) · `acquire_type` · `price` · `required_level` · `acquire_level` · `sort_order` · `layers[]`. 응답에만: `id` · `sale_status` · `created_at` · `modified_at`.
     - `slot`(부위) — 지금 등록할 수 있는 것: `BODY`(몸) · `HAIR`(머리카락) · `TOP`(상의) · `BOTTOM`(하의) · `SHOES`(신발) · `HAT`(모자). 자리만 잡아 둔 값(`FULL_BODY`·`SOCKS`·`GLOVES`·`EARRINGS`·`NECKLACE`·`RING`·`BACK`·`OUTER`·`HAND`·`GLASSES`)으로 등록하면 400 `121103`. **등록 뒤에는 바꿀 수 없다**(수정 요청의 값이 다르면 400 `121104`).
@@ -222,6 +223,26 @@
     | 400 | `121167` | `error.avatar.bundle.not_ready` | 판매 조건이 모자람(판매 중으로 바꿀 때·판매 중인 묶음 수정) · `{missing[]}`(+ `part_ids[]`) |
     | 409 | `121168` | `error.avatar.bundle.delete_not_draft` | 판매 중·판매 끝인 묶음 삭제 · `{sale_status}` |
     | 409 | `121169` | `error.avatar.part.in_bundle` | (부위 삭제) 묶음에 든 부위 · `{bundle_ids[]}` |
+
+- **아바타 레벨 보상 `/api/internal/avatar/level-rewards`** — 레벨 획득 부위(`acquire_type = LEVEL`)는 그 레벨이 된 유저가 레벨업 때 받는다(`docs/FEATURES.md` "아바타 레벨 보상"). 이 API 는 **이미 그 레벨을 넘은 유저**에게 채워 주는 운영용 한 번짜리다.
+  - `POST /backfill` — 본문 없음. **운영자가 배포 뒤 한 번 부른다**(서버 기동 때 자동 실행 없음). 레벨 획득 부위를 나중에 더 판매 중으로 바꿨을 때 다시 불러도 된다.
+  - **무엇을 하나**: 판매 중인 레벨 획득 부위의 가장 낮은 획득 레벨 이상인 유저를 경험치 표에서 유저 ID 순으로 500명씩 끝까지 읽어, 유저마다 "획득 레벨 ≤ 그 유저의 레벨이고 아직 안 가진 판매 중 부위"를 모두 준다(레벨업 때와 같은 규칙). **알림은 보내지 않는다**(배포 직후 알림이 몰리지 않게). 탈퇴·정지 유저는 건너뛴다. 준비 중·판매 끝 부위는 주지 않는다.
+  - **요청 한 번에 끝까지 돈다.** 유저마다 따로 커밋하므로 도중에 실패하면(5xx) 다시 부르면 된다 — 이미 준 것은 다시 주지 않는다. 다시 부르면 `granted_users`·`granted_parts` 가 0 이다. 걸리는 시간은 훑는 유저 수에 비례한다(유저마다 조회 한 번 + 새로 넣는 행 수만큼).
+  - **응답** `value`:
+
+    ```json
+    {"lowest_acquire_level": 2, "scanned_users": 1840, "skipped_users": 12, "granted_users": 1771, "granted_parts": 5313}
+    ```
+
+    | 필드 | 뜻 |
+    |---|---|
+    | `lowest_acquire_level` | 판매 중인 레벨 획득 부위의 가장 낮은 획득 레벨 — 이 레벨 이상인 유저만 훑는다. 그런 부위가 없으면 `null`(나머지는 모두 0) |
+    | `scanned_users` | 훑은 유저 수(건너뛴 유저 포함) |
+    | `skipped_users` | 활성 유저가 아니어서(탈퇴·정지·유저 표에 없음) 건너뛴 유저 수 |
+    | `granted_users` | 부위를 하나라도 새로 받은 유저 수 |
+    | `granted_parts` | 새로 넣은 보유 행 수 |
+  - 경험치 행이 없는 유저(한 번도 경험치를 얻지 않은 레벨 1)는 훑지 않는다. 획득 레벨 1 인 부위는 그 유저가 내 아바타·상점 목록을 열 때 채워진다.
+  - 운영에서 부르는 법은 이 문서 맨 위 "인증" 절(서버에 들어가 `https://localhost:8443` + `X-Internal-Api-Key`).
 
 ### notification-service (notification_db)
 

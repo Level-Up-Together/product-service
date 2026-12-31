@@ -41,7 +41,8 @@
 | UserItemService·ItemGrantAdminService·ShopGiftRevokeService | `ItemEquippedEvent` | `TowerAvatarChangeListener.onItemEquipped` (tower) | 탑에 있으면 아바타(장착 아이템)를 다시 채우고 같은 방에 `ENTER`. `fallbackExecution = true` (LUT-737) |
 | ShopService                  | `ShopItemPurchasedEvent`           | `NotificationEventListener`          | 아이템 구매 알림 `ITEM_PURCHASED` — 수신자 locale 아이템명 (LUT-410) |
 | AvatarPurchaseTxService      | `AvatarPartPurchasedEvent`         | `NotificationEventListener`          | 아바타 상점 구매 알림 `AVATAR_PART_PURCHASED` — 받는 사람 언어의 이름, `referenceId` = 구매 기록 ID, 누르면 받는 사람 프로필의 내 아바타 탭(`/profile/{userId}?tab=avatar`) |
-| (아직 없음 — 레벨 보상이 낸다) | `AvatarPartGrantedEvent`           | `NotificationEventListener`          | 사지 않고 받은 아바타 부위 알림 `AVATAR_PART_GRANTED` — `referenceId` = 부위 ID, 리스너는 `fallbackExecution` |
+| (아직 없음 — 운영 지급이 낸다) | `AvatarPartGrantedEvent`           | `NotificationEventListener`          | 사지 않고 받은 아바타 부위 하나의 알림 `AVATAR_PART_GRANTED` — `referenceId` = 부위 ID, 리스너는 `fallbackExecution` |
+| AvatarLevelRewardTxService   | `AvatarLevelRewardGrantedEvent`(product `global/avatar/event`) | `NotificationEventListener` | 아바타 레벨 보상 알림 `AVATAR_PART_GRANTED` — **한 번의 레벨업에 한 건**(대표 부위 이름 + 함께 받은 다른 부위 수 "외 N개"), `referenceId` = 대표 부위 ID, 리스너는 `fallbackExecution`. 읽을 때 채우기·이미 넘은 유저 채우기는 내지 않는다 |
 | SeasonRewardProcessorService | `SeasonRewardItemGrantedEvent`     | `NotificationEventListener`          | 시즌 보상 아이템 알림 `SEASON_REWARD_ITEM` — 신규 지급 시에만 (LUT-410) |
 | ItemGrantAdminService        | `ItemGrantedByAdminEvent`          | `NotificationEventListener`          | 관리자 수동 지급 알림 `ITEM_GRANTED` (LUT-472)        |
 | ShopGiftTxService            | `ShopGiftReceivedEvent`            | `NotificationEventListener`          | 선물 도착 알림 `GIFT_RECEIVED` — 받는 사람에게, referenceId = 선물 ID, 보낸 사람 닉네임·수신자 locale 아이템명·메시지 (LUT-887) |
@@ -78,6 +79,7 @@
 | MissionCompletionSaga(완료)·MissionAutoCompleteScheduler(4시간)·strategy/instance skip(취소) | `MissionExecutionEndedEvent` | `TowerMissionEventListener` (tower) | 수행 종료 → 완료면 `MISSION_COMPLETED`(10초 응원 창) 브로드캐스트, 자동 착석자·연결 끊긴 유저 퇴장, 연결된 유저 휴식 중. 자정 MISSED 는 `TowerSeatReconcileScheduler` 가 대조 (LUT-632) |
 | UserExperienceService | `UserLevelUpEvent` | `TowerLevelChangeListener` (tower) | 탑에 있는 유저(자리 유지·자동 착석 포함)면 presence 레벨 갱신 + 같은 방에 `LEVEL` 브로드캐스트(머리 위 이름표, LUT-631) |
 | UserExperienceService | `UserLevelUpEvent` | `TowerFloorUnlockListener` (tower) | 공개 층 중 "이전 레벨 < 입장 레벨 ≤ 새 레벨"(제한 없는 층 제외)이면 가장 높은 층 1건으로 `TowerFloorUnlockedEvent` 재발행 (LUT-634) |
+| UserExperienceService | `UserLevelUpEvent` | `AvatarLevelRewardListener` (gamification) | 아바타 레벨 보상 — 판매 중인 레벨 획득 부위 중 획득 레벨 ≤ 새 레벨이고 안 가진 것을 모두 준다(한 번에 여러 레벨이 올라도). 커밋 뒤 콜백 안이라 지급은 `REQUIRES_NEW`, 실패는 삼킨다 |
 | TowerFloorUnlockListener | `TowerFloorUnlockedEvent` | `NotificationEventListener` (fallbackExecution) | `TOWER_FLOOR_UNLOCKED` 알림 — referenceId=층 번호 dedup, 장소명 수신자 locale, 링크 `/tower/{n}` (LUT-634) |
 | TowerEntryService.enter | `TowerFloorFirstEnteredEvent` | `AchievementEventListener` (gamification) | 층 첫 입장(`tower_floor_visit` 1행) → `TOWER_SERVICE` 업적 재판정(visitedFloorCount·highestVisitedFloor), 보상 칭호는 `TitleAcquiredEvent` 흐름 (LUT-634) |
 | MissionReminderScheduler     | `MissionReminderEvent`             | `NotificationEventListener`          | 미션 리마인더 — 설정 요일·시각(유저 타임존) 푸시 (LUT-282) |
@@ -111,13 +113,14 @@
   `AdminPushCampaignDispatcher`, `GuildMissionEventListener`·`MissionStateHistoryEventListener`(+ `REQUIRES_NEW` `missionTransactionManager`).
 - **`@Async`(기본 executor)**: `UserSignedUpEventListener`.
 - **동기**(커밋 후 발행 스레드에서 실행): `FeedProjectionEventListener`, `ChatEventListener`, `HomeCacheEvictListener`, `UserLevelUpProfileSyncListener`,
-  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2), `TranslationInvalidationListener`(LUT-947).
+  탑 리스너 6개(`TowerMissionEventListener` x2·`TowerLevelChangeListener`·`TowerFloorUnlockListener`·`TowerAvatarChangeListener` x2), `TranslationInvalidationListener`(LUT-947), `AvatarLevelRewardListener`.
 - **`fallbackExecution = true`**(트랜잭션 밖 발행도 실행): `FeedProjectionEventListener`(`TitleEquippedEvent` 제외), `ChatEventListener` 전부,
-  `UserSignedUpEventListener`, `UserWithdrawnEventListener`(guild), `NotificationEventListener.handleContentReported`·`handleTowerFloorUnlocked`,
-  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부, `TranslationInvalidationListener`(LUT-947). 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
+  `UserSignedUpEventListener`, `UserWithdrawnEventListener`(guild), `NotificationEventListener.handleContentReported`·`handleTowerFloorUnlocked`·`handleAvatarPartGranted`·`handleAvatarLevelRewardGranted`,
+  `*ProfileSnapshotEventListener` x4(LUT-653), `HomeCacheEvictListener.handleProfileChanged`(LUT-905), 위 탑 리스너 6개 전부, `TranslationInvalidationListener`(LUT-947), `AvatarLevelRewardListener`. 그 외는 트랜잭션 밖에서 발행하면 실행되지 않는다.
 - `UserLevelUpProfileSyncListener` 는 동기 AFTER_COMMIT 콜백 안(트랜잭션 동기화 해제 후)에서 `UserProfileChangedEvent` 를 발행한다. 수신 `*ProfileSnapshotEventListener` 4개는
   LUT-653(2026-11-02)부터 `fallbackExecution = true` 라 이 경로도 받는다 — 그 전엔 "활성 트랜잭션 없음"으로 **버려져** 레벨업 뒤 미션 댓글 `userLevel` 이 옛 값으로 남았다(dev 로그 재현 2026-10-28). 각 리스너 테스트가 어노테이션을 가드하고, app `UserLevelUpSnapshotSyncIntegrationTest` 가 실제 트랜잭션으로 "레벨업 → 미션 댓글 레벨 갱신" 을 확인한다. 이미 어긋난 행은 SQL 레포 1.1.4 V001 로 보정.
   **규칙**: AFTER_COMMIT 리스너 안에서 이벤트를 재발행하면 그 수신자는 반드시 `fallbackExecution = true` 여야 한다.
+- **동기 AFTER_COMMIT 리스너 안에서 DB 에 쓰려면 `REQUIRES_NEW`**: 커밋 뒤 콜백 안에서는 방금 끝난 트랜잭션이 아직 스레드에 묶여 있어, 그냥 `@Transactional` 로 쓰면 거기에 합류하고 커밋이 다시 일어나지 않는다 — 오류 없이 저장되지 않는다. `AvatarLevelRewardListener` 의 지급(`AvatarLevelRewardTxService.grantMissing`)이 `REQUIRES_NEW` 인 까닭이다. 그 새 트랜잭션 안에서 낸 이벤트는 그 트랜잭션의 커밋 뒤에 수신자에게 간다. app `AvatarLevelRewardFlowIntegrationTest` 가 실제 레벨업으로 확인한다.
 
 ## 이벤트를 쓰지 않는 흐름 · 짝이 없는 이벤트
 
