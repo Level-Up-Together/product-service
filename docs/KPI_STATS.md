@@ -330,6 +330,22 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 - `guild_name` 은 저장된 이름 그대로다(유저가 쓴 글). 스크립트는 CSV 에 쓸 때 수식으로 읽히는 첫 글자·제어 문자를 다듬지만 API 는 다듬지 않는다 — CSV 로 내보내는 화면이 다듬는다.
 - 유저 전원과 길드 가입 행 전부를 읽으므로 유저 수에 비례해 느려진다. 느려지면 그때 스냅샷을 둔다.
 
+### 3.12 아바타 통계 — KPI 스냅샷과 다른 점 (`gamificationservice/avatar`)
+
+아바타의 판매 수·보유 유저 수·착용 수는 statsservice 가 아니라 **gamification 이 직접** 낸다(`GET /api/internal/avatar/stats/summary`·`/stats/parts`, 구매 이력 `/avatar/purchases` — `docs/INTERNAL_API.md` "아바타 통계·구매 이력"). 아바타 표가 gamification_db 안에 있고 작아서 원천 리더·스냅샷을 두지 않았다. KPI 와 견줄 때 알아 둘 것:
+
+| | KPI (§3) | 아바타 통계 |
+|---|---|---|
+| 계산 시점 | 매일 00:40 KST 스냅샷(`daily_kpi_snapshot`) + 수동 rebuild | **요청 때 집계** — 스냅샷·rebuild 없음 |
+| 날짜 경계 | KST(`KpiDates`) | KST — 같은 규칙을 gamification 에 따로 둔 것(`AvatarStatsPeriod`, 테스트가 `KpiDates` 와 견준다) |
+| 날짜별 묶기 | 리더 SQL(PostgreSQL 전용 — H2 통합 테스트 없음) | UTC 구간만 쿼리에 넘기고 **자바에서 묶는다**(JPQL — H2 통합 테스트 있음) |
+| 제외 유저 | `app.stats.activity.excluded-user-ids` — 리더 SQL 의 `NOT IN`, 목록을 바꾸면 rebuild 로 소급 | **같은 설정 키** — 목록을 바꾸면 재기동 뒤의 조회부터 지난 기간에도 그대로 반영된다(다시 계산할 것이 없다) |
+| 테스트 계정(`provider='test'`) | user_db 기반 지표에서만 뺀다 | 따로 빼지 않는다(제외 목록에 넣는다) |
+| 테스트 결제 | `test_purchase = TRUE` 인 결제 행을 매출에서 뺀다 | 아바타 구매에 쓴 **핑크 중 테스트 결제에서 온 몫**을 다이아 합계에서 뺀다(핑크가 들어온 순서로 출처를 계산). 구매 건수·구매 유저 수에는 그대로 센다 |
+| 지난 날짜의 값 | 스냅샷에 남는다 | 판매·레벨 보상·아바타 생성은 기록의 시각으로 다시 센다. **보유 유저 수·지금 착용한 유저 수는 조회 시점의 값뿐**(지난 날짜의 착용 수는 남기지 않는다) |
+
+"판매 다이아 합계"는 다이아(게임 재화) 수이지 매출(원)이 아니다 — 매출은 다이아 결제(`diamond_bundle_purchase`)를 세는 KPI `revenue_krw` 가 맞다.
+
 ## 4. 내부 API (`X-Internal-Api-Key`)
 
 모든 날짜는 ISO `yyyy-MM-dd`, 월은 `yyyy-MM` 이다. 조회 API 는 from>to 면 바꿔서 처리한다. 응답은 전역 snake_case 다. 어드민은 admin-service `MvpKpiFeignClient` 로 `/api/admin/kpi/*`(`KPI_READ`, rebuild 는 `KPI_MANAGE`)에 그대로 패스스루한다.

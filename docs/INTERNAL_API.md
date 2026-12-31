@@ -2,7 +2,7 @@
 
 `/api/internal/**` 경로는 `SecurityConfig`에서 `permitAll`이지만 **공유 시크릿 헤더 인증 + VPC 내부 접근**으로 보호. Admin Backend가 MVP의 도메인 데이터를 읽거나 액션을 실행할 때 사용.
 
-> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **64개 · 베이스 경로 63개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
+> 2026-12-31 코드 기준 — `@RequestMapping("/api/internal…")` 컨트롤러 **66개 · 베이스 경로 65개**(중첩 경로 포함). `diamond-payments` 는 조회 컨트롤러와 환불 컨트롤러 둘이 같은 경로를 쓴다. chat·bff·notice·support 서비스에는 내부 API 컨트롤러가 없다.
 
 ## 인증 (LUT-244)
 
@@ -122,6 +122,8 @@
 | `/api/internal/avatar/palettes` | 아바타 색 목록 — 유저가 아바타에 고를 수 있는 색(지금은 피부색 `SKIN` 하나, `HAIR`·`EYE` 는 값만 잡아 둠). 표 `avatar_palette`. `GET /` → `{palettes: {SKIN: [{id, color, sort_order, in_use_count}], HAIR: [], EYE: []}}`(캐시 없음) · `PUT / {type, colors[{id?, color}]}` = 그 종류의 목록을 보낸 것으로 통째로 바꿈(목록 순서 = 보이는 순서, 응답은 조회와 같은 모양). 거절은 4xx `12113x` — 아래 "아바타 색 목록" | 아바타 색 목록(2026-12) |
 | `/api/internal/avatar/bundles` | 아바타 묶음(한 벌) — 부위 여러 개를 한 번에 사는 상품. 표 `avatar_bundle`·`avatar_bundle_part`. `GET /?sale_status&keyword&page&size`(이름은 5개 언어·대소문자 무시, 정렬은 `sort_order` → `id`, 캐시 없음) · `POST /`(늘 `DRAFT` 로 시작) · `GET /{id}` · `PUT /{id}`(든 부위는 통째로 바꿈) · `DELETE /{id}`(`DRAFT` 만) · `PUT /{id}/status {sale_status}`(`DRAFT → ON_SALE`, `ON_SALE ↔ ENDED`). 거절은 4xx `12116x` — 아래 "아바타 묶음" | 아바타 묶음(2026-12) |
 | `/api/internal/avatar/level-rewards` | 아바타 레벨 보상 — `POST /backfill`: 이미 그 레벨을 넘은 유저에게 레벨 획득 부위를 채운다(운영자가 배포 뒤 한 번, 본문 없음, 알림 없음, 다시 불러도 같은 결과). 응답 `{lowest_acquire_level, scanned_users, skipped_users, granted_users, granted_parts}` — 아래 "아바타 레벨 보상" | 아바타 레벨 보상(2026-12) |
+| `/api/internal/avatar/stats` | 아바타 통계(읽기 전용, 요청 때 집계) — `GET /summary?from&to`(기간 합계 + 날짜별 줄, 기간 필수·최대 400일) · `GET /parts?from&to&slot`(아이템별 판매 수·레벨 보상 수·보유 유저 수·지금 착용한 유저 수·착용률, 기간을 비우면 전체). 날짜는 한국 시간, 통계 제외 유저는 뺀다 — 아래 "아바타 통계·구매 이력" | 아바타 통계(2026-12) |
+| `/api/internal/avatar/purchases` | 아바타 구매 이력(읽기 전용) — `GET /?user_id&part_id&bundle_id&from&to&page&size`. 최신 먼저, 거르기는 모두 선택. `part_id` 는 그 부위가 지급된 구매(낱개 + 그 부위를 받은 묶음) — 아래 "아바타 통계·구매 이력" | 아바타 통계(2026-12) |
 
 - **아바타 아이템 `/api/internal/avatar/parts`** — 어드민이 부위를 등록하면 유저의 아바타 꾸미기 화면에 나온다(기본 제공 부위는 판매 중으로 바꾸는 순간 모든 유저가 입을 수 있다. 다이아 구매 부위는 아바타 상점에서 낱개로 또는 묶음으로 산다. 레벨 획득 부위는 판매 중으로 바꾸면 그 레벨이 되는 유저가 받는다 — 이미 그 레벨을 넘은 유저에게는 아래 "아바타 레벨 보상" 채우기를 부른다). 남·녀 각각 몸·상의·하의의 기본 제공 부위가 판매 중이어야 웹에 아바타 입구가 열린다 — `docs/FEATURES.md` "내 아바타". 이 API 는 시험 그림을 올려 치수를 검사하는 도구이기도 하다.
   - **그림 규격**: 한 부위의 그림 한 장은 **캔버스 전체 크기**(기본 `391x300`)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다. 자리 값이 따로 없고 같은 캔버스를 포개면 맞는다. 규격은 product 설정 `avatar.part.canvas-width`·`canvas-height`·`avatar.part.image.max-bytes`(기본 2MB).
@@ -243,6 +245,63 @@
     | `granted_parts` | 새로 넣은 보유 행 수 |
   - 경험치 행이 없는 유저(한 번도 경험치를 얻지 않은 레벨 1)는 훑지 않는다. 획득 레벨 1 인 부위는 그 유저가 내 아바타·상점 목록을 열 때 채워진다.
   - 운영에서 부르는 법은 이 문서 맨 위 "인증" 절(서버에 들어가 `https://localhost:8443` + `X-Internal-Api-Key`).
+
+- **아바타 통계·구매 이력 `/api/internal/avatar/stats`·`/api/internal/avatar/purchases`** — 어드민 화면용 읽기 전용 API. **스냅샷 없이 요청 때 집계한다.**
+  - **공통 규칙**
+    - 날짜 경계는 **한국 시간(KST)**. `from`·`to` 는 `YYYY-MM-DD`, 양끝 포함. 둘 다 비우면 전체 기간, 하나만 주면 400, `from > to` 는 바꿔 받는다. 요약(`summary`)은 기간이 꼭 있어야 하고 최대 400일이다.
+    - **통계 제외 유저**(KPI 와 같은 목록 — 설정 `app.stats.activity.excluded-user-ids`)는 모든 수에서 뺀다. 구매 이력에는 그대로 나오고 `excluded: true` 로 표시한다.
+    - **테스트 결제로 산 핑크**는 요약의 `pink_spent`·`diamonds_spent` 에서 뺀다: 유저의 다이아 결제를 결제한 순서대로 놓고 먼저 들어온 핑크부터 쓴 것으로 보아, 그 구매가 쓴 핑크 중 테스트 결제에서 온 몫만 뺀다(선물하기의 핑크 출처 계산과 같은 방식). 구매 건수·구매 유저 수에는 그대로 센다. 뺀 양은 `notes` 에 나온다.
+    - "보유 유저 수"·"지금 착용한 유저 수"·"아바타를 만든 유저 수(전체)"는 **조회하는 순간의 값**이다(기간과 상관없다).
+    - `notes` 는 수를 읽는 법을 적은 문장들이다(`Accept-Language` 의 언어).
+  - **`GET /api/internal/avatar/stats/summary?from=&to=`** → `value`:
+
+    ```json
+    {"from": "2026-12-01", "to": "2026-12-31",
+     "totals": {"purchase_count": 12, "part_purchase_count": 9, "bundle_purchase_count": 3,
+                "diamonds_spent": 340, "blue_spent": 200, "pink_spent": 140, "buyer_count": 7,
+                "level_grant_count": 55, "level_grant_user_count": 31,
+                "avatar_created_user_count": 40, "avatar_user_total": 120},
+     "daily": [{"date": "2026-12-01", "purchase_count": 0, "diamonds_spent": 0, "blue_spent": 0, "pink_spent": 0,
+                "buyer_count": 0, "level_grant_count": 0, "avatar_created_user_count": 0}],
+     "notes": ["…"]}
+    ```
+    - `purchase_count` = 구매 건수(낱개 + 묶음). `diamonds_spent` = `blue_spent + pink_spent`. `buyer_count` = 기간 안에 하나라도 산 유저 수(중복 없이) — `daily[].buyer_count` 는 그날 산 유저 수라 날짜끼리 더하면 합계보다 클 수 있다.
+    - `level_grant_count` = 레벨 보상으로 지급된 부위 수, `level_grant_user_count` = 받은 유저 수(읽을 때 채우기·이미 넘은 유저 채우기로 들어간 것도 그 시각으로 센다).
+    - `avatar_created_user_count` = 기간 안에 아바타를 처음 저장한 유저 수, `avatar_user_total` = 지금까지 만든 유저 전체.
+    - `daily` 는 기간의 모든 날짜를 싣는다(0 포함, 날짜 오름차순).
+  - **`GET /api/internal/avatar/stats/parts?from=&to=&slot=`** → `value`:
+
+    ```json
+    {"from": "2026-12-01", "to": "2026-12-31",
+     "parts": [{"part_id": 31, "slot": "TOP", "name": "초록 후드", "acquire_type": "PURCHASE", "sale_status": "ON_SALE", "price": 30,
+                "purchase_count": 5, "level_grant_count": 0, "owner_count": 9, "wearing_count": 4, "wear_rate": 0.4444}],
+     "notes": ["…"]}
+    ```
+    - 준비 중을 뺀 모든 부위(판매 중·판매 끝). `slot`(선택)으로 거른다. 순서: 부위 → `sort_order` → `id`. 기간을 비우면 전체 기간이고 `from`·`to` 는 null 로 응답한다.
+    - `purchase_count` = 기간 안에 그 부위가 구매로 지급된 수(**낱개 구매 + 묶음 구매로 받은 것**). `level_grant_count` = 기간 안에 레벨 보상으로 지급된 수.
+    - `owner_count` = 지금 그 부위를 가진 유저 수 — **기본 제공 부위는 보유 행이 없어 null**. `wearing_count` = 지금 저장된 아바타에서 그 부위를 입은 유저 수. `wear_rate` = `wearing_count / owner_count`(소수 넷째 자리까지, `owner_count` 가 0 이거나 null 이면 null). `name` 은 한국어, `price` 는 다이아 구매 부위만.
+  - **`GET /api/internal/avatar/purchases?user_id=&part_id=&bundle_id=&from=&to=&page=&size=`** → `value`:
+
+    ```json
+    {"content": [{"id": 812, "user_id": "u-123", "nickname": "달리는곰", "excluded": false,
+                  "kind": "BUNDLE", "part_id": null, "bundle_id": 4, "item_name": "봄 나들이 한 벌",
+                  "price": 50, "blue_spent": 10, "pink_spent": 40,
+                  "granted_parts": [{"part_id": 44, "slot": "SHOES", "name": "흰 운동화"}],
+                  "created_at": "2026-12-30T04:12:33Z"}],
+     "page": 0, "size": 20, "total_elements": 1, "total_pages": 1, "first": true, "last": true}
+    ```
+    - 최신 먼저. 거르기는 모두 선택이다. `size` 기본 20·최대 100(넘으면 100 으로, 1 미만이면 20 으로 받는다).
+    - **`part_id` 는 그 부위가 지급된 구매**다 — 낱개로 산 구매와, 그 부위를 받은 묶음 구매를 함께 준다(묶음으로 사면서 이미 가진 부위는 받지 않으므로 그 묶음 구매는 들지 않는다).
+    - `kind`: `PART`(낱개) | `BUNDLE`(묶음). `item_name` 은 산 것의 한국어 이름. `granted_parts` = 그 구매로 받은 부위(낱개면 한 개). `price` 는 낸 다이아(묶음은 이미 가진 부위의 낱개 가격을 뺀 값), `pink_spent` 는 기록 그대로다(테스트 결제 핑크를 빼지 않는다).
+    - `nickname` 은 유저 서비스가 주는 값 그대로다(탈퇴 유저는 익명 닉네임). 닉네임 조회가 실패하면 null 로 두고 목록은 응답한다.
+  - **거절**(본문 `{code, message, value}`):
+
+    | HTTP | code | message 키 | 언제 · `value` |
+    |---|---|---|---|
+    | 400 | `121102` | `error.avatar.request.invalid` | 날짜 형식(`YYYY-MM-DD` 가 아님)·숫자가 아닌 ID·쪽, 모르는 `slot` · `{field}` |
+    | 400 | `121180` | `error.avatar.stats.period_incomplete` | `from`·`to` 중 하나만 줌 · `{field}`(빠진 쪽) |
+    | 400 | `121181` | `error.avatar.stats.period_required` | 요약에 기간이 없음 · `{field}` |
+    | 400 | `121182` | `error.avatar.stats.period_too_long` | 요약의 기간이 400일 초과 · `{max_days, days}` |
 
 ### notification-service (notification_db)
 

@@ -2,6 +2,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.avatar.infrastructu
 
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.UserAvatar;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -51,4 +52,31 @@ public interface UserAvatarRepository extends JpaRepository<UserAvatar, String> 
             "SELECT a.skinPaletteId, COUNT(a) FROM UserAvatar a"
                     + " WHERE a.skinPaletteId IN :paletteIds GROUP BY a.skinPaletteId")
     List<Object[]> countUsersBySkinPaletteId(@Param("paletteIds") Collection<Long> paletteIds);
+
+    /**
+     * 그 기간(UTC, 끝은 미포함)에 아바타를 처음 만든 유저들의 만든 시각 — 통계가 자바에서 날짜별로 묶는다.
+     *
+     * @param excluded 비어 있으면 안 된다({@code AvatarStatsExcludedUsers.sqlValues})
+     */
+    @Query(
+            "SELECT a.createdAt FROM UserAvatar a WHERE a.createdAt >= :start AND a.createdAt <"
+                    + " :end AND a.userId NOT IN :excluded")
+    List<LocalDateTime> findCreatedAtInPeriod(
+            @Param("start") LocalDateTime start,
+            @Param("end") LocalDateTime end,
+            @Param("excluded") Collection<String> excluded);
+
+    /** 지금까지 아바타를 만든 유저 수(통계 제외 유저를 뺀다) */
+    @Query("SELECT COUNT(a) FROM UserAvatar a WHERE a.userId NOT IN :excluded")
+    long countExcluding(@Param("excluded") Collection<String> excluded);
+
+    /**
+     * 부위마다 지금 그 부위를 입고 있는 유저 수(저장된 아바타 기준). 입은 유저가 없는 부위는 결과에 없다.
+     *
+     * @return 줄마다 [부위 ID(Long), 유저 수(Long)]
+     */
+    @Query(
+            "SELECT s.partId, COUNT(s) FROM UserAvatarSlot s"
+                    + " WHERE s.avatar.userId NOT IN :excluded GROUP BY s.partId")
+    List<Object[]> countWearingByPart(@Param("excluded") Collection<String> excluded);
 }

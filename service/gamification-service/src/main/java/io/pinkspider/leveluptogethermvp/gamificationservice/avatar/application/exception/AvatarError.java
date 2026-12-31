@@ -112,7 +112,16 @@ public enum AvatarError {
     SHOP_BUNDLE_NOT_ON_SALE(
             "121171", "error.avatar.shop.bundle_not_on_sale", HttpStatus.BAD_REQUEST),
     /** 든 부위를 모두 가졌다 — {@code value.owned} */
-    SHOP_BUNDLE_ALL_OWNED("121172", "error.avatar.shop.bundle_all_owned", HttpStatus.CONFLICT);
+    SHOP_BUNDLE_ALL_OWNED("121172", "error.avatar.shop.bundle_all_owned", HttpStatus.CONFLICT),
+
+    // ---- 아바타 통계·구매 이력 (어드민) ----
+    /** 기간의 시작·끝 중 하나만 줬다 — {@code value.field} 에 빠진 쪽 */
+    STATS_PERIOD_INCOMPLETE(
+            "121180", "error.avatar.stats.period_incomplete", HttpStatus.BAD_REQUEST),
+    /** 기간이 꼭 있어야 하는 조회(요약)에 기간이 없다 — {@code value.field} */
+    STATS_PERIOD_REQUIRED("121181", "error.avatar.stats.period_required", HttpStatus.BAD_REQUEST),
+    /** 기간이 너무 길다 — {@code value.max_days}·{@code value.days} */
+    STATS_PERIOD_TOO_LONG("121182", "error.avatar.stats.period_too_long", HttpStatus.BAD_REQUEST);
 
     private final String code;
     private final String messageKey;

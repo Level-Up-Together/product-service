@@ -5,6 +5,7 @@ import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.entit
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.enums.DiamondPurchaseStatus;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -50,6 +51,10 @@ public interface DiamondBundlePurchaseRepository
             "SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.userId = :userId ORDER BY dbp.id"
                     + " ASC")
     List<DiamondBundlePurchase> findByUserIdForUpdate(@Param("userId") String userId);
+
+    /** 그 유저들의 결제 건 전부(환불된 건 포함) — 잠그지 않는다. 아바타 통계가 "핑크가 들어온 순서"로 테스트 결제에서 온 핑크를 가릴 때 쓴다(읽기 전용). */
+    @Query("SELECT dbp FROM DiamondBundlePurchase dbp WHERE dbp.userId IN :userIds")
+    List<DiamondBundlePurchase> findByUserIdIn(@Param("userIds") Collection<String> userIds);
 
     /**
      * LUT-401: 어드민 결제이력 — 닉네임 필터 없음(기간/플랫폼/상품/상태만). keyword 미입력이거나 닉네임 매칭 결과가 없을 때 사용한다(닉네임 매칭 시엔

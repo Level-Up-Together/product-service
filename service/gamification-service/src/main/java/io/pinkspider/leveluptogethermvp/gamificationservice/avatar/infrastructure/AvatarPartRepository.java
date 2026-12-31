@@ -134,6 +134,19 @@ public interface AvatarPartRepository extends JpaRepository<AvatarPart, Long> {
                     + " WHERE ue.userId = :userId), 1)")
     long countMissingLevelRewardsAtCurrentLevel(@Param("userId") String userId);
 
+    /**
+     * 통계에 싣는 부위 — 준비 중을 뺀 모든 부위(판매 중·판매 끝). 부위(선언 순서) → 정렬 순서 → ID 순.
+     *
+     * @param slot 그 부위만(null = 전체)
+     */
+    @Query(
+            "SELECT p FROM AvatarPart p WHERE p.saleStatus <> "
+                    + STATUS_DRAFT
+                    + " AND (:slot IS NULL OR p.slot = :slot) ORDER BY "
+                    + SLOT_ORDER
+                    + ", p.sortOrder, p.id")
+    List<AvatarPart> findForStats(@Param("slot") AvatarSlot slot);
+
     /** 판매 중인 레벨 획득 부위의 가장 낮은 획득 레벨 — 없으면 null (레벨 보상이 아직 없다) */
     @Query(
             "SELECT MIN(p.acquireLevel) FROM AvatarPart p WHERE p.acquireType = "

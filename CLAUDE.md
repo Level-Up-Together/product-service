@@ -881,7 +881,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 ## 아바타 아이템 (gamificationservice/avatar)
 
 "내 아바타"는 몸이 있는 새 캐릭터다. 프로필 꾸미기 아이템(`shop_item`·`user_item`)과 **섞지 않는다** — 표가 따로다(`avatar_part` 부위 + `avatar_part_layer` 그림, Flyway gamification `V1_3_0_002`).
-어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록, `/api/internal/avatar/bundles` — 묶음(한 벌))의 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
+어드민 내부 API(`/api/internal/avatar/parts` — 등록·수정·삭제·판매 상태 + 그림 올리기, `/api/internal/avatar/palettes` — 색 목록, `/api/internal/avatar/bundles` — 묶음(한 벌), `/api/internal/avatar/level-rewards` — 레벨 보상 채우기, `/api/internal/avatar/stats`·`/api/internal/avatar/purchases` — 통계·구매 이력)의 요청·응답 필드와 오류 표(`1211xx`)는 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md) "아바타 아이템".
 유저용 API(내 아바타 조회·저장, 남의 아바타 조회)는 아래 "유저의 아바타" 와 [`docs/FEATURES.md`](docs/FEATURES.md) "내 아바타". 다이아로 사는 길(상점 목록·부위 구매·묶음 구매)은 아래 "아바타 상점", 레벨로 받는 길은 아래 "아바타 레벨 보상".
 
 - **그림 규격**: 그림 한 장은 **캔버스 전체 크기**(`avatar.part.canvas-width`·`canvas-height`, 기본 391x300)의 투명 배경 PNG 다. 그 부위만 그리고 나머지는 투명하다 — 자리 값이 없고 같은 캔버스를 포개면 맞는다. 그래서 그림 행에는 좌표가 없고 (성별, 방향, 겹치는 자리)마다 한 장이다.
@@ -974,6 +974,22 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
   - **문구가 개수에 따라 달라진다**: `notification.avatar_part_granted.message` 는 MessageFormat 의 choice 를 쓴다 — `''{0}''{2,choice,0#|1# 외 {3}개} 아이템을 받았어요…`. 인자는 `{0}` 부위 이름 · `{1}` 받는 사람 유저 ID(이동 링크용) · `{2}` 함께 받은 다른 부위 수(**숫자** — choice 가 고른다) · `{3}` 같은 수의 **글자**(문장에 찍는 값 — 숫자로 찍으면 아랍어에서 다른 숫자 글자가 된다). **이 알림을 보내는 곳은 네 인자를 모두 넘길 것**(`NotificationEventListener.avatarGrantedArgs`) — 빠지면 `{2}` 가 그대로 찍힌다. 5개 언어 문장은 app `AvatarNotificationMessageTest`.
 - **알림 설정 행**: 레벨업 한 번에 `LEVEL_UP` 과 `AVATAR_PART_GRANTED` 가 다른 스레드에서 함께 만들어진다. 유저의 알림 설정 행(`notification_preference`, 유저당 하나)은 첫 알림 때 "없으면" 만드는데, 예전에는 알림 트랜잭션 안에서 만들어 겹친 두 알림 중 늦은 쪽이 유니크 제약에 걸려 **그 알림이 통째로 사라졌다**(error 로그 `Transaction silently rolled back` 만 남는다 — 이 기능의 통합 테스트에서 드러났다). 지금은 `NotificationPreferenceCreator`(`REQUIRES_NEW`)가 따로 만들고 진 쪽은 다시 읽어 이어 간다(app `NotificationPreferenceCreateRaceIntegrationTest`).
 - 테스트: 규칙 `AvatarLevelRewardTxServiceTest`, 두 경로 `AvatarLevelRewardServiceTest`, 리스너 `AvatarLevelRewardListenerTest`, 채우기 `AvatarLevelRewardBackfillServiceTest`, 실제 DB app `AvatarLevelRewardFlowIntegrationTest`(H2 — **경험치를 실제 서비스로 올려** 레벨업 → 커밋 뒤 부위·알림 한 건 → 다음 레벨업 → 받을 것 없는 레벨업, 겹친 지급, 읽을 때 채우기, 채우기 두 번). 발행자를 가짜로 바꾼 단위 테스트는 "커밋 뒤 콜백 안의 쓰기가 저장되지 않는다"를 잡지 못한다.
+
+### 아바타 통계 · 구매 이력 (`AvatarStatsService`·`AvatarPurchaseHistoryService`)
+
+어드민 화면용 읽기 전용 내부 API 셋 — `GET /api/internal/avatar/stats/summary?from&to`(기간 합계 + 날짜별 줄) · `GET /api/internal/avatar/stats/parts?from&to&slot`(아이템별 판매 수·보유 유저 수·지금 착용한 유저 수) · `GET /api/internal/avatar/purchases?user_id&part_id&bundle_id&from&to&page&size`(구매 이력). 응답 모양·오류 표는 `docs/INTERNAL_API.md` "아바타 통계·구매 이력", KPI 스냅샷과 다른 점은 `docs/KPI_STATS.md` §3.12.
+
+- **스냅샷 표 없이 요청 때 집계한다**(아바타 표들은 작다). 그래서 다시 계산할 것이 없다 — 통계 제외 목록을 바꾸면 재기동 뒤의 조회부터 그대로 반영된다. "보유 유저 수"·"지금 착용한 유저 수"·"아바타를 만든 유저 수(전체)"는 조회하는 순간의 값이고 지난 날짜의 값은 남기지 않는다.
+- **날짜 경계는 한국 시간** (`AvatarStatsPeriod` — KST 날짜 → UTC 구간 `[D-1 15:00, D 15:00)`). KPI 의 `KpiDates`(statsservice)와 **같은 규칙을 gamification 에 따로 뒀다**(다른 서비스 클래스를 가져다 쓰지 않는다). `AvatarStatsPeriodTest` 가 두 곳의 결과를 견준다 — 한쪽을 바꾸면 다른 쪽도 함께 바꿀 것.
+  - ⚠ **DB 의 날짜 함수·시간대 변환을 쓰지 않는다**: UTC 구간을 자바에서 계산해 파라미터로 넘기고, 날짜별 묶기도 자바에서 한다(`kstDateOf`). 쿼리는 모두 JPQL 이라 테스트(H2)와 운영(PostgreSQL)에서 결과가 같다 — KPI 원천 리더들이 H2 통합 테스트를 두지 못하는 까닭이 날짜 함수다. 날짜별 줄을 SQL 의 `GROUP BY 날짜` 로 바꾸지 말 것(바꿔야 할 만큼 표가 커지면 두 DB 에서 모두 확인한다).
+  - 기간: `from`·`to` 를 둘 다 비우면 전체 기간(넓은 구간 `ALL_START`~`ALL_END` 를 넘긴다 — 쿼리에 "기간이 없으면" 분기가 없다), 하나만 주면 400 `121180`, 뒤바뀌었으면 바꿔 받는다. 요약은 날짜별 줄을 내므로 기간이 꼭 있어야 하고(없으면 400 `121181`) 최대 400일(넘으면 400 `121182`). 날짜·숫자 형식 오류와 모르는 부위는 400 `121102`.
+- **통계 제외 유저는 KPI 와 같은 목록** — 설정 `app.stats.activity.excluded-user-ids` 를 KPI(`UserActivityProperties`)와 **같은 키로** 읽는 작은 설정 클래스 `AvatarStatsExcludedUsers`(다른 서비스의 빈을 주입하지 않는다, 같은 키를 읽는지는 `AvatarStatsExcludedUsersTest`). 모든 수의 쿼리에 `NOT IN (:excluded)` 로 넘기고, 빈 목록이면 아무와도 맞지 않는 값 하나를 넘긴다(`sqlValues` — `NOT IN ()` 문법 오류 방지). **통계 쿼리를 더하면 이 값을 넘길 것.** 구매 이력 목록에는 제외 유저도 그대로 나오고 `excluded: true` 로 표시만 한다.
+- **테스트 결제로 산 핑크는 "판매 다이아 합계"의 핑크에서 뺀다** (`AvatarTestPinkCalculator`): 선물하기의 핑크 출처 계산(`PinkFundingAllocator`)과 같은 방식 — 유저의 다이아 결제 건을 결제한 순서로 늘어놓고(= 핑크가 들어온 순서) 먼저 들어온 핑크부터 쓴 것으로 보아, 아바타 구매 한 건이 차지한 구간이 테스트 결제 건(`diamond_bundle_purchase.test_purchase`)과 겹친 만큼을 뺀다. 실결제와 테스트 결제를 섞은 유저도 구매마다 정확히 가려진다. 결제 건으로 추적되지 않는 핑크(운영 지급)는 빼지 않는다. 읽기는 두 번(핑크로 산 유저들의 결제 건 → 그중 테스트 결제가 있는 유저들의 핑크 지출 원장)이고 핑크로 아바타를 산 유저 수에 비례한다. **구매 건수·구매 유저 수에는 그대로 센다**(뺀 양은 응답 `notes` 에 나온다). 구매 이력의 `pink_spent` 는 기록 그대로다(빼지 않는다).
+  - ⚠ 이 계산도 선물하기처럼 **원장의 음수 `pink_amount`** 에 기댄다 — 핑크를 차감하는 새 경로가 원장을 남기지 않으면 둘 다 어긋난다("선물하기" 절).
+- **무엇을 세는가**: 요약의 구매 건수·다이아 합계·구매 유저 수는 구매 기록(`avatar_purchase.created_at`), 레벨 보상 수는 보유 행(`user_avatar_part` — `acquire_source = LEVEL`, `acquired_at`), 아바타를 만든 유저는 `user_avatar.created_at`(첫 저장 때 행이 생긴다). 아이템별 판매 수는 **보유 행**으로 센다(`PURCHASE` + `BUNDLE` — 묶음으로 받은 부위도 그 부위의 판매 수다). 기본 제공 부위는 보유 행이 없어 `owner_count` 가 null 이다. 착용률 = 입은 유저 ÷ 가진 유저(소수 넷째 자리, 가진 유저가 0·null 이면 null).
+- **구매 이력의 `part_id` 는 "그 부위가 지급된 구매"** — 낱개로 산 구매와 그 부위를 받은 묶음 구매를 함께 준다(`user_avatar_part.purchase_id`). 받은 부위(`granted_parts`)도 같은 칸으로 읽는다. 닉네임은 `UserQueryFacade.getUserProfiles` 로 한 번에 읽고 실패하면 null 로 둔 채 목록을 응답한다(값은 유저 서비스가 주는 그대로 — 탈퇴 유저는 익명 닉네임).
+- **안내 문구 `notes`** 는 요청 언어의 문장이다(`messages_*.properties` 의 `avatar.stats.note.*` — 날짜 기준·제외 유저 수, 테스트 결제 핑크를 뺀 방법과 양, 조회 시점의 값).
+- 테스트: 기간 `AvatarStatsPeriodTest`, 테스트 결제 핑크 `AvatarTestPinkCalculatorTest`, 집계 `AvatarStatsServiceTest`·`AvatarPurchaseHistoryServiceTest`, 실제 DB app `AvatarStatsFlowIntegrationTest`(H2 — 구매·묶음 구매·레벨 보상·아바타 저장을 실제 서비스로 만든 뒤 세 API 의 수, 어제 23:59:59 의 구매가 어제 줄에 드는지, 제외 유저, 테스트 결제 핑크).
 
 ## 구독 (gamificationservice/subscription)
 
@@ -1459,5 +1475,5 @@ ALB·배포 스크립트(`gradle-*.yml`) 헬스체크는 `/showmethemoney/health
 탈퇴 행까지 세었다), 탈퇴 수는 `withdrawn_users`, 가입경로 분포(`users_by_provider`)도 탈퇴 제외라 합이 `total_users` 와 맞는다.
 `daily_new_users` 는 가입 시점 집계라 이후 탈퇴해도 포함된다.
 
-베이스 경로는 코드 기준 63개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`·아바타 색 목록 `avatar/palettes`).
-README "Internal API" 절도 같은 63개를 서비스별로 요약한다(2026-12-31).
+베이스 경로는 코드 기준 65개 — 서비스별 전체 목록·주요 엔드포인트·도입 티켓은 [`docs/INTERNAL_API.md`](docs/INTERNAL_API.md)(2026-11-04 tower 4개 추가, 2026-11-08 LUT-760 NPC 수집함, 2026-11-11 LUT-775 위젯 문장·LUT-779 첫날 리텐션·LUT-782 추천 미션 추가, 2026-11-12 LUT-790 미션 통계, 2026-12-02 LUT-887 선물 내역·제한 `shop-gifts` + 다이아 결제 환불, LUT-890 좋아요 주기 백필 `feeds/given-likes`, LUT-892 원문 언어 백필 `feeds/source-locale`·`guilds/source-locale`, LUT-894 `missions/source-locale`, 2026-12-03 LUT-900 언어별 사용자 수 `kpi/languages`, 2026-12-19 길드 주간 성과 `guild-stats`, 2026-12-31 아바타 아이템 `avatar/parts`·아바타 색 목록 `avatar/palettes`).
+README "Internal API" 절도 같은 65개를 서비스별로 요약한다(2026-12-31).

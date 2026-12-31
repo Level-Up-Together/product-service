@@ -3,6 +3,7 @@ package io.pinkspider.leveluptogethermvp.gamificationservice.infrastructure;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.DiamondHistory;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.enums.DiamondType;
 import io.pinkspider.leveluptogethermvp.gamificationservice.shop.domain.dto.ShopPurchaseHistoryRow;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import org.springframework.data.domain.Page;
@@ -28,6 +29,15 @@ public interface DiamondHistoryRepository extends JpaRepository<DiamondHistory, 
             "SELECT COALESCE(SUM(-dh.pinkAmount), 0) FROM DiamondHistory dh "
                     + "WHERE dh.userId = :userId AND dh.pinkAmount < 0")
     Long sumSpentPink(@Param("userId") String userId);
+
+    /**
+     * 그 유저들이 핑크를 쓴 원장 줄 전부(쓴 순서 = ID 순) — 아바타 통계가 구매마다 "그 전에 쓴 핑크"를 세어 그 핑크가 어느 결제 건에서 왔는지 가린다
+     * (선물하기의 핑크 출처 계산과 같은 방식, 읽기 전용).
+     */
+    @Query(
+            "SELECT dh FROM DiamondHistory dh WHERE dh.userId IN :userIds AND dh.pinkAmount < 0"
+                    + " ORDER BY dh.id")
+    List<DiamondHistory> findPinkSpendsByUserIdIn(@Param("userIds") Collection<String> userIds);
 
     /** QA-220 마이그레이션: 이미 지급된 미션북 템플릿 ID 목록 */
     @Query(
