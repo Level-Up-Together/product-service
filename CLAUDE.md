@@ -665,7 +665,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 
 **지급 step 은 멱등 키로 한 번만 지급한다** (`missionservice/saga/MissionGrantKeys`, 규칙 `global/idempotency/IdempotencyKeys`): 유저 경험치 `MISSION_COMPLETE:E{수행 ID}`·`MISSION_COMPLETE:P{인스턴스 ID}`,
 체크 일일 마일스톤 보너스 `MILESTONE:{유저}:{수행 날짜}:{3|5}`(날짜 = 일일 한도와 같은 경계), 길드 경험치 `GUILD_MISSION:E{수행 ID}`·`P{인스턴스 ID}`.
-지급 step 은 `addExperienceOnce`·`addGuildExperienceOnce` 를 부른다. 같은 키의 지급 행이 있으면(`experience_history.idempotency_key`·`guild_experience_history.idempotency_key` — NULL 을 뺀 부분 유니크 인덱스, Flyway gamification·guild `V1_2_3_001`)
+지급 step 은 `addExperienceOnce`·`addGuildExperienceOnce` 를 부른다. 같은 키의 지급 행이 있으면(`experience_history.idempotency_key`·`guild_experience_history.idempotency_key` — NULL 을 뺀 부분 유니크 인덱스, Flyway gamification·guild `V1_3_0_001`)
 경험치·활동 포인트를 다시 올리지 않고 그때 결과(지급 직후 레벨·갚은 누적 마이너스 경험치 `exp_deducted`)를 돌려주며, 레벨업 이벤트도 다시 내지 않는다.
 예전엔 지급은 커밋됐는데 그 뒤에 호출이 실패하면 step 재시도(최대 2회)가 경험치를 한 번 더 줬다. 위의 "경험치는 지급됐는데 수행은 진행 중" 상태에서 다시 완료해도 같은 키라 두 번 지급되지 않는다.
 - ⚠ **지급을 되돌리는 곳은 그 지급의 키를 "사용 끝"(키 뒤에 `:R{행 ID}`)으로 바꾼다** — 같은 수행은 다시 완료될 수 있다(완료 취소는 수행을 대기로, Saga 보상은 이전 상태로 되돌린다). 키가 그대로 남으면 다시 완료해도 경험치·마일스톤 보너스가 나오지 않는다(오류 없음).

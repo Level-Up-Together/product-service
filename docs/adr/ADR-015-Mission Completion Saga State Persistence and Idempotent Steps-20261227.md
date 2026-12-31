@@ -106,7 +106,7 @@ ADR-003 의 "갱신 (2026-10-29)" 절 가운데 "실행 상태를 저장하지 �
 | 단계 | 내용 | 릴리스 |
 | --- | --- | --- |
 | 0 | 설계 확정(이 ADR), 확인 항목 | 배포 없음 |
-| 1 | 멱등 키 | v1.2.3 |
+| 1 | 멱등 키 | v1.3.0 |
 | 2 | 일반 미션 단계별 커밋, 상태 표, 응답 전 단계 복구 | 미정 |
 | 3 | 응답 뒤 단계 복구, 되돌리기 재시도, 지표·알람 | 미정 |
 | 4 | 어드민 내부 API·화면, 오래된 행 정리 | 미정 |
@@ -180,7 +180,7 @@ ADR-003 의 "갱신 (2026-10-29)" 절 가운데 "실행 상태를 저장하지 �
 - CLAUDE.md "Saga Pattern" 절
 - `service/mission-service/…/missionservice/saga/MissionCompletionSaga.java`, `MissionGrantKeys.java`
 - `service/src/main/java/io/pinkspider/global/idempotency/IdempotencyKeys.java`
-- Flyway `gamification/V1_2_3_001`, `guild/V1_2_3_001`
+- Flyway `gamification/V1_3_0_001`, `guild/V1_3_0_001`
 - app `MissionExpIdempotencyIntegrationTest`
 
 ## Related ADRs

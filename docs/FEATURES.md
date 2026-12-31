@@ -393,7 +393,7 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 | 길드 경험치 | `GUILD_MISSION:E{수행 ID}` · `GUILD_MISSION:P{인스턴스 ID}` | `GrantGuildExperienceStep` |
 
 - 일반 미션의 수행 ID 와 고정 미션의 인스턴스 ID 는 서로 다른 표의 ID 라 겹칠 수 있다. 그래서 `E`·`P` 로 나눈다. 마일스톤 보너스의 날짜는 일일 한도와 같은 경계다(수행의 `execution_date`, 인스턴스의 `instance_date`).
-- **저장**: `experience_history.idempotency_key`·`guild_experience_history.idempotency_key`(VARCHAR 150, NULL 을 뺀 부분 유니크 인덱스 — Flyway gamification·guild `V1_2_3_001`). 기존 행과 키 없는 지급은 NULL 이다. 키는 120자까지(`IdempotencyKeys.MAX_LENGTH`) — "사용 끝" 꼬리표가 붙을 자리를 남긴다.
+- **저장**: `experience_history.idempotency_key`·`guild_experience_history.idempotency_key`(VARCHAR 150, NULL 을 뺀 부분 유니크 인덱스 — Flyway gamification·guild `V1_3_0_001`). 기존 행과 키 없는 지급은 NULL 이다. 키는 120자까지(`IdempotencyKeys.MAX_LENGTH`) — "사용 끝" 꼬리표가 붙을 자리를 남긴다.
 - **지급** (`GamificationQueryFacade.addExperienceOnce`·`GuildQueryFacade.addGuildExperienceOnce`): 같은 키의 행이 있으면 지급하지 않는다. 유저 경험치는 그 행에 적힌 지급 직후 레벨과 갚은 누적 마이너스 경험치(`exp_deducted`)를 돌려준다. 레벨업 이벤트·활동 포인트도 다시 내지 않는다.
   같은 키의 지급이 동시에 두 번 오면 유니크 인덱스가 한쪽을 막고, 막힌 쪽 트랜잭션은 통째로 롤백된다(경험치도 오르지 않는다).
 - **되돌리기는 키를 "사용 끝"으로 바꾼다**(키 뒤에 `:R{행 ID}`). 같은 수행은 다시 완료될 수 있기 때문이다 — 완료 취소는 수행을 대기로, Saga 보상은 이전 상태로 되돌린다. 키가 그대로 남으면 다시 완료해도 경험치가 나오지 않는다.
