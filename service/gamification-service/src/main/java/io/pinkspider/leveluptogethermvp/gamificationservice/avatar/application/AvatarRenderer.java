@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.gamificationservice.avatar.application;
 
+import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarContentBounds;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.dto.AvatarRenderLayerResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPart;
 import io.pinkspider.leveluptogethermvp.gamificationservice.avatar.domain.entity.AvatarPartLayer;
@@ -44,7 +45,8 @@ final class AvatarRenderer {
                                     position,
                                     position.zOrder(),
                                     layer.getImageUrl(),
-                                    position.tint()));
+                                    position.tint(),
+                                    AvatarContentBounds.of(layer)));
                 }
             }
         }

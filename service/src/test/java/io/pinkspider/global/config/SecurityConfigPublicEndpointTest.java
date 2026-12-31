@@ -117,6 +117,7 @@ class SecurityConfigPublicEndpointTest {
                 "/api/v1/tower/npcs/1/entries/random", // LUT-760
                 "/api/v1/shop-items", // LUT-350
                 "/api/v1/avatars/user-1", // 남의 아바타 — 비로그인 프로필에서도 그린다
+                "/api/v1/avatar/catalog", // 아바타 상점 목록 — 비로그인은 구경만 한다
                 "/api/v1/diamond-bundles", // LUT-356
                 "/api/v1/support/inquiries/types" // 비로그인 문의 접수 폼의 문의 유형
             })
@@ -342,6 +343,14 @@ class SecurityConfigPublicEndpointTest {
                         .andReturn()
                         .getResponse()
                         .getStatus();
+        Assertions.assertThat(status).as("%s 는 로그인이 필요하다", path).isEqualTo(401);
+    }
+
+    /** 아바타 상점은 목록(GET /avatar/catalog)만 비로그인에 열려 있다. 구매는 로그인이 필요하고, 목록 경로에 쓰기 메서드로 와도 열리지 않는다. */
+    @ParameterizedTest(name = "POST {0} → 401")
+    @ValueSource(strings = {"/api/v1/avatar/parts/31/purchase", "/api/v1/avatar/catalog"})
+    void 아바타_구매는_로그인_필요(String path) throws Exception {
+        int status = mockMvc.perform(post(path)).andReturn().getResponse().getStatus();
         Assertions.assertThat(status).as("%s 는 로그인이 필요하다", path).isEqualTo(401);
     }
 }

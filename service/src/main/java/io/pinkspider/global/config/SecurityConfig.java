@@ -348,6 +348,9 @@ public class SecurityConfig {
                                         // /api/v1/avatar/me 는 경로가 달라 여기 걸리지 않고 인증이 유지된다
                                         .requestMatchers(HttpMethod.GET, "/api/v1/avatars/{userId}")
                                         .permitAll()
+                                        // 아바타 상점 목록 — 비로그인은 구경만 한다(구매 POST 는 인증 필요)
+                                        .requestMatchers(HttpMethod.GET, "/api/v1/avatar/catalog")
+                                        .permitAll()
                                         // LUT-356: 비로그인 핑크다이아 묶음상품 열람 (상점 Browse-First)
                                         .requestMatchers(HttpMethod.GET, "/api/v1/diamond-bundles")
                                         .permitAll()

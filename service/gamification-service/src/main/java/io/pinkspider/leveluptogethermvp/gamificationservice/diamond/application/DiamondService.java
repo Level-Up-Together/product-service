@@ -1,5 +1,6 @@
 package io.pinkspider.leveluptogethermvp.gamificationservice.diamond.application;
 
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.DiamondSpendResult;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondBalanceResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondHistoryAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondHistoryAdminResponse;
@@ -218,6 +219,42 @@ public class DiamondService {
                 itemId,
                 balanceAfter);
         return UserDiamondBalanceResponse.of(diamond.getBalance(), diamond.getPinkBalance());
+    }
+
+    /**
+     * 아바타 상점 구매의 다이아 차감 — 프로필 상점 구매와 같은 규칙으로 블루를 먼저 쓰고 모자란 만큼만 핑크를 쓴다. 원장에는 {@code AVATAR_SHOP} 으로
+     * 남기고({@code SHOP} 으로 남기면 어드민 아이템 구매 이력이 프로필 꾸미기 아이템 구매로 읽는다), <b>핑크에서 나간 양을 {@code
+     * pink_amount} 에 음수로 적는다</b> — 선물하기의 핑크 출처 계산({@link #getSpentPinkTotal})이 이 값을 센다.
+     *
+     * @param purchaseId 아바타 구매 기록 ID (원장의 {@code source_id})
+     * @return 블루·핑크에서 나간 양과 차감 뒤 잔액
+     * @throws IllegalStateException 블루 + 핑크가 모자람
+     */
+    @Transactional(transactionManager = "gamificationTransactionManager")
+    public DiamondSpendResult spendForAvatar(
+            String userId, int amount, Long purchaseId, String itemName) {
+        UserDiamond diamond = getOrCreate(userId);
+        int pinkSpent = diamond.spendCombined(amount);
+        diamondHistoryRepository.save(
+                DiamondHistory.builder()
+                        .userId(userId)
+                        .type(DiamondType.AVATAR_SHOP)
+                        .sourceId(purchaseId)
+                        .amount(-amount)
+                        .pinkAmount(-pinkSpent)
+                        .balanceAfter(diamond.getTotalBalance())
+                        .description(itemName + " 구매")
+                        .build());
+
+        log.info(
+                "아바타 상점 다이아 차감: userId={}, amount={}, pinkSpent={}, purchaseId={}, balance={}",
+                userId,
+                amount,
+                pinkSpent,
+                purchaseId,
+                diamond.getTotalBalance());
+        return new DiamondSpendResult(
+                amount - pinkSpent, pinkSpent, diamond.getBalance(), diamond.getPinkBalance());
     }
 
     /** LUT-887: 이 유저가 지금까지 쓴 핑크 다이아 총합 — 선물에 쓰인 핑크의 결제 건을 계산할 때 쓴다 */

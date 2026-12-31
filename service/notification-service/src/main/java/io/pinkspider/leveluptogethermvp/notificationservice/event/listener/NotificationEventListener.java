@@ -4,6 +4,8 @@ import static io.pinkspider.global.config.AsyncConfig.EVENT_EXECUTOR;
 
 import io.pinkspider.global.enums.NotificationType;
 import io.pinkspider.global.event.AchievementCompletedEvent;
+import io.pinkspider.global.event.AvatarPartGrantedEvent;
+import io.pinkspider.global.event.AvatarPartPurchasedEvent;
 import io.pinkspider.global.event.ContentReportedEvent;
 import io.pinkspider.global.event.EquippedItemPushDueEvent;
 import io.pinkspider.global.event.FeedCommentEvent;
@@ -356,6 +358,64 @@ public class NotificationEventListener {
     }
 
     /** 수신자 locale 에 맞는 이름(아이템·칭호·업적·층) 선택 — 미등록 언어는 기본값(ko) 폴백 */
+    // ==================== 아바타 아이템 ====================
+
+    /**
+     * 아바타 상점 구매 — 산 사람에게. 이름은 받는 사람 언어의 등록된 이름(없으면 대표 이름)이고, 누르면 받는 사람 프로필의 '내 아바타' 탭으로 간다(문구 인자
+     * {1} = 받는 사람 유저 ID 는 이동 링크에만 쓰인다). referenceId = 구매 기록 ID.
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleAvatarPartPurchased(AvatarPartPurchasedEvent event) {
+        safeHandle(
+                "아바타 아이템 구매",
+                () ->
+                        notificationService.sendLocalizedNotification(
+                                event.userId(),
+                                NotificationType.AVATAR_PART_PURCHASED,
+                                event.purchaseId(),
+                                null,
+                                locale ->
+                                        new Object[] {
+                                            localizedItemName(
+                                                    event.itemName(),
+                                                    event.itemNameEn(),
+                                                    event.itemNameAr(),
+                                                    event.itemNameJa(),
+                                                    event.itemNameZh(),
+                                                    locale),
+                                            event.userId()
+                                        }));
+    }
+
+    /**
+     * 아바타 부위를 사지 않고 받음(레벨 보상·운영 지급) — 받은 사람에게. referenceId = 부위 ID(유저는 같은 부위를 한 번만 받는다). 레벨업 처리처럼
+     * 커밋 뒤 콜백 안에서 지급하는 경로가 내도 받도록 fallbackExecution 을 켠다(끄면 활성 트랜잭션이 없을 때 이벤트가 조용히 버려진다).
+     */
+    @Async(EVENT_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void handleAvatarPartGranted(AvatarPartGrantedEvent event) {
+        safeHandle(
+                "아바타 아이템 획득",
+                () ->
+                        notificationService.sendLocalizedNotification(
+                                event.userId(),
+                                NotificationType.AVATAR_PART_GRANTED,
+                                event.partId(),
+                                null,
+                                locale ->
+                                        new Object[] {
+                                            localizedItemName(
+                                                    event.itemName(),
+                                                    event.itemNameEn(),
+                                                    event.itemNameAr(),
+                                                    event.itemNameJa(),
+                                                    event.itemNameZh(),
+                                                    locale),
+                                            event.userId()
+                                        }));
+    }
+
     private String localizedItemName(
             String name,
             String nameEn,

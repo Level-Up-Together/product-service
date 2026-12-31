@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.DiamondSpendResult;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondBalanceResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.diamond.domain.dto.UserDiamondHistoryAdminPageResponse;
 import io.pinkspider.leveluptogethermvp.gamificationservice.domain.entity.DiamondHistory;
@@ -466,6 +467,77 @@ class DiamondServiceTest {
             assertThat(captor.getValue().getAmount()).isEqualTo(100);
             assertThat(captor.getValue().getPinkAmount()).isEqualTo(100);
             assertThat(captor.getValue().getBalanceAfter()).isEqualTo(110);
+        }
+    }
+
+    @Nested
+    @DisplayName("spendForAvatar 테스트 (아바타 상점: 블루 먼저, 모자란 만큼 핑크)")
+    class SpendForAvatarTest {
+
+        private UserDiamond wallet(int blue, int pink) {
+            UserDiamond d = diamond(blue, 5);
+            d.setPinkBalance(pink);
+            when(userDiamondRepository.findByUserId(USER_ID)).thenReturn(Optional.of(d));
+            return d;
+        }
+
+        @Test
+        @DisplayName("블루가 모자라면 블루를 다 쓰고 나머지를 핑크로 낸다 — 원장에 AVATAR_SHOP·구매 기록 ID·핑크 음수")
+        void blueFirstThenPink() {
+            UserDiamond d = wallet(10, 35);
+
+            DiamondSpendResult result = diamondService.spendForAvatar(USER_ID, 30, 700L, "초록 후드");
+
+            assertThat(result).isEqualTo(new DiamondSpendResult(10, 20, 0, 15));
+            assertThat(d.getBalance()).isZero();
+            assertThat(d.getPinkBalance()).isEqualTo(15);
+            ArgumentCaptor<DiamondHistory> history = ArgumentCaptor.forClass(DiamondHistory.class);
+            verify(diamondHistoryRepository).save(history.capture());
+            assertThat(history.getValue().getType()).isEqualTo(DiamondType.AVATAR_SHOP);
+            assertThat(history.getValue().getSourceId()).isEqualTo(700L);
+            assertThat(history.getValue().getAmount()).isEqualTo(-30);
+            // 선물하기의 핑크 출처 계산이 이 값을 센다 — 핑크에서 나간 양만 음수로
+            assertThat(history.getValue().getPinkAmount()).isEqualTo(-20);
+            assertThat(history.getValue().getBalanceAfter()).isEqualTo(15);
+            assertThat(history.getValue().getDescription()).isEqualTo("초록 후드 구매");
+        }
+
+        @Test
+        @DisplayName("블루로 다 낼 수 있으면 핑크를 쓰지 않는다 — 원장의 핑크는 0")
+        void blueOnly() {
+            UserDiamond d = wallet(100, 50);
+
+            DiamondSpendResult result = diamondService.spendForAvatar(USER_ID, 30, 701L, "초록 후드");
+
+            assertThat(result).isEqualTo(new DiamondSpendResult(30, 0, 70, 50));
+            assertThat(d.getPinkBalance()).isEqualTo(50);
+            ArgumentCaptor<DiamondHistory> history = ArgumentCaptor.forClass(DiamondHistory.class);
+            verify(diamondHistoryRepository).save(history.capture());
+            assertThat(history.getValue().getPinkAmount()).isZero();
+            assertThat(history.getValue().getBalanceAfter()).isEqualTo(120);
+        }
+
+        @Test
+        @DisplayName("블루가 없으면 전부 핑크로 낸다")
+        void pinkOnly() {
+            wallet(0, 30);
+
+            DiamondSpendResult result = diamondService.spendForAvatar(USER_ID, 30, 702L, "초록 후드");
+
+            assertThat(result).isEqualTo(new DiamondSpendResult(0, 30, 0, 0));
+        }
+
+        @Test
+        @DisplayName("블루 + 핑크가 모자라면 예외 — 잔액도 원장도 그대로다")
+        void insufficient() {
+            UserDiamond d = wallet(8, 10);
+
+            assertThatThrownBy(() -> diamondService.spendForAvatar(USER_ID, 30, 703L, "초록 후드"))
+                    .isInstanceOf(IllegalStateException.class);
+
+            assertThat(d.getBalance()).isEqualTo(8);
+            assertThat(d.getPinkBalance()).isEqualTo(10);
+            verify(diamondHistoryRepository, never()).save(any());
         }
     }
 

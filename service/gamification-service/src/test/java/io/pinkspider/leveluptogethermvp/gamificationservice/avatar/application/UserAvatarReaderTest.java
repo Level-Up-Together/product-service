@@ -415,10 +415,34 @@ class UserAvatarReaderTest {
         }
 
         @Test
-        @DisplayName("고른 피부색이 색 목록에서 빠졌으면 skin_color 는 null — 고르지 않은 경우도 null")
-        void skinColorMissing() {
+        @DisplayName("피부색을 고르지 않았거나 고른 색이 색 목록에서 빠졌으면 색 목록의 첫 색으로 채운다 — 색 목록이 비었으면 null")
+        void skinColorFallsBackToFirstColor() {
             seedDefaults();
+            when(userAvatarRepository.findWithSlots(USER))
+                    .thenAnswer(
+                            invocation ->
+                                    Optional.of(
+                                            UserAvatarFixtures.saved(
+                                                    USER,
+                                                    MALE,
+                                                    null,
+                                                    1,
+                                                    worn(
+                                                            AvatarSlot.TOP,
+                                                            3L,
+                                                            AvatarSlot.BOTTOM,
+                                                            4L))));
+
+            // 색 목록이 비었다 — 입힐 색이 없다
+            assertThat(reader.readMine(USER, "ko").skinColor()).isNull();
+
             color(1, AvatarPaletteType.SKIN, "#f6d7c3", 0);
+            color(3, AvatarPaletteType.SKIN, "#e8b796", 1);
+            // 고르지 않고 저장한 아바타 — 첫 색
+            assertThat(reader.readMine(USER, "ko").skinColor())
+                    .isEqualTo(new AvatarSkinColorResponse(1L, "#f6d7c3"));
+
+            // 고른 색(99)이 색 목록에서 빠졌다 — 첫 색
             when(userAvatarRepository.findWithSlots(USER))
                     .thenReturn(
                             Optional.of(
@@ -427,17 +451,18 @@ class UserAvatarReaderTest {
                                             MALE,
                                             99L,
                                             1,
-                                            worn(AvatarSlot.TOP, 3L, AvatarSlot.BOTTOM, 4L))))
-                    .thenReturn(
-                            Optional.of(
-                                    UserAvatarFixtures.saved(
-                                            USER,
-                                            MALE,
-                                            null,
-                                            1,
                                             worn(AvatarSlot.TOP, 3L, AvatarSlot.BOTTOM, 4L))));
+            assertThat(reader.readMine(USER, "ko").skinColor())
+                    .isEqualTo(new AvatarSkinColorResponse(1L, "#f6d7c3"));
+        }
 
-            assertThat(reader.readMine(USER, "ko").skinColor()).isNull();
+        @Test
+        @DisplayName("아바타를 만들지 않은 사람의 skin_color 는 색 목록이 있어도 null 이다")
+        void notConfiguredHasNoSkinColor() {
+            seedDefaults();
+            color(1, AvatarPaletteType.SKIN, "#f6d7c3", 0);
+            when(userAvatarRepository.findWithSlots(USER)).thenReturn(Optional.empty());
+
             assertThat(reader.readMine(USER, "ko").skinColor()).isNull();
         }
 
@@ -547,18 +572,34 @@ class UserAvatarReaderTest {
             verify(userAvatarRepository).findWithSlots(USER);
             verify(partRepository).findWearableWithLayers(Set.of(3L, 4L));
             verify(paletteRepository).findById(3L);
-            // 가진 부위·색 목록은 읽지 않는다
+            // 가진 부위·색 목록은 읽지 않는다 — 고른 색을 찾았으면 첫 색도 읽지 않는다
             verifyNoInteractions(userAvatarPartRepository);
             verify(paletteRepository, never())
                     .findByPaletteTypeOrderBySortOrderAscIdAsc(AvatarPaletteType.SKIN);
+            verify(paletteRepository, never())
+                    .findFirstByPaletteTypeOrderBySortOrderAscIdAsc(AvatarPaletteType.SKIN);
         }
 
         @Test
-        @DisplayName("피부색을 고르지 않았으면 색을 읽지 않는다 · 색 목록에서 빠졌거나 피부색이 아닌 색이면 null")
-        void skinColor() {
+        @DisplayName("피부색을 고르지 않았거나 고른 색이 없으면(색 목록에서 빠짐·피부색이 아님) 색 목록의 첫 색으로 채운다 — 색 목록이 비었으면 null")
+        void skinColorFallsBackToFirstColor() {
             seedDefaults();
-            color(5, AvatarPaletteType.HAIR, "#222222", 0);
+            AvatarPalette hair = color(5, AvatarPaletteType.HAIR, "#222222", 0);
+            AvatarPalette first = new AvatarPalette(AvatarPaletteType.SKIN, "#f6d7c3", 0);
+            TestReflectionUtils.setId(first, 1L);
+            when(paletteRepository.findFirstByPaletteTypeOrderBySortOrderAscIdAsc(
+                            AvatarPaletteType.SKIN))
+                    .thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(first));
             when(userAvatarRepository.findWithSlots(USER))
+                    .thenReturn(
+                            Optional.of(
+                                    UserAvatarFixtures.saved(
+                                            USER,
+                                            MALE,
+                                            null,
+                                            1,
+                                            worn(AvatarSlot.TOP, 3L, AvatarSlot.BOTTOM, 4L))))
                     .thenReturn(
                             Optional.of(
                                     UserAvatarFixtures.saved(
@@ -580,14 +621,21 @@ class UserAvatarReaderTest {
                                     UserAvatarFixtures.saved(
                                             USER,
                                             MALE,
-                                            5L,
+                                            hair.getId(),
                                             1,
                                             worn(AvatarSlot.TOP, 3L, AvatarSlot.BOTTOM, 4L))));
 
+            // 고르지 않았고 색 목록도 비었다
             assertThat(reader.readPublic(USER).skinColor()).isNull();
+            // 고르지 않았으면 고른 색을 찾지 않고 바로 첫 색을 읽는다
             verify(paletteRepository, never()).findById(anyLong());
-            assertThat(reader.readPublic(USER).skinColor()).isNull();
-            assertThat(reader.readPublic(USER).skinColor()).isNull();
+            assertThat(reader.readPublic(USER).skinColor())
+                    .isEqualTo(new AvatarSkinColorResponse(1L, "#f6d7c3"));
+            // 색 목록에서 빠진 색 · 피부색이 아닌 색
+            assertThat(reader.readPublic(USER).skinColor())
+                    .isEqualTo(new AvatarSkinColorResponse(1L, "#f6d7c3"));
+            assertThat(reader.readPublic(USER).skinColor())
+                    .isEqualTo(new AvatarSkinColorResponse(1L, "#f6d7c3"));
         }
 
         @Test

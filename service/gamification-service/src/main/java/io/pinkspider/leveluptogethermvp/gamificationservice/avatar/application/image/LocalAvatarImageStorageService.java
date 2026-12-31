@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
@@ -63,6 +64,21 @@ public class LocalAvatarImageStorageService implements AvatarImageStorageService
             }
         } catch (IOException e) {
             log.warn("아바타 그림 삭제 실패: path={}", target, e);
+        }
+    }
+
+    @Override
+    public Optional<byte[]> read(String url) {
+        if (!isOwned(url)) {
+            log.warn("아바타 그림 읽기 대상 아님: {}", url);
+            return Optional.empty();
+        }
+        Path target = partDir().resolve(url.substring(ownedPrefix().length()));
+        try {
+            return Optional.of(Files.readAllBytes(target));
+        } catch (IOException e) {
+            log.warn("아바타 그림 읽기 실패: path={}", target, e);
+            return Optional.empty();
         }
     }
 

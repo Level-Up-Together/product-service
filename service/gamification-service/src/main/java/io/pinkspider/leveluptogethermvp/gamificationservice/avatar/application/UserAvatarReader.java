@@ -40,7 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
  * AvatarRenderer} 가 정하고, 여기는 필요한 것을 <b>적은 쿼리로</b> 읽어 넘긴다 — 부위와 그림은 한 번에 읽는다({@code
  * findWearableWithLayers}).
  *
- * <p>캐시에 담지 않는다. 남의 아바타는 프로필 화면마다 불리지만 쿼리는 아바타+입은 부위 1번, 부위+그림 1번, (피부색을 골랐으면) 색 1번이다.
+ * <p>캐시에 담지 않는다. 남의 아바타는 프로필 화면마다 불리지만 쿼리는 아바타+입은 부위 1번, 부위+그림 1번, 피부색 1번이다(고른 색이 색 목록에서 빠진 드문 경우에만
+ * 첫 색을 한 번 더 읽는다).
  */
 @Service
 @RequiredArgsConstructor
@@ -129,16 +130,10 @@ public class UserAvatarReader {
                         .map(UserAvatarSlot::getPartId)
                         .collect(Collectors.toSet());
         List<AvatarPart> catalog = partRepository.findWearableWithLayers(orNoPart(wornIds));
-        AvatarSkinColorResponse skinColor =
-                Optional.ofNullable(avatar.getSkinPaletteId())
-                        .flatMap(paletteRepository::findById)
-                        .filter(palette -> palette.getPaletteType() == AvatarPaletteType.SKIN)
-                        .map(AvatarSkinColorResponse::from)
-                        .orElse(null);
         return new PublicAvatarResponse(
                 true,
                 avatar.getGender(),
-                skinColor,
+                publicSkinColorOf(avatar),
                 avatar.getVersion(),
                 render(avatar, catalog),
                 canvas());
@@ -184,12 +179,31 @@ public class UserAvatarReader {
                 .toList();
     }
 
-    /** 고른 피부색 — 색 목록에서 빠졌으면 null(색을 입히지 않고 그린다) */
+    /**
+     * 만든 아바타에 입힐 피부색 — 고른 색. <b>색을 고르지 않았거나 고른 색이 색 목록에서 빠졌으면 색 목록의 첫 색</b>으로 채운다(응답에서만 — 저장된 값은
+     * 그대로다. 몸 그림은 색을 입히는 전제의 회색조 그림이라 색이 없으면 회색 몸이 그대로 보인다). 색 목록이 비었으면 null.
+     *
+     * @param skinColors 피부색 목록(보이는 순서)
+     */
     private static AvatarSkinColorResponse skinColorOf(
             UserAvatar avatar, List<AvatarPalette> skinColors) {
         return skinColors.stream()
                 .filter(palette -> palette.getId().equals(avatar.getSkinPaletteId()))
                 .findFirst()
+                .or(() -> skinColors.stream().findFirst())
+                .map(AvatarSkinColorResponse::from)
+                .orElse(null);
+    }
+
+    /** 남의 아바타에 입힐 피부색 — 규칙은 {@link #skinColorOf} 와 같고, 색 목록 전체를 읽지 않는다(고른 색 한 행, 없으면 첫 색 한 행) */
+    private AvatarSkinColorResponse publicSkinColorOf(UserAvatar avatar) {
+        return Optional.ofNullable(avatar.getSkinPaletteId())
+                .flatMap(paletteRepository::findById)
+                .filter(palette -> palette.getPaletteType() == AvatarPaletteType.SKIN)
+                .or(
+                        () ->
+                                paletteRepository.findFirstByPaletteTypeOrderBySortOrderAscIdAsc(
+                                        AvatarPaletteType.SKIN))
                 .map(AvatarSkinColorResponse::from)
                 .orElse(null);
     }
