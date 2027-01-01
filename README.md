@@ -347,6 +347,7 @@ erDiagram
         daily_mission_instance FK
         daily_mission_instance_image
         recommended_mission "첫 미션 추천(LUT-782)"
+        mission_idempotency_key
     }
 
     guild_db {
@@ -359,6 +360,7 @@ erDiagram
         guild_post_comment
         guild_experience_history
         guild_headquarters_config
+        guild_master_succession
     }
 
     chat_db {
@@ -427,6 +429,12 @@ erDiagram
         subscription_stipend
         shop_gift "선물(LUT-887)"
         shop_gift_funding
+        shop_gift_restriction
+        shop_gift_restriction_log
+        plan_list_price
+        item_push_setting
+        item_push_message
+        item_push_send_log
         like_given_log "LUT-890"
         practice_shield_log "LUT-924"
     }
@@ -443,6 +451,11 @@ erDiagram
 
     tower_db {
         tower_floor PK
+        tower_floor_light FK
+        tower_floor_effect_layer FK
+        tower_floor_pixel_art
+        tower_floor_guide
+        tower_floor_guide_line FK
         tower_instance
         tower_occupant FK
         tower_user_state
@@ -451,6 +464,12 @@ erDiagram
         tower_chat_log
         tower_npc
         tower_npc_entry
+        tower_npc_entry_report
+        tower_npc_line FK
+        tower_npc_locked_line FK
+        tower_npc_form
+        tower_visitor_sanction
+        tower_visitor_report
         tower_setting
     }
 
@@ -552,7 +571,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
   최신 버전 판정은 `published_at DESC`. 한국어가 정본이고 번역은 `*_en`·`*_ja`·`*_ar`·`*_zh` 칸(게시에는 영어 필수). 어드민은 `/api/internal/terms`
 - 친구 관리 (친구 요청/수락/거절, 전체 유저 닉네임 검색)
 - **유저 차단** — `friendship.status = BLOCKED`, `POST/DELETE /api/v1/friends/block/{targetId}`, `GET /api/v1/friends/blocked`.
-  피드·댓글 쿼리 제외, DM·친구요청·상호작용 알림 차단, 피차단자에겐 비노출
+  피드·댓글 쿼리 제외, 상호작용 알림 차단. 차단당한 쪽의 DM·친구 요청은 정상처럼 저장되지만 차단한 쪽에는 보이지 않는다
 - 마이페이지 (프로필, 통계, 선호 피드 공개범위 설정, 선호 언어 설정)
 - **UI 환경설정** — `GET/PUT /api/v1/users/me/preferences`, 기기 간 동기화되는 화면 토글(완료 미션 접기 등)과 레벨업 구독 권유 기록(나중에 횟수·마지막 자동 이동 시각·권유한 레벨). 알림 설정과 분리
 - **공개 프로필** — 친구 수 노출, 주간 캘린더·피드 탭 비로그인 열람 허용
@@ -577,7 +596,7 @@ JaCoCo를 사용하며 `service` 모듈 `jacocoTestCoverageVerification`이 **IN
   읽기 API 중 구독 게이팅은 기록 통계와 탑 구독자 전용 NPC 대사
 - **연속 실천·구독자 방어권** — 하루 미션 1개 이상 완료한 날의 연속. 놓친 날이 끝나면 `PracticeShieldScheduler` 가 방어권을 쓰고
   다음 날 `PRACTICE_SHIELD_USED` 알림. 월별 캘린더에 `shielded_dates`
-- **구독 파생** — 피드/댓글 작성자 `is_subscriber` 뱃지 주입(LUT-455, 조회 실패 시 false), 스티펜드 지급 푸시 `SUBSCRIPTION_STIPEND`(LUT-489)
+- **구독 파생** — 피드/댓글·공개 프로필·레벨 랭킹·홈/시즌 MVP·길드원·DM 상대·친구/차단 목록의 `is_subscriber` 표시(조회 실패 시 false), 스티펜드 지급 푸시 `SUBSCRIPTION_STIPEND`(LUT-489)
 - **다이아**: 획득/사용 원장(`DiamondType` — `LEVEL_UP` / `MISSION_BOOK` / `SHOP` / `PINK_PURCHASE` / `SUBSCRIPTION` / `GIFT`(선물에 쓴 핑크)), 잔액 조회(블루/핑크 분리, `balance`는 합계)
 
 ### 상점 / 인벤토리 (Shop — Gamification Service)
@@ -838,7 +857,7 @@ Redis를 활용한 캐싱으로 서비스 간 호출을 최소화하고 성능�
 `http/` 폴더에 IntelliJ HTTP Client 형식의 API 테스트 파일이 도메인별로 분리되어 있습니다:
 `oauth-jwt`, `test-login`, `user-terms`, `mypage`, `friend`, `mission`, `guild`, `guild-chat`, `guild-dm`,
 `activity-feed`, `achievement`, `attendance`, `event`, `user-experience`, `notification`, `device-token`,
-`bff`, `home`, `meta`, `statistics`, `subscription`, `shop-gift`, `tower`.
+`bff`, `home`, `meta`, `statistics`, `subscription`, `shop-gift`, `support`, `tower`.
 
 환경 설정: `http/http-client.env.json` (`dev` / `local` / `test`).
 

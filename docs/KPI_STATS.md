@@ -2,7 +2,7 @@
 
 IR 용 KPI(DAU/WAU/MAU·리텐션·매출·LTV·CAC 분모)를 모으고 적재하고 노출하는 `statsservice` 를 정리한다.
 범위는 활동 신호 수집(`activity/`), 일별 스냅샷·코호트(`kpi/`), Micrometer 지표, 내부 API 다. 어드민 화면·CAC 계산은 admin-service(LUT-602/603) 담당이다.
-Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-cloud.md` 를 본다. 코드 기준일은 2026-12-10(`epic/v1.2.1`)이다.
+Grafana Cloud 연동(Alloy, 대시보드, 알람)은 infra 레포 `docs/grafana-cloud.md` 를 본다. 코드 기준일은 2027-01-01(`main`, v1.2.2)이다.
 
 ## 0. 파이프라인
 
@@ -350,7 +350,7 @@ user_db · gamification_db · mission_db ─ *SourceReader(JDBC 읽기 전용) �
 
 ## 4. 내부 API (`X-Internal-Api-Key`)
 
-모든 날짜는 ISO `yyyy-MM-dd`, 월은 `yyyy-MM` 이다. 조회 API 는 from>to 면 바꿔서 처리한다. 응답은 전역 snake_case 다. 어드민은 admin-service `MvpKpiFeignClient` 로 `/api/admin/kpi/*`(`KPI_READ`, rebuild 는 `KPI_MANAGE`)에 그대로 패스스루한다.
+모든 날짜는 ISO `yyyy-MM-dd`, 월은 `yyyy-MM` 이다. 조회 API 는 from>to 면 바꿔서 처리한다. 응답은 전역 snake_case 다. 어드민은 `/api/internal/kpi/*` 를 admin-service `MvpKpiFeignClient` 로 `/api/admin/kpi/*`(`KPI_READ`, rebuild 는 `KPI_MANAGE`)에 그대로 패스스루한다. 미션 통계는 `MvpMissionStatsFeignClient` → `/api/admin/mission-stats/*`(`mission-stats:read`), 길드 주간 성과는 `MvpGuildStatsFeignClient` → `/api/admin/guild-stats/weekly`(`guild-stats:read`)다.
 
 | 메서드 · 경로 | 파라미터 | 응답 |
 |---|---|---|

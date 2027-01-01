@@ -44,16 +44,17 @@ JWT 발급·만료·슬라이딩(자동 연장) 로직이 백엔드, 웹(브라�
 | 환경 | 설정 위치 | Access | Refresh | rotation 임계 | 절대 상한 |
 |------|----------|--------|---------|--------------|----------|
 | test / push-test | `app/src/main/resources/config/application-{test,push-test}.yml` | 24시간 | **7일** | **3일** | **30일** |
+| local | Config Server → `config-repository/jwt/jwt-local.yml` | 24시간 | **7일** | **3일** | **30일** |
 | dev / prod | Config Server → `config-repository/jwt/jwt-{dev,prod}.yml` | 24시간 | **90일** | **90일 (=매 갱신 rotation)** | **365일** |
 
-> dev/prod 값은 `product-service-{dev,prod}.yml`이 아니라 **`config-repository/jwt/` 디렉터리**에 있다.
+> local·dev·prod 값은 `product-service-{local,dev,prod}.yml`이 아니라 **`config-repository/jwt/` 디렉터리**에 있다.
 > test 프로필의 짧은 값은 테스트 시나리오 검증용으로 의도적으로 유지한다.
 
 ### 발급 API
 
 | 클라이언트 | 엔드포인트 | 입력 | 응답 |
 |-----------|-----------|------|------|
-| 웹 | `POST /oauth/callback/{provider}` | 인가 코드(`code`) + `device_type=web`, `device_id`(브라우저별 UUID) | JSON body |
+| 웹 | `GET /oauth/callback/{provider}`(카카오·구글) · `POST`(Apple, `id_token` 포함) | 인가 코드(`code`) + `device_type=web`, `device_id`(브라우저별 UUID) | JSON body |
 | 앱 | `POST /oauth/mobile/login` | 소셜 SDK 토큰(`access_token`/idToken) + device 정보, locale/timezone | JSON body |
 
 응답 (기존 사용자): `access_token`, `refresh_token`, `token_type: Bearer`, `expires_in`(초), `user_id`, `device_id`, `nickname_set`.
@@ -179,7 +180,7 @@ loginTime이 없는 레거시 세션은 관대하게 통과시킨다.
 
 | 장치 | 파일 | 동작 |
 |------|------|------|
-| 주기 갱신 | `components/TokenRefreshManager.tsx` | 1분 인터벌 + visibilitychange + online 이벤트. 만료됐거나 **5분 이내 임박**이면 갱신 |
+| 주기 갱신 | `components/TokenRefreshManager.tsx` | 보호된 경로에서만 동작. 마운트 직후 + 1분 인터벌 + visibilitychange + online 이벤트. 만료됐거나 **5분 이내 임박**이면 갱신 |
 | 선제 갱신 | `lib/api/fetch-client.ts` | 요청 직전 만료면 갱신 후 요청 (QA-210) |
 | 401 복구 | `lib/api/fetch-client.ts` | 401 → 갱신 → 1회 재시도, 재차 401이면 `session_expired` 로그인 리다이렉트 |
 
@@ -275,7 +276,7 @@ AsyncStorage `@auth_state` — accessToken, refreshToken, userId, deviceId, **ex
 | 401 응답 | `user-service/.../core/exception/handler/JwtExceptionHandler.java` |
 | deviceType 정규화 · 유저 존재 캐시 | `service/src/main/java/io/pinkspider/global/web/DeviceTypeResolver.java`, `user-service/.../core/application/UserExistsCacheService.java` |
 | API | `user-service/.../oauth/api/{Oauth2Controller,JwtController}.java` |
-| 만료 설정 | `app/src/main/resources/config/application-test.yml`, `config-repository/jwt/jwt-{dev,prod}.yml` |
+| 만료 설정 | `app/src/main/resources/config/application-{test,push-test}.yml`, `config-repository/jwt/jwt-{local,dev,prod}.yml` |
 | 세션 정리 | `user-service/.../oauth/scheduler/TokenMaintenanceScheduler.java` |
 | 웹 쿠키/갱신 | `frontend/src/lib/auth/{cookie-options,token-service,session-manager}.ts`, `src/app/api/auth/{set-cookies,refresh,logout}/route.ts`, `src/components/TokenRefreshManager.tsx`, `src/lib/api/fetch-client.ts`, `src/middleware.ts` |
 | 웹 로그인 device_id | `frontend/src/app/api/auth/actions.ts`, `src/app/api/auth/callback/{kakao,google,apple}/route.ts` |

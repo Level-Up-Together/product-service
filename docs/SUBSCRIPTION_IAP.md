@@ -2,7 +2,7 @@
 
 앱 안 결제 두 종류를 다룬다. 핑크다이아 묶음(소모성, `gamificationservice/diamond`)과 멤버십 구독(자동갱신, `gamificationservice/subscription`)이다.
 서버 검증, 원장, 스토어 서버 알림, 운영 점검을 정리한다. 상점 아이템 구매·잠금은 CLAUDE.md "상점 · 다이아 경제" 절을 본다.
-코드 기준일은 2026-12-10(`epic/v1.2.1`)이다(§3.1 결제가 밀린 상태 안내와 그에 딸린 줄은 2026-12-23 `epic/v1.2.2`). 시크릿 값은 적지 않는다.
+코드 기준일은 2027-01-01(`main`, v1.2.2)이다. 시크릿 값은 적지 않는다.
 
 ## 0. 한눈에 보기
 
@@ -31,7 +31,7 @@
 | `iap.google.package-name` | Play 패키지명 |
 | `iap.google.service-account-json` | 서비스 계정 JSON **파일 경로** |
 
-- 값은 config-repository 에 `{cipher}` 형태로 둔다. 코드베이스에 커밋하지 않는다.
+- 값은 config-repository 에 둔다. 비밀값인 `iap.apple.private-key` 는 `{cipher}` 형태다. 코드베이스에 커밋하지 않는다.
 - App Store Server API 클라이언트와 `SignedDataVerifier` 는 PRODUCTION/SANDBOX 별로 처음 쓸 때 만든다. 자격증명이 없는 환경에서도 서버가 뜨게 하기 위해서다. 조회는 항상 production 을 먼저 시도하고, 실패하면 sandbox 로 재시도한다(심사·TestFlight 흐름).
 - Google 액세스 토큰은 서비스 계정 JWT(RS256)로 발급한다. `aud` 는 배열이 아니라 단일 문자열이어야 한다(배열이면 `invalid_grant`, LUT-493). 구독 서비스는 토큰을 50분 캐시한다(LUT-617). 다이아 서비스는 호출마다 새로 발급한다.
 - 상품 → 내부 플랜 매핑은 `SubscriptionPlanMapping` 한 곳뿐이고, 키는 3개다 `(platform, product_id, base_plan_id)`. Android 는 두 플랜의 상품 ID가 같으므로 base plan 을 꼭 봐야 한다.
@@ -130,7 +130,7 @@
 
 - 스티펜드(LUT-453): `SubscriptionStipendScheduler` 가 `0 10 0 * * *` UTC 에 권한 보유 구독마다 블루 1개를 지급한다. 멱등 키는 uk `(subscription_id, stipend_date)` 다.
 - 월간 통계 게이팅: `050301`.
-- 피드 구독자 뱃지: `getEntitledUserIds`.
+- 유저 썸네일의 구독자 표시 `is_subscriber`(피드·댓글·랭킹·길드원·홈 MVP·친구 목록 등): 다른 서비스는 `GamificationQueryFacade.getSubscribedUserIds`, gamification 안(`RankingService`)은 `SubscriptionService.getEntitledUserIds`. 공개 프로필은 `isSubscriptionEntitled`.
 - 탑 구독자 전용 NPC 대사(LUT-882): `TowerNpcEntryService.isSubscriber` → `isSubscriptionEntitled`. 판정에 실패하면 가린다.
 - 연속 실천 방어권(LUT-723·924): `UserStatsService.entitledOn` — 놓친 그날 끝에 구독 중이었는가(체험·유예 포함).
 

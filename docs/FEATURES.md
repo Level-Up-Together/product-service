@@ -432,7 +432,7 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
 
 | 시점 | 대상 | 경로 |
 |---|---|---|
-| 길드 미션 **OPEN** | 생성자 제외 활성 길드원 전원(고정·일반 무관) + 알림 | `MissionService.openMission` → `enrollAndNotifyGuildMembers` |
+| 길드 미션 **생성**(모집 단계 없이 바로 IN_PROGRESS) · 모집 시작(OPEN) | 생성자 제외 활성 길드원 전원(고정·일반 무관) + 알림 | `MissionService.createMission`·`openMission` → `enrollAndNotifyGuildMembers` |
 | 길드 **가입** (`GuildJoinedEvent`, AFTER_COMMIT) | 그 길드의 **OPEN/IN_PROGRESS 고정(`is_pinned`) 미션만** (LUT-518). 일반 길드 미션은 가입 시 등록하지 않는다 | `GuildMissionEventListener.handleGuildMemberJoined` → `MissionRepository.findActivePinnedGuildMissions` |
 | 길드 **탈퇴/추방/해체**·회원 탈퇴 정리 (`GuildMemberRemovedEvent`) | 그 길드 미션의 활성 참여 전부 `withdraw()` | `GuildMissionEventListener.handleGuildMemberRemoved` |
 
@@ -446,7 +446,7 @@ FeedSearchType { ALL, FRIENDS, GUILD, MINE }
   수정은 여전히 불가.
 - 웹의 '다시하기' 버튼은 길드 미션 **상세 하단**에 있다(LUT-852 — 처음엔 길드 미션 탭의 카드마다 있었다). 보여 줄지는 아래 목록 API 의 `can_rejoin` 으로 정한다.
 - **다시하기** `POST /api/v1/missions/{id}/rejoin` → `MissionParticipantService.rejoinGuildMission` → `addGuildMemberAsParticipant`: 같은 참여 행을
-  되살리므로 지난 수행 기록·오늘 기록이 이어진다(실행 일정은 오늘 행이 있으면 건너뜀). 이미 나의 미션에 있으면 그대로. 받은 적 없는 길드 미션(가입 뒤에 열린
+  되살리므로 지난 수행 기록·오늘 기록이 이어진다(실행 일정은 오늘 행이 있으면 건너뜀). 이미 나의 미션에 있으면 그대로. 받은 적 없는 길드 미션(가입 전에 만들어진
   일반 미션)도 같은 버튼으로 넣는다.
 - **규칙 `GuildMissionRejoinPolicy`** — 목록의 `can_rejoin` 과 API 가 같이 쓴다: 열린(OPEN)·진행중(IN_PROGRESS)·미삭제 길드 미션 + 그 길드의 활동 멤버 +
   내 참여 없음·철회·실패. **완료한 일반 길드 미션(참여 COMPLETED, 1회성)은 다시 못 넣는다** — 넣으면 같은 미션으로 EXP 를 또 받는다(고정 미션은 완료해도
