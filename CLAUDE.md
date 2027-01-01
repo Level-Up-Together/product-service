@@ -109,7 +109,7 @@ private final UserTitleRepository userTitleRepository; // 다른 서비스 DB �
 private final GamificationQueryFacade gamificationQueryFacade;
 ```
 
-Facade 인터페이스는 `lut-platform-kernel`에 정의, 각 서비스에서 구현. Facade DTO는 `io.pinkspider.global.facade.dto` (31개). Entity/Enum
+Facade 인터페이스는 `lut-platform-kernel`에 정의, 각 서비스에서 구현. Facade DTO는 `io.pinkspider.global.facade.dto` (32개). Entity/Enum
 import는 현행 유지 (MSA 전환 시 교체).
 
 ### API Response Format
@@ -155,7 +155,7 @@ All REST endpoints return `ApiResult<T>`:
 | Module            | Tests  | Content                                                       |
 |-------------------|--------|---------------------------------------------------------------|
 | `platform:kernel` | 294    | util/wrapper/aop/converter/api tests + `NotificationTypeTest`  |
-| `platform:infra`  | 98     | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
+| `platform:infra`  | 102    | JwtUtil/JwtAuthenticationFilter/RestExceptionHandler/Crypto/Feign 등 (resolver/profanity 테스트는 `service`) |
 | `platform:saga`   | 72     | saga framework tests (persistence 엔티티 테스트 18개는 2026-10-29 삭제) |
 | `service`         | 8,257  | all service unit + controller tests, 10개 skipped (2026-12-31) |
 | `app`             | 329    | `@SpringBootTest` (full context) + H2 통합(쿼리·트랜잭션 검증) + 벤치마크, 3개 skipped (2026-12-31) |
@@ -308,7 +308,7 @@ RN 앱은 스토어 심사·단계적 배포를 거치므로 **구버전 앱이 
 - **다국어 칸**: `*_ja` 가 있던 모든 엔티티·요청·응답 DTO 옆에 `*_zh`(JSON `title_zh`·`name_zh`·`description_zh`·`text_zh`·`code_title_zh` …). Flyway gamification `V1_2_0_003`·meta `V1_2_0_003`·mission `V1_2_0_002`·tower `V1_2_0_003` — 전부 NULL 허용, 값은 Flyway 가 아니라 SQL 레포 데이터 SQL 로 채웠다(LUT-922, dev·prod 2026-12-08 적용 — 운영에만 있는 문장은 보충 SQL `V007`~`V009`). `LocaleUtils.getLocalizedText` 5개 언어 오버로드(비면 다른 언어처럼 대표 값 = 한국어, 위젯 문장만 en → ko).
 - **zh 는 어디서나 선택 값**(구 어드민·구 앱 호환): 탑 층·NPC 이름·대사처럼 ko·en·ja·ar 가 `@NotBlank` 인 요청에서도 zh 는 없어도 되고 DB 칸도 NULL 허용, 입력 폼의 "버튼·동의 문구 ko·en·ja·ar 필수" 검사(`150408`)에도 넣지 않았다. 길이 검사(`TowerNpcTextRule`)는 zh 도 본다. 임베디드 `TowerNpcLine` 은 표 세 개(`tower_npc_line`·`tower_npc_locked_line`·`tower_floor_guide_line`)에 `text_zh` 가 있다.
 - `Mission.hasLocalizedText`·`hasLocalizedTitle`: 대상이 `zh`·`zh-CN` 이면 zh 칸을 본다. `zh-TW` 는 false(번체 독자에게는 번역한다).
-- platform kernel: `CommonCodeDto.codeTitleZh`, 이름을 언어별로 싣는 파사드 DTO 4개(`UserTitleDto`·`UserItemDto`·`SeasonRankRewardDto`·`SeasonRewardItemDto`)·이벤트 8개에 zh 값. **예전 생성자는 남겼다**(zh = null) — 새 발행처는 zh 까지 받는 생성자를 쓴다.
+- platform kernel: `CommonCodeDto.codeTitleZh`, 이름을 언어별로 싣는 파사드 DTO 4개(`UserTitleDto`·`UserItemDto`·`SeasonRankRewardDto`·`SeasonRewardItemDto`)·이벤트 10개에 zh 값. **예전 생성자는 남겼다**(zh = null) — 새 발행처는 zh 까지 받는 생성자를 쓴다.
 - 그 밖: 문구 번들 `*_zh.properties`, 설정 언어 `preferred_locale = 'zh'`(`SupportedLocale.isSupported`), 기본 타임존 `Asia/Shanghai`, 예약 닉네임 "访客"·"訪客", 시즌 보상 표기 "第2~5名"·"综合", 어드민 이름 검색.
 - `ContentLanguageDetector` 는 바꾸지 않았다 — 한자만 있는 글은 지금처럼 "모름"(한자만으로는 중국어·일본어를 가를 수 없다) → Google 감지값(`zh-CN`·`zh-TW`)으로 같은 언어 건너뛰기를 판단한다(주 언어 비교).
 
@@ -363,7 +363,7 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
   - **운영 스위치 `app.translation.messages.enabled`(기본 true, 이 레포 `application-prod.yml` 에서 false — 운영은 config-repository 값 `true` 가 덮어 2026-12-22 부터 켜져 있다)**: 채팅·DM 내용이 Google 로 나가므로 개인정보 처리방침의 번역 위탁 항목을 확인하기 전에는 운영에서 끄기로 하고 만든 스위치다. 꺼져 있으면 권한·메시지 확인은 그대로 하고 모든 항목을 `is_translated: false` 로 돌려준다(Google 호출 없음) — **오류 없이 200 이라 화면에서는 "번역이 안 된다"로만 보인다**(LUT-1004: 운영에서 채팅 번역이 안 된다는 신고의 원인이 꺼져 있던 이 스위치였다). 켜고 끄는 곳은 config-repository `product-service-prod.yml` 의 `app.translation.messages.enabled`(원격 설정이 로컬 yml 보다 우선)이고, 바꾼 뒤 product 를 재기동해야 반영된다. 운영 값이 실제로 켜졌는지는 같은 스위치를 따르는 비로그인 API(`GET /api/v1/tower/npcs/{npcId}/entries/random`, `Accept-Language: en`)의 `entries[].translation` 유무로 볼 수 있다.
   - **짧은 사용자 메시지 번역** (`translation/message/UserMessageTranslator`): 받은 친구 요청 메시지(`ContentType.FRIEND_REQUEST`, 캐시 ID = `friendship.id`) 같은 목록 속 짧은 글을 묶어 번역한다 —
     원문 언어는 요청 때 `ContentLanguageDetector.detect`, 대상 언어는 `ContentLocaleContextHolder.targetLocale`, 빈 메시지는 빼고, 실패하면 빈 결과(목록은 원문). **위 스위치를 같이 따른다**(꺼져 있으면 Google 을 부르지 않고 `translation` 필드 없음) —
-    개인정보 처리방침이 게시되면 스위치 하나로 채팅·DM·탑 채팅과 함께 켜진다. 받은 요청 목록 `GET /api/v1/friends/requests/received` 의 `translation`(NON_NULL, 보낸 요청 목록은 원문), 받은 선물 `GET /api/v1/shop/gifts/received/unopened` 의 `translation`(`GIFT_MESSAGE` 캐시 ID = `shop_gift.id` — 저장된 메시지가 이미 금칙어를 가린 문장이라 그대로 번역), 받은 길드 초대 `GET /api/v1/users/me/guild-invitations` 의 `translation`(`GUILD_INVITATION` 캐시 ID = `guild_invitation.id`, 길드가 보낸 초대 목록은 원문), 다른 사람 공개 프로필 `GET /api/v1/mypage/profile/{userId}` 의 `translation`(LUT-937 자기소개, 본인 프로필은 원문 — `USER_BIO` 캐시 ID 는 유저 ID 의 `TranslationCacheIds.ofString`(탑 채팅과 같은 SHA-256 앞 8바이트), 자기소개 수정·탈퇴 때 무효화, 정리는 자기소개 있는 활성 유저 ID 를 모두 해시해 비교), 탑 NPC 공개 글 `GET /api/v1/tower/npcs/{npcId}/entries/random` 의 `entries[].translation`(방문객 포함 — 노출 수를 올리는 조회 트랜잭션이 끝난 뒤 `TowerNpcEntryTranslator` 가 목록을 한 번에 번역).
+    스위치 하나로 채팅·DM·탑 채팅과 함께 켜고 끈다. 받은 요청 목록 `GET /api/v1/friends/requests/received` 의 `translation`(NON_NULL, 보낸 요청 목록은 원문), 받은 선물 `GET /api/v1/shop/gifts/received/unopened` 의 `translation`(`GIFT_MESSAGE` 캐시 ID = `shop_gift.id` — 저장된 메시지가 이미 금칙어를 가린 문장이라 그대로 번역), 받은 길드 초대 `GET /api/v1/users/me/guild-invitations` 의 `translation`(`GUILD_INVITATION` 캐시 ID = `guild_invitation.id`, 길드가 보낸 초대 목록은 원문), 다른 사람 공개 프로필 `GET /api/v1/mypage/profile/{userId}` 의 `translation`(LUT-937 자기소개, 본인 프로필은 원문 — `USER_BIO` 캐시 ID 는 유저 ID 의 `TranslationCacheIds.ofString`(탑 채팅과 같은 SHA-256 앞 8바이트), 자기소개 수정·탈퇴 때 무효화, 정리는 자기소개 있는 활성 유저 ID 를 모두 해시해 비교), 탑 NPC 공개 글 `GET /api/v1/tower/npcs/{npcId}/entries/random` 의 `entries[].translation`(방문객 포함 — 노출 수를 올리는 조회 트랜잭션이 끝난 뒤 `TowerNpcEntryTranslator` 가 목록을 한 번에 번역).
   - **알림 문장 안의 사용자 글** (notification `NotificationTextTranslator`): `GUILD_DM` 미리보기(DM 본문 전체를 번역한 뒤 30자로 자름)·`GUILD_BULLETIN` 게시글 제목·`COMMENT_ON_MY_MISSION` 미션 이름·`GUILD_INVITE` 길드 이름·`GIFT_RECEIVED` 선물 메시지를 받는 사람 `preferred_locale`(기본 5개, `zh` → `zh-CN`)로 번역해 알림 행·푸시에 넣는다. 캐시는 화면 번역과 같은 행(제목형 = `title` 행: `GUILD`·`GUILD_POST`·`MISSION`, 메시지 = `content` 행: `DM`·`GIFT_MESSAGE`).
     메시지(DM·선물)는 **위 스위치를 따르고**(꺼져 있으면 원문), 제목형은 화면에서도 번역하는 글이라 스위치와 상관없다. 리스너가 `NotificationService.recipientLocale` 로 언어를 먼저 읽고 **알림 트랜잭션 밖에서** 번역한다(`sendLocalizedNotification` 의 인자 함수는 트랜잭션 안에서 돈다).
     `app.translation.notification.timeout-ms`(기본 2000)를 넘기거나 실패하면 원문(전용 스레드 2개). 외부 발행 알림(`INQUIRY_REPLIED`) 재현지화는 그대로.
@@ -372,10 +372,10 @@ Redis 키는 `translation:v2:{type}:{id}:{field}:{target}` 이고 값이 `원문
 
 **기기·브라우저 언어로 번역 — 기본 언어 밖 언어** (`global/translation/ContentLocaleResolver`·`ContentLocaleContextHolder` — 기본 언어는 ko·en·ja·ar·zh(간체) 5개, 번체 중국어는 밖):
 화면 문구는 ko·en·ja·ar·zh 5개라 그 밖 언어(스페인어·번체 중국어 등) 사용자는 화면이 영어다. 웹·앱은 **기기·브라우저 언어가 5개 밖일 때만** `X-Content-Language: <BCP-47>`
-(예 `es`·`es-MX`·`zh-TW`)를 붙이고, 서버는 **사용자 글 번역 대상 언어만** 그 언어로 바꾼다 — 5개 언어 사용자는 보내지 않는다(화면 언어를 직접 고른 사람의 선택 = Accept-Language 를 지킨다). 예외: 기기가 간체 중국어인데 화면 언어 쿠키가 다른 언어로 고정돼 있으면 웹이 `zh-CN` 을 보낸다(중국어가 화면 언어가 되기 전처럼 글을 간체로 받게).
+(예 `es`·`es-MX`·`zh-TW`)를 붙이고, 서버는 **사용자 글 번역 대상 언어만** 그 언어로 바꾼다 — 5개 언어 사용자는 보내지 않는다(화면 언어를 직접 고른 사람의 선택 = Accept-Language 를 지킨다). 예외: 기기가 간체 중국어인데 화면 언어 쿠키가 다른 언어로 고정돼 있으면 웹이 `zh-CN` 을 보낸다(중국어가 화면 언어가 되기 전처럼 글을 간체로 받게). 설정 > 국가에서 고른 나라의 언어가 5개 밖이고 Google 이 지원하면 웹은 기기·브라우저 언어보다 그 언어를 먼저 보낸다(쿠키 `LUT_COUNTRY_LANG`, 웹 `content-language.ts`).
 화면 문구·오류 메시지·카테고리명·칭호(MessageSource·`LocaleUtils`)는 그대로 `Accept-Language`. 응답 모양은 같고 `translation.target_locale` 에 실제 대상 언어가 들어간다.
 
-- **대상 언어는 한 곳**: 번역하는 곳(피드·피드 댓글 `FeedQueryService` 번역 헬퍼 3개, 길드 글·댓글 `GuildPostService`, `GuildTranslator`, `MissionTranslator`, 채팅 묶음 `BffMessageTranslationService`)은
+- **대상 언어는 한 곳**: 번역하는 곳(피드·피드 댓글 `FeedQueryService` 번역 헬퍼 3개, 길드 글·댓글 `GuildPostService`, `GuildTranslator`, `MissionTranslator`, 채팅 묶음 `BffMessageTranslationService`, 짧은 메시지 `UserMessageTranslator`)은
   `ContentLocaleContextHolder.targetLocale(acceptLanguage)` 로 정한다 = 유효한 헤더 값, 없거나 무효면 `SupportedLocale.extractLanguageCode(acceptLanguage)`.
   `FeedQueryService` 안의 `uiLocale` 은 화면 언어(칭호·카테고리명)라 번역에 직접 넘기지 말 것. 새로 번역을 붙이는 곳도 이 함수를 쓴다.
 - **값은 스레드에 묶인다**(ThreadLocal, `LocaleInterceptor` 가 요청 처음에 담고 `afterCompletion` 에 비운다 — `LocaleContextHolder` 와 같은 방식). 조회를 실행기로 나누는 BFF 는
@@ -690,10 +690,10 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   직접 입장·방문객은 **정원이 남은 방 중 사람이 가장 많은 곳**(균등 분산 금지), 전부 차면 새 방(31번째 → 2번 방). 정원(`instance_capacity`)에는 직접 입장(자리 유지 중 포함)·방문객만 세고 **자동 착석자는 세지 않는다**.
   서버는 유저 의사 없이 방을 합치거나 옮기지 않는다 — 유일한 예외는 직접 입장으로 방 전체 인원(자동 착석 포함)이 상한을 넘을 때 자동 착석자를 같은 층 다른 방(없으면 새 방)으로 보내는 자리 양보. 아무도 없는 방은 바로 닫는다(행 삭제).
   **복귀**: 미션 중(`mission_active`) 유저가 같은 층에 다시 들어오면 배정·대기열 없이 원래 방(`resumed`), 자동 착석 자리가 있는 유저는 그 자리에서 직접 입장(그 방이 직접 입장자로 차 있으면 일반 배정), 다른 층으로 들어오면 자리를 옮긴다. 퇴장은 멱등이고 미션 중이면 자리를 남긴다(`seat_held`). 입장 응답 `auto_seat_continued` = 자동 착석 자리에서 직접 입장으로 이어졌는가(LUT-646 분석 — 자동 착석 → 직접 입장 전환율, 추가 필드).
-  **자동 착석** `TowerSeatService.onMissionStarted(userId)`(호출·설정값 "탑 자동 착석"·브로드캐스트는 LUT-632): 입장 가능한 공개 층 중 **사람이 가장 적은 층**(층 전체 인원 `byFloorFresh`, 같으면 낮은 층) → 그 층에서 **사람이 가장 적은 방**(일반 입장과 반대), 입장 레벨이 부족한 층은 비어 있어도 제외.
+  **자동 착석** `TowerSeatService.onMissionStarted(userId, TowerMissionInfo)`(호출·설정값 "탑 자동 착석"·브로드캐스트는 LUT-632): 입장 가능한 공개 층 중 **사람이 가장 적은 층**(층 전체 인원 `byFloorFresh`, 같으면 낮은 층) → 그 층에서 **사람이 가장 적은 방**(일반 입장과 반대), 입장 레벨이 부족한 층은 비어 있어도 제외.
   **자동 착석 지정 층**: 어드민이 탑 공통 설정에 층을 지정해 두면(`tower_setting.auto_seat_floor_id` = 층 **ID** — 층 번호는 어드민이 바꿀 수 있다) 사람 수와 상관없이 그 층에 앉힌다. 방은 같은 규칙이라 그 층의 방이 다 차면 같은 층에 새 방을 연다(다른 층으로 넘기지 않는다). **그 유저가 지정 층에 들어갈 수 없으면**(입장 레벨 부족·층이 비공개·층이 지워짐) 자동 착석을 건너뛰지 않고 위의 "사람이 가장 적은 층" 규칙으로 앉힌다 — 판정은 "지정 층이 이 유저의 입장 가능한 공개 층 목록에 있는가" 하나다. **이 설정은 이 경로(미션 시작 → 자동 착석)에만 쓰인다** — 직접 입장·방 이동·대기열·복귀는 보지 않는다. 미션 시작마다 캐시 없이 읽는다(키 하나 조회).
   **자리는 바닥 마스크 안 랜덤**(LUT-757, `TowerAutoSeatPicker` — 예전엔 늘 입장 지점이라 미션 시작자들이 한 자리에 겹쳤다): `WalkableMask.randomWalkable`(이동·입장과 같은 붉은 픽셀 규칙)로 후보 24개까지 뽑아 **같은 방 점유자(presence 좌표)·그 층 공개 NPC 와 `tower.seat.min-distance-px`(배경 원본 픽셀, 기본 80) 이상** 떨어진 첫 칸, 없으면 후보 중 가장 먼 칸. 마스크를 못 읽거나 바닥 칸이 없으면 입장 지점. 직접 입장은 여전히 입장 지점, 자리 유지·복귀(`resume`·자동 착석 → 직접 입장)는 원래 자리.
-  `onMissionEnded(userId, connected)`: 자동 착석자·연결 끊긴 유저는 퇴장, 연결된 유저는 휴식 중. 층 인원 `TowerPopulationService`(모든 종류 합, NPC 제외, 인스턴스 로컬 메모 `tower.population.cache-seconds` 기본 30초).
+  `onMissionEnded(userId, completed)`: 자동 착석자·연결 끊긴 유저는 퇴장, 연결된 유저는 휴식 중. 층 인원 `TowerPopulationService`(모든 종류 합, NPC 제외, 인스턴스 로컬 메모 `tower.population.cache-seconds` 기본 30초).
   방문객 세션·제재·빈도 제한은 아래 "방문객" 절, 좌표·연결 여부는 LUT-631(Redis).
 - **미션 연동·상태 브로드캐스트**: mission-service 가 수행(타이머) 시작·종료에 kernel 이벤트 `MissionExecutionStartedEvent`(일반 `RegularMissionExecutionStrategy.startExecution`·고정 `DailyMissionInstanceService.startInstance`) /
   `MissionExecutionEndedEvent`(완료 = `MissionCompletionSaga.runSaga` 성공 단일 지점 `COMPLETED`, 4시간 자동 종료 = `MissionAutoCompleteScheduler` `AUTO_COMPLETED`, 진행 중 취소 skip = `SKIPPED`)를 낸다 —
@@ -712,7 +712,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   **끊김**: `WebSocketConfig` 가 STOMP heartbeat 10초(**전역** — 채팅·DM·알림 연결도 heartbeat 없이 조용하면 닫힌다)로 감지 → `SessionDisconnectEvent` → `TowerConnectionService.disconnect`: 미션 중 로그인 유저는 자리 유지(presence `connected=false`, 퇴장 이벤트 없음 — 다른 유저에겐 연결된 것과 같음), 휴식 중 유저·방문객은 즉시 퇴장. 재접속은 같은 점유자로 join(옛 세션 끊김은 무시).
   방문객 10분 무조작(`tower.presence.visitor-idle-minutes`)·고아 presence·끊김 유실은 `TowerPresenceCleanupScheduler`(매분, ShedLock)가 정리. 레벨업(`UserLevelUpEvent`) → `TowerLevelChangeListener` → `LEVEL` 브로드캐스트(이름표). **미션 정보도 presence 에**(LUT-749): presence 에 `mission{title, category_id}`(공개 미션만, 비공개·휴식 null)를 두고 스냅샷이 내린다 — 예전엔 `USER_STATE` 이벤트에만 실려 늦게 들어온 사람에게 이미 미션 중이던 사람의 미션명이 안 보였다. 채우는 곳: 미션 시작(`onMissionStarted` 의 `updateState`·자동 착석 `register`), 미션 중 입장(`findInProgressMission` → `register`), 미션 중 복귀(`updateState` 뒤 `refreshAvatar` 의 ENTER), 휴식이면 비운다. `TowerPresence` 는 `@JsonIgnoreProperties(ignoreUnknown)` 라 롤링 배포 중 옛 서버도 새 JSON 을 읽는다. **미션 ID 는 서버만 본다**: presence 맨 바깥의 `missionId`(Redis JSON `mission_id`) = `mission` 이 가리키는 미션 — '미션 중' 카드의 이름 번역 조회("콘텐츠 번역" 절)가 미션을 찾는 데만 쓰고, **화면으로 나가는 값(`TowerPresenceView`·스냅샷·`ENTER`·`USER_STATE`)에는 싣지 않는다**. `mission` 과 한 몸이다 — 채우는 곳도 같고(presence 서비스의 `register`·`updateState` 가 `TowerMissionInfo` 를 통째로 받아 이름·카테고리와 ID 를 한 곳에서 고른다), 미션 정보가 없으면(휴식·비공개 미션) 레코드 생성자가 ID 를 지운다(비공개 미션의 ID 를 남기지 않는다). presence 를 읽고 다시 쓰는 길(`with*` — 이동·연결·레벨·아바타 재조회·방 이동)은 그대로 들고 간다 — **`TowerPresence` 를 새로 조립하는 코드를 더하면 `missionId` 를 넘길 것**(떨어뜨리면 오류 없이 번역만 사라진다). 이 값이 없는 presence(배포 전에 쓰인 것·롤링 배포 중 옛 서버가 다시 쓴 것·Redis 유실 뒤 다시 만든 것)는 번역 조회에서 빠질 뿐이다. ⚠ **새 필드는 맨 바깥 레코드에만 더할 것** — `ignoreUnknown` 은 바깥에만 붙어 있어, 안쪽 `mission`(`MissionInfo`)에 더하면 모르는 필드를 거부하는 ObjectMapper 로는 옛 서버가 새 JSON 을 읽지 못한다(운영의 `LmObjectMapper` 는 전역으로 무시하지만 그 설정에 기대지 않는다, `TowerPresenceStoreTest`). **아바타 재조회**(LUT-737): presence 의 닉네임·사진·레벨·장착 아이템은 점유자를 새로 만들 때만 읽혀서, 자리를 이어 쓰는 복귀(자리 유지·자동 착석 → 직접 입장)에서 옛 아이템이 보였다 — 로그인 유저의 복귀 입장과 장착 변경(`ItemEquippedEvent` → `TowerAvatarChangeListener`)은 `TowerPresenceService.refreshAvatar` 로 다시 채우고 같은 방에 `ENTER` 를 보낸다(클라이언트 ENTER 는 업서트라 다른 유저 화면도 바뀐다, 위치·연결·상태는 그대로). 방문객 이름은 `visitor_no`(네 자리, 입장 때 발급)를 클라이언트가 locale 로 조립.
   미결(631 완료 조건 중 사람 몫): **부하 테스트**(동시 접속별 지연·오류율, 탑 전체 상한 확정 → LUT-701 설정값)와 인스턴스별 노드 고정(Redis 릴레이로 정합성은 보장되므로 성능 결과를 보고 결정).
-- **어드민 이미지 업로드·공통 설정** (`application/image/`·`TowerSettingService`): 층 API 는 이미지 **주소**만 받으므로 `POST /api/internal/tower/floors/images?kind=BACKGROUND|MASK`(multipart `file`, jpg·png·webp 15MB, **마스크는 PNG 만** 150112)가
+- **어드민 이미지 업로드·공통 설정** (`application/image/`·`TowerSettingService`): 층 API 는 이미지 **주소**만 받으므로 `POST /api/internal/tower/floors/images?kind=BACKGROUND|MASK|NPC|NPC_MOTION`(multipart `file`, jpg·png·webp 15MB, **마스크는 PNG 만** 150112)가
   저장 후 **절대 https 주소**를 돌려준다 — prod `S3TowerImageStorageService`(키 `tower/{kind}/{uuid}.{ext}`, CDN `images.level-up-together.com` = 허용 호스트), 그 외 `LocalTowerImageStorageService`(`uploads/tower/{kind}/`, `TowerImageWebConfig` 정적 서빙, 절대 주소는
   `app.upload.tower-image.public-base-url`(config-repository dev `https://dev.level-up-together.com:8443`) 로 조립 — 비면 상대 경로가 나와 층 API 가 거절한다). 응답 `width`/`height` 는 헤더만 읽어(webp 는 null) 어드민이 짧은 변 1536px 미만 경고에 쓴다.
   층 수정·삭제로 안 쓰게 된 **우리 저장소 이미지는 커밋 뒤 삭제**(다른 층이 같은 주소를 쓰면 유지, 외부 주소 무시). 거절 150110(파일 없음·크기·확장자)·150111(저장 실패 500)·`000012`(이미지 아님, LUT-710).
@@ -737,7 +737,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   **제재**(`tower_visitor_sanction`, Flyway V1_1_5_010) = IP 또는 기기 ID × CHAT(채팅·리액션) / ENTRY(입장 + 채팅), 기간 또는 해제할 때까지 — 입장 403 `150501`, 채팅·리액션 403 `150502`(세션의 IP·기기와 지금 요청 IP 모두 본다). 활성 목록은 노드마다 30초 메모. **IP 빈도**(`TowerVisitorRateLimiter`, Redis): 방문객 입장 1분 20건·IP 당 쓰는 중인 세션 10개(10분 창) 초과 429 `150503`, 방문객 채팅·리액션 IP 1분 12건 초과 429 `150302`. 전송 간격·같은 내용·MEDIUM 제한(`TowerChatGuard`)의 단위는 점유자가 아니라 **유저 `u:{userId}` / 방문객 세션 `v:{key}`** — 층 이동·재입장으로 초기화되지 않는다.
   **연결·이동**: 토큰 없는 STOMP CONNECT 는 IP 당 20개(`WebSocketAnonymousConnectionLimiter`, `ws:anon:{ip}`, 끊기면 뺀다 — `WebSocketCookieHandshakeInterceptor` 가 IP 를 세션 attribute 로 남긴다), 이동 메시지는 세션당 1초 5건(`TowerMoveRateLimiter`, 노드 메모리, 넘으면 버림). Redis 장애 시 제한은 모두 통과(fail-open).
   **신고** `POST /api/v1/tower/instances/{id}/visitor-reports {occupant_id, reason?}`(로그인 필요, 신고자도 그 방에 있어야 403 `150205`, 대상이 그 방 방문객이 아니면 404 `150504`, 24시간 안 같은 방문객 재신고는 기존 ID `duplicate`) → `tower_visitor_report` 에 세션의 IP·기기 ID·UA 와 최근 원문(`tower_chat_log`, 최대 20줄 JSON)을 남긴다. 어드민은 `/api/internal/tower/visitor-reports` 를 보고 `/visitor-sanctions` 로 제재(패스스루·화면은 후속). 방문객의 미션 시작은 인증 필요 경로라 401(`SecurityConfigPublicEndpointTest`).
-  **닉네임**: "방문객"·"Visitor"·"ビジター"·"زائر" 로 시작하는 닉네임(대소문자·앞뒤 공백 무시)은 가입(`completeSignup`)·변경(`updateNickname`) 때 `NICKNAME_006`, 중복 확인 API 는 사용 불가, 공급자 닉네임은 제안하지 않는다(`ReservedNicknamePolicy`).
+  **닉네임**: "방문객"·"Visitor"·"ビジター"·"زائر"·"访客"·"訪客" 로 시작하는 닉네임(대소문자·앞뒤 공백 무시)은 가입(`completeSignup`)·변경(`updateNickname`) 때 `NICKNAME_006`, 중복 확인 API 는 사용 불가, 공급자 닉네임은 제안하지 않는다(`ReservedNicknamePolicy`).
 - **NPC·실제 흔적** (LUT-693, `tower_npc`·`tower_npc_line`, Flyway V1_1_5_009): NPC(층 주민)는 층마다 어드민이 등록(층당 인원 제한 없음 — LUT-836 에서 3명 제한·150402 를 없앴다, 다른 층에 쓰려면 그 층에 다시 등록) — 이름·상태 문구(선택)·대사 목록(순서, 문장마다) 5개 언어(zh 선택), 프로필 이미지(층 이미지 API `kind=NPC`), 자리(배경 그림 안 150403 — LUT-746 부터 이동 불가 영역에도 둔다: 유저가 걸어와 NPC 를 가리지 않게 카운터 뒤·벽 앞. 배경을 못 읽으면 150109), 공개. 대사 한 문장은 **글자 수 160**(LUT-751 `TowerNpcTextRule.fitsNpcLine` — 언어와 상관없이 유니코드 문자 단위, 넘으면 150404. 예전엔 표시 폭 80 = 한글 40자). 첫 방문 안내 문장(LUT-734)은 여전히 **표시 폭 80**(`fits` — 한글·한자·가나·전각·이모지 2, 그 외 1, 말풍선 2줄).
   **자동 말풍선**(Flyway V1_1_5_013): NPC 마다 `auto_bubble`(기본 꺼짐)·`bubble_interval_seconds`(5~60, 기본 10, 범위 밖 400) — 켜면 클라이언트가 n초마다 대사를 순서대로 머리 위 말풍선으로 띄운다(터치 대사 카드와 같은 순번, 채팅 기록엔 안 남김). 수정 요청에서 null = 그대로(구 어드민 호환), 스냅샷 `npcs[]` 에 두 값(추가 필드).
   **창 이미지·이동 링크**(LUT-733, Flyway V1_1_5_014): NPC 요청·응답·스냅샷의 `card{image_url, link{type SHOP_ITEM·EVENT·SUBSCRIPTION·PATH, target_id, path}, link_label×5(zh 선택), starts_on, ends_on}` — 수정 요청에서 `card` 없음 = 그대로(구 어드민 호환), 있으면 통째로 바꾸고 이미지·링크가 다 비면 지움. 저장 검증: 상점 아이템은 **판매 중**·이벤트는 있는 것(150405, 파사드 `GamificationQueryFacade.findOnSaleShopItemIds/findExistingEventIds` — platform kernel), PATH 는 `/` 로 시작하는 앱 경로만(`//`·`://`·공백·역슬래시 금지, `TowerNpcCardRule`, 150406), 기간 역전 150407. 스냅샷은 오늘(KST) 기간 밖이거나 링크 대상이 없으면 `card` 를 null 로(대상 확인 실패도 그 종류만 뺀다). 창 이미지도 `TowerStoredFileCleaner` 참조 확인·커밋 뒤 삭제 대상.
@@ -782,7 +782,7 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
 → 멱등 지급(`diamond_bundle_purchase.store_transaction_id` 유니크 — **다른 계정이 같은 결제를 보내면 `120705`**) → RN `finishTransaction`(지급 성공 후에만 —
 실패 시 pending 유지, 앱 재시작 시 `restorePendingPurchases`가 멱등 재처리). 가격 표시는 스토어
 `localizedPrice`만 사용(국가/환율별 상이 — 서버 저장가 표시 금지). `iap.verification.enabled=false`(기본)면
-검증 스킵(dev용) — **prod는 config에 활성화 + Apple/Google 자격증명 필수**.
+검증 스킵(스토어 자격증명이 없는 환경용) — **dev·prod 는 config 에서 활성화 + Apple/Google 자격증명 필수**.
 
 **결제 가격 캡처 · 결제이력**: `diamond_bundle_purchase`에 `price_amount`/`price_currency`/`status`
 (`PAID`/`REFUNDED`)/`refunded_at` 저장 — 어드민 CS/환불 대응·매출 확인용. 플랫폼별 캡처 방식이 다르다:
@@ -792,8 +792,8 @@ prod 첫 적용 파일은 LUT-666 핫픽스 `gamification/V1_1_3_013`(2026-10-29
   `IapAppleProperties`(`iap.apple.*`: `key-id`/`issuer-id`/`private-key`/`bundle-id`/`app-id`)로 자격증명 주입,
   `classpath:apple/AppleRootCA-G3.cer`를 신뢰 루트로 사용. `sandbox`/`prod` 환경별로 별도 클라이언트 인스턴스를 lazy 캐싱.
   가격 캡처는 **best-effort**(모든 예외를 잡아 `IapVerificationResult.withoutPrice(...)`로 폴백) — 실패해도 결제/지급 자체는
-  막지 않는다(가격 없이 저장). Prod 배포 전 App Store Connect에서 .p8 키 발급 + Key ID/Issuer ID/App Apple ID 확보 후
-  `config-repository/product-service/product-service-prod.yml`의 `iap.apple.*`에 등록 필수(코드베이스 직접 커밋 금지).
+  막지 않는다(가격 없이 저장). 자격증명(App Store Connect .p8 키·Key ID·Issuer ID·App Apple ID)은
+  `config-repository/product-service/product-service-{dev,prod}.yml`의 `iap.apple.*`에 있다(코드베이스 직접 커밋 금지).
 - **환불 처리** (`diamond/application/DiamondRefundService`): 스토어 환불 알림(Apple 서버 알림의 소모성 거래 `REFUND`·`REVOKE` / Google RTDN `voidedPurchaseNotification` 의 일회성 상품)과 운영자 수동 처리(`POST /api/internal/diamond-payments/{purchaseId}/refund`)가 결제 건을 `REFUNDED` + `refunded_at` 로 표시하고 그 핑크가 쓰인 **선물을 회수**한다(아래 "선물하기" 절). 멱등(이미 `REFUNDED` 면 no-op, 행 잠금). **다이아 잔액은 건드리지 않는다** — 환불된 결제로 받은 핑크 중 남은 것을 회수하는 정책은 없다(미결).
 - **iOS 영수증 없는 요청**: react-native-iap v16(StoreKit 2)은 `getReceiptDataIOS()`가 빈 값을 줄 수 있어 RN이
   `transaction_id`만 보낸다. `receipt`가 없으면 `verifyReceipt` 대신 **App Store Server API**(`fetchAppleTransaction`,
@@ -1103,7 +1103,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **스트릭 소스는 3종이고 섞으면 안 된다**: ① **연속 출석** = `attendance_record.consecutive_days` 체인
   (`AttendanceService.getCurrentStreak`, 유저 타임존, 오늘·어제 출석 없으면 0) — 업적 화면 "현재 n일 출석중"·공개 프로필
   `consecutive_days`(파사드 `getCurrentAttendanceStreak`) ② **활동 스트릭** = `user_stats.current_streak/max_streak`
-  (출석+미션 완료 날짜 기준, `UserStats.updateStreak`) — USER_STATS 업적·스트릭 랭킹(`/rankings/streaks`는 max_streak) ③ **연속 실천** = `user_stats.practice_streak/max_practice_streak/last_practice_date`(하루 **미션 1개 이상 완료**한 날의 연속, 유저 로컬 자정·**완료 시각** 기준, 출석 무관; saga `UpdateUserStatsStep` + saga 우회 자동 종료 2곳이 `GamificationQueryFacade.recordMissionPractice(userId, completedAtUtc)` 로 적립, 조회 `getPracticeStreak` 은 마지막 실천일이 오늘·어제일 때만 현재값, `last_practice_date` 가 NULL 인 기존 유저는 첫 조회 때 `MissionQueryFacade.findMissionCompletedLocalDates` 로 재계산) — 마이페이지 `user_info.practice_streak_days`·공개 프로필 `practice_streak_days`(+`max_…`). 세 값은 서로 다르다. **구독자 방어권**: 매달(유저 로컬) 2개, 이월 없음 — 놓친 날이 연속 최대 2일이고 그날 끝까지 구독 중(체험·유예 포함, `UserStatsService.entitledOn`)이면 방어권으로 연속을 잇되 일수에는 더하지 않는다(3일 + 2일 방어 + 실천 = 4일). 저장은 실천 반영 때만(`user_stats.practice_shield_month`·`practice_shields_used`·`last_practice_shield_date`, Flyway gamification V1_1_5_003), 조회는 어제까지 놓친 날을 가상으로 방어해 현재값·이번 달 남은 방어권을 낸다(`UserStats.practiceViewAsOf`). 마이페이지 `user_info.practice_shields_remaining`·`last_practice_shield_date`. 최장·월간 리포트·업적의 실천 일수는 방어일을 세지 않는다.
+  (출석+미션 완료 날짜 기준, `UserStats.updateStreak`) — USER_STATS 업적·스트릭 랭킹(`/rankings/streaks`는 max_streak) ③ **연속 실천** = `user_stats.practice_streak/max_practice_streak/last_practice_date`(하루 **미션 1개 이상 완료**한 날의 연속, 유저 로컬 자정·**완료 시각** 기준, 출석 무관; saga `UpdateUserStatsStep` + saga 우회 자동 종료 2곳이 `GamificationQueryFacade.recordMissionPractice(userId, completedAtUtc)` 로 적립, 조회 `getPracticeStreak` 은 마지막 실천일이 오늘·어제일 때만 현재값, `last_practice_date` 가 NULL 인 기존 유저는 첫 조회 때 `MissionQueryFacade.findMissionCompletedLocalDates` 로 재계산) — 마이페이지 `user_info.practice_streak_days`·공개 프로필 `practice_streak_days`(+`max_…`). 세 값은 서로 다르다. **구독자 방어권**: 매달(유저 로컬) 2개, 이월 없음 — 놓친 날이 연속 최대 2일이고 그날 끝까지 구독 중(체험·유예 포함, `UserStatsService.entitledOn`)이면 방어권으로 연속을 잇되 일수에는 더하지 않는다(3일 + 2일 방어 + 실천 = 4일). 저장은 방어권 배치(아래 LUT-924)와 실천 반영 때(`user_stats.practice_shield_month`·`practice_shields_used`·`last_practice_shield_date`, Flyway gamification V1_1_5_003), 조회는 어제까지 놓친 날을 가상으로 방어해 현재값·이번 달 남은 방어권을 낸다(`UserStats.practiceViewAsOf`). 마이페이지 `user_info.practice_shields_remaining`·`last_practice_shield_date`. 최장·월간 리포트·업적의 실천 일수는 방어일을 세지 않는다.
 - **연속 실천 저장·재계산 규칙**: ① 이력으로 다시 셀 때(`UserStats.rebuildPracticeStreak(dates, entitledOn)` — `last_practice_date` 가 NULL 인 유저의 첫 조회·첫 완료)도
   하루씩 반영할 때와 **같은 방어권 규칙**을 쓴다(이력 사이의 놓친 날도 그날 구독 중이었으면 잇고 쓴 방어권을 남긴다 — 예전엔 붙어 있는 날만 세어 구독자가 하루를 놓친 이력은 끊긴 것으로 나왔다).
   ② `recordMissionPractice` 는 `last_practice_date` 가 NULL 이면 **이력부터 채운 뒤** 반영한다 — 조회보다 완료가 먼저 오면(자동 종료 스케줄러 등) 1 로 저장돼 예전 연속을 다시 셀 기회가 사라진다.
@@ -1154,7 +1154,7 @@ LUT-348 의 등급 차이 할증(배수 1~8, 10단위 올림)은 없앴다 — �
 - **세는 규칙**: 좋아요를 **켤 때** `like_given_log`(`user_id, target_type FEED|COMMENT, target_id` 유니크)에 `ON CONFLICT DO NOTHING` 으로 넣어 1행이면 +1(원자적 `UPDATE … + 1` — `UserStats` 에 `@Version` 이 없어 엔티티로 올리면 동시 요청에서 한 건을 잃는다).
   같은 대상의 취소·재클릭은 다시 세지 않고, 취소는 기록을 지우지도 수를 줄이지도 않는다. 게시물·댓글이 지워져도 그대로(feed_db 와 FK 없음). 게시물과 댓글은 ID 가 겹쳐도 다른 대상.
   **내 게시물·내 댓글은 세지 않는다** — 판단은 feed(`FeedCommandService`)가 한다(내 피드 좋아요는 원래 `error.feed.self_like` 로 막히고, 내 댓글 좋아요는 눌리지만 파사드에 기록을 넘기지 않는다).
-- **누적 수 컬럼은 엔티티로 쓰지 않는다**: `UserStats.totalLikesGiven` 은 `insertable/updatable = false`·setter 없음 — Hibernate 는 UPDATE 때 쓸 수 있는 컬럼을 전부 다시 쓰므로, 열어 두면 같은 유저의 다른 통계 갱신(받은 좋아요·미션 완료)이 먼저 읽은 옛 값으로 덮어쓴다(app `LikeGivenFlowIntegrationTest` 가 재현).
+- **누적 수 컬럼은 엔티티로 쓰지 않는다**: `UserStats.totalLikesGiven` 은 `insertable/updatable = false`·setter 없음 — 같은 유저의 다른 통계 갱신(받은 좋아요·미션 완료)이 먼저 읽은 옛 값으로 덮어쓰지 못하게 한다(app `LikeGivenFlowIntegrationTest` 가 확인. 지금은 `UserStats` 가 `@DynamicUpdate` 라 바뀐 칸만 쓰지만, 엔티티로 +1 하면 동시 요청에서 한 건을 잃는 것은 그대로다).
   **이 컬럼을 바꾸는 새 경로는 `UserStatsRepository` 의 네이티브 UPDATE 로만** 만들 것.
 - **업적 판정**: +1 됐을 때만 `AchievementCheckRequestedEvent(USER_STATS)` → 커밋 뒤 비동기 판정 → 달성하면 보상 칭호 자동 수령(받은 좋아요·출석과 같은 경로, 웹 칭호 획득 모달). feed 트랜잭션 안에서 불려도 **gamification 커밋 뒤**에 돈다(다른 트랜잭션 매니저가 시작되면 Spring 이 feed 쪽 동기화를 잠시 내려놓는다). feed 쪽이 그 뒤 롤백돼도 기록·+1 은 남는다(같은 대상이라 다시 눌러도 두 번 세지 않는다).
 - **응답** `POST /api/v1/feeds/{id}/like`·`/comments/{commentId}/like` 의 `value.given_like{counted, total, next_required, remaining, achieved}`(추가 필드, 웹 토스트):
@@ -1299,13 +1299,14 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 
 차단은 `friendship.status = BLOCKED` 행(방향 있음: userId=차단자)으로 표현. API는 `/api/v1/friends/block/{targetId}`
 (POST/DELETE) + `/blocked`(목록, 닉네임·레벨·칭호 포함). 차단 시 반대방향 친구/요청 행은 정리된다(잔존 시 차단 후에도
-친구로 집계되는 엣지). 파사드: `UserQueryFacade.getBlockedUserIds`(단방향, 피드·댓글 필터) / `isBlockedBetween`(양방향, DM·알림).
+친구로 집계되는 엣지). 파사드: `UserQueryFacade.getBlockedUserIds`(단방향, 피드·댓글 필터) / `isBlockedBetween`(양방향, 알림·길드 초대·선물·탑).
 
 - **피드/댓글**: viewer 기준 차단 유저 콘텐츠를 쿼리 레벨에서 제외 (`excludedUserIds` NOT IN — 빈 리스트 오동작
   방지용 `__none__` 센티널). 친구 기반 피드는 차단=친구해제라 필터 불필요.
-- **DM**: 전송/방 생성 시 양방향 차단 검사 (`error.dm.blocked_user` — 방향 무관 동일 메시지로 차단 사실 비노출).
-- **친구요청**: 기존 양방향 BLOCKED 검사로 원천 차단.
-- **알림**: 상호작용성(댓글·대댓글·댓글좋아요·길드초대)만 리스너에서 양방향 차단 스킵 (DM·친구요청은 원천 차단).
+- **DM**: 전송/방 생성·사진 업로드는 **보내는 사람이 상대를 차단한 경우만** 거절한다(`error.dm.blocked_user`). 차단당한 쪽이 보내면 정상처럼 저장하고
+  상대에게는 실시간·알림·푸시를 보내지 않는다(조용한 차단, LUT-383). 차단한 쪽의 대화방 목록·미읽음 수에서도 빠지고 읽음 처리도 하지 않는다.
+- **친구요청**: 내가 차단한 상대에게는 거절. 상대가 나를 차단했으면 요청은 저장하되 상대의 받은 요청 목록에서 숨기고 알림도 내지 않는다.
+- **알림**: 상호작용성(댓글·대댓글·댓글좋아요·길드초대·길드 단체채팅·DM)은 리스너에서 양방향 차단 스킵.
 - **프로필**: 내가 차단한 경우만 `friendship_status=BLOCKED`(피차단자에겐 NONE — 차단 사실 비노출),
   웹은 주간캘린더/피드 탭 숨김 + '차단한 유저입니다'. 유저 피드 API도 서버에서 빈 목록.
 - **웹**: 프로필 ⋯ 바텀시트 차단하기/해제(extraActions), 설정 > 차단 목록(유저별 해제).
@@ -1351,7 +1352,6 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 | SQL Scripts       | `/Users/pink-spider/Code/github/Level-Up-Together/level-up-together-sql/queries`    |
 | Config Server     | `/Users/pink-spider/Code/github/Level-Up-Together/config-server`                    |
 | Config Repo       | `/Users/pink-spider/Code/github/Level-Up-Together/config-repository`                |
-| Service Discovery | `/Users/pink-spider/Code/github/Level-Up-Together/service-discovery`                |
 | React Native App  | `/Users/pink-spider/Code/github/Level-Up-Together/LevelUpTogetherReactNative`       |
 
 ## 자주 발생하는 이슈
@@ -1380,7 +1380,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
   연속 실천 세 메서드(`recordMissionPractice`·`undoMissionPractice`·`getPracticeStreak`)가 그랬고, 출시(2026-11-09)부터 운영 `user_stats` 의 연속 실천 칸이 한 번도
   저장되지 않았다(조회 때마다 완료 이력으로 다시 세어 숫자는 맞아 보였고, 구독자 방어권만 적용되지 않았다). Mockito 단위 테스트로는 잡히지 않는다 — app
   `PracticeStreakPersistenceIntegrationTest` 처럼 실제 파사드 빈을 부르고 **다른 트랜잭션에서 다시 읽어** 확인한다(테스트에 `@Transactional` 을 붙이면 가려진다).
-- **Integration test 실패**: SSH 터널/외부 서비스 의존, `@ActiveProfiles("test")` 확인
+- **Integration test 실패**: `localhost:6379` Redis 가 떠 있는지(위 "Testing" 절), `@ActiveProfiles("test")` 확인
 - **비로그인 API가 401**: 비로그인 허용은 **필터(`SecurityConfig`의 `permitAll`) + resolver(`@CurrentUser(required = false)`)
   두 짝**이 맞아야 완성된다. `@CurrentUser`는 argument resolver라 **필터체인을 통과한 뒤에야** 동작하므로, `required = false`만
   달면 요청이 필터에서 401로 끊긴다. `permitAll`은 메서드까지 명시할 것(`HttpMethod.GET` — 구매 같은 POST는 인증 유지).
@@ -1404,7 +1404,7 @@ uk 멱등) — 쪼개서 수행해도 몰아서 한 것과 같은 점수. "하�
 - **검증**: `@ModerateImage` 어노테이션 + `ImageModerationAspect` (AOP). `moderation.image.provider` 설정 (`none` / `onnx-nsfw` /
   `aws-rekognition`). 위반 시 `ImageModerationException.blocked()` → **HTTP 400** `000010 error.moderation.inappropriate_image` (LUT-714 — `ImageUploadExceptionHandler`(`HIGHEST_PRECEDENCE`) 가 플랫폼 `RestExceptionHandler` 의 500 보다 먼저 받는다; 본문 `code`·`message` 는 예전과 같아 웹·앱 변경 없음)
   `onnx-nsfw` 모델은 jar 동봉 `app/src/main/resources/models/nsfw.onnx`(Yahoo open_nsfw, NHWC, BSD-2 — 출처·SHA-256 은 그 폴더 README). 레이아웃은 기동 시 자동 감지,
-  전처리는 256 리사이즈 → 가운데 224 자르기 → BGR 평균 차감. `app` `OnnxNsfwModelSmokeTest` 가 실제 로드·추론을 검사한다. dev 는 2026-11-02 부터 `provider: onnx-nsfw`(config), prod 는 측정 뒤 결정.
+  전처리는 256 리사이즈 → 가운데 224 자르기 → BGR 평균 차감. `app` `OnnxNsfwModelSmokeTest` 가 실제 로드·추론을 검사한다. dev 는 2026-11-02, prod 는 2026-11-03 부터 `provider: onnx-nsfw`(config).
   `List<MultipartFile>`·`MultipartFile[]` 인자도 전부 검사한다(LUT-650 — 예전엔 단일 인자만 봐서 미션 인증 사진이 통과). 검수 실패(파일 못 읽음·추론 예외)는 `moderation.image.fail-open`(기본 true=통과)으로 정책을 정하고, 어느 쪽이든 error 로그 + `lut_image_moderation_fail_open_total` 카운터가 남는다(false 면 **HTTP 503** `000011 error.moderation.unavailable`, LUT-714). **이미지 형식 검증** (LUT-710): 같은 애스펙트가 검수 on/off 와 무관하게 먼저 `ImageContentValidator`(헤더 시그니처 JPEG·PNG·GIF·WebP·BMP·HEIF)로 "진짜 이미지인가" 를 보고 아니면 **400** `000012 error.image.not_image` — 확장자·Content-Type 만 믿던 저장소를 지나 랜덤 바이트 `.png` 가 저장되던 구멍. 어드민 내부 업로드(상점 아이템·다이아 묶음·탑 층 이미지 `TowerFloorImageService`·위젯 문장 배경 `WidgetMessageImageService`)는 `@ModerateImage` 가 없어 서비스에서 직접 호출. 두 응답 모두 `ImageUploadExceptionHandler`. 상세는 `docs/IMAGE_INFRA.md`
 - **저장**: `@Profile("prod")`에서 S3 + CloudFront CDN, 그 외 로컬 파일시스템. 서비스별 Strategy (`S3*ImageStorageService` /
   `Local*ImageStorageService`)

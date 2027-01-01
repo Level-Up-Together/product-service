@@ -129,7 +129,7 @@
 | 화면 언어 코드(`zh`)를 번역 대상으로 넘김 → "번역 안 됨" | 대상 언어는 `targetLocale`·`translationTarget` 으로만 정한다 |
 | `ContentType` 이름 변경 → 캐시 전부 미스 | enum 은 추가만 한다 |
 | 금칙어가 번역문으로 샘 | 탑 채팅은 가린 문장(이력·브로드캐스트와 같은 값)을 번역한다 |
-| 채팅 내용 외부 전송 | 운영 스위치 기본 off, 처리방침 확인 뒤 config-repository 에서 켠다 |
+| 채팅 내용 외부 전송 | 운영 스위치 `app.translation.messages.enabled` 로 끌 수 있다. 이 레포의 운영 기본값은 false 이고, 2026-12-22 에 config-repository 에서 켰다 |
 | Google 이 목록 안 언어에 400 | 그 요청은 "번역 안 됨"으로 두고 error 로그 |
 | 탑 메시지 캐시 ID 충돌 | 캐시는 원문 해시가 같을 때만 쓰인다 — 다른 글 번역이 나가지 않고 한 번 빗나갈 뿐이다 |
 
@@ -171,7 +171,6 @@
 ## Future Considerations
 
 - 자동 번역 설정(`user_ui_preference.auto_translate`, LUT-893)을 끈 유저에게 서버가 번역을 생략하는 일은 아직 없다. 지금은 화면의 기본 표시만 바꾼다
-- 채팅 번역 운영 켜기: 개인정보 처리방침 확인 뒤
 - `GOOGLE_LANGUAGES` 는 2022년 목록 기준이다. 2024년 추가 언어는 넣지 않았다
 - MSA 전환 시 번역은 공용 서비스로 분리할 수 있다(지금은 `global/translation`)
 

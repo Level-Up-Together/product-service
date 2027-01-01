@@ -8,7 +8,7 @@
 
 product-service 와 admin-service 는 서로의 HTTP API 를 부른다.
 
-- admin-service → product-service: `/api/internal/**` (베이스 경로 58개, `docs/INTERNAL_API.md`). 어드민 화면의 거의 모든 조회·수정이 이 경로를 지난다.
+- admin-service → product-service: `/api/internal/**` (2027-01-01 기준 베이스 경로 59개, `docs/INTERNAL_API.md`). 어드민 화면의 거의 모든 조회·수정이 이 경로를 지난다.
 - product-service → admin-service: 유저 1:1 문의 `/api/v1/inquiries/**`, 신고 등록·검토 확인, admin 의 `/api/internal/**`.
 - 운영자 수동 호출: KPI 소급(`/api/internal/kpi/rebuild`)·활동 flush·구독 reconcile·백필 API.
 

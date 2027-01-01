@@ -116,7 +116,7 @@ apple-webhook:               # prod 만 (dev 는 Apple 등록 불가라 불필�
 ```yaml
 apple:              # dev/prod 동일 키 (SIWA 키는 팀 소속 — 모든 client_id 서명 가능)
   team-id: Z53YTTRR32
-  key-id: WT9LPUP7PW          # "LUT SIWA Server Key" (.p8) — APNs 겸용 82UK4YVJX4 와 별개
+  key-id: ...                 # SIWA 서버 키(.p8) ID — 2026-12-29 새 키로 교체. APNs 키와 별개
   private-key: "{cipher}..."  # p8 base64 본문 한 줄 암호화
 ```
 
@@ -127,7 +127,7 @@ apple:              # dev/prod 동일 키 (SIWA 키는 팀 소속 — 모든 cli
 1. **백필 전 유저**: provider_user_id 가 없는 유저의 웹훅은 처리 불가(로그만) — 로그인 백필로 자연 해소
 2. **apple refresh token 없는 기존 유저**: LUT-477 배포 전 로그인만 한 유저는 탈퇴 시 revoke 스킵 —
    다음 apple 로그인 때 code 가 오면 자동 확보
-3. **prod config-server 스테일 가능성**: config push 후 반영 안 되면 클론 fetch 필요 (dev 에서 동일 이슈 확인됨 — 메모리 `dev-config-server-stale-clone` 참조)
+3. **config push 가 반영되지 않을 때**: dev·prod config-server 의 설정 복사본은 `/tmp` 밖 전용 폴더(`basedir`)에 있고 `force-pull: true` 로 원격을 따라간다. 의심스러우면 config-server 레포 `CLAUDE.md` "설정 레포 복사본 위치" 절을 따라 확인한다
 4. Google RISC 는 보안 강화가 필요해지면 별도 티켓으로 도입
 
 ## 8. 운영 점검 결과 — 카카오 unlink 는 prod 에서 한 번도 성공한 적이 없다 (LUT-561, 2026-10-14)
@@ -136,6 +136,7 @@ prod 로그 기준 `카카오 연결 해제 완료` 0건, 실패는 `[401 Unauth
 카카오가 `Authorization: KakaoAK …` 헤더를 인식하지 못한다는 뜻이라 **config 의 admin-key 값 자체**(복호화 결과에 `value=` 접두사·개행이
 섞였거나 다른 앱의 키)가 의심된다 — 코드는 `trim()` + 형식(32자 hex) 경고만 추가했고(LUT-561), 값 교정은 config-repository 에서
 재암호화해야 한다(prod 는 SSM 으로 lut-ec2-1 내부 `/encrypt`). 확인 방법: 탈퇴 후 로그에 `카카오 연결 해제 완료` 가 찍히는지.
+2026-12-29 에 dev·prod 의 admin-key 를 새 키로 교체했다(config-repository). 교체 뒤 unlink 가 성공하는지는 확인 필요.
 
 탈퇴 시 **기기 쪽** 소셜 SDK 세션 정리는 RN 이 맡는다(LUT-561): `useAuth.logout({unlinkSocial})` → `clearSocialSessions` —
 탈퇴면 카카오 `unlink()`, 그 외 로그아웃은 카카오 `logout()`, 구글은 `signOut()`. 카카오 SDK 는 토큰을 기기에 영구 보관하므로 서버 세션만

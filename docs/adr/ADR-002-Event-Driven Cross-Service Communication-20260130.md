@@ -321,8 +321,8 @@ send("mission-events",new MissionCompletedEvent(...));
 
 Spring Application Events 로 서비스 사이를 잇는 결정은 그대로다. 본문과 다른 점은 다음과 같다.
 
-- 이벤트 클래스는 platform 레포 `kernel` 의 `io.pinkspider.global.event` 패키지에 있다(`.java` 63개).
+- 이벤트 클래스는 platform 레포 `kernel` 의 `io.pinkspider.global.event` 패키지에 있다(2027-01-01 기준 `.java` 65개).
 - 본문의 `MissionCompletedEvent`·`LevelUpEvent` 는 코드에 없다. 미션 완료 후처리는 `MissionCompletionSaga` 가 한다(ADR-003). 레벨업 이벤트 이름은 `UserLevelUpEvent` 다.
-- 리스너 상당수가 `@Async` 로 돈다. 예: `NotificationEventListener` 는 `@TransactionalEventListener` 34개, `@Async` 34개다. 본문 Negative 의 "현재 구조는 동기식" 은 이제 맞지 않다.
+- 리스너 상당수가 `@Async` 로 돈다. 예: `NotificationEventListener` 는 2027-01-01 기준 `@TransactionalEventListener` 36개, `@Async` 36개다. 본문 Negative 의 "현재 구조는 동기식" 은 이제 맞지 않다.
 - Kafka 로 옮기지 않았다. 앱 푸시는 Redis Stream 으로 보낸다(ADR-012).
 - AFTER_COMMIT 리스너 안에서 다시 발행한 이벤트를 받는 리스너는 `fallbackExecution = true` 가 필요하다(LUT-653). 서비스별 발행·수신 매핑은 [`docs/EVENT_FLOWS.md`](../EVENT_FLOWS.md) 에 있다.
