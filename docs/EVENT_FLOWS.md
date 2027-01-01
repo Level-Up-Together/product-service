@@ -1,7 +1,7 @@
 # Event-Driven 이벤트 흐름
 
 서비스 간 비동기 통신을 위한 `ApplicationEvent` + `@TransactionalEventListener(AFTER_COMMIT)` 흐름 정리.
-이벤트 레코드는 대부분 platform kernel `io.pinkspider.global.event`, 서비스 로컬 이벤트는 표에 (로컬)로 표기. 2026-12-10(`epic/v1.2.1`) 코드 기준.
+이벤트 레코드는 대부분 platform kernel `io.pinkspider.global.event`, 서비스 로컬 이벤트는 표에 (로컬)로 표기. 2027-01-01(`main`, v1.2.2) 코드 기준.
 
 > **자동 피드 생성 축소 (QA-35)**: 칭호 획득/업적 달성/길드 가입/친구 추가/연속 출석 피드는 비활성화(`FeedProjectionEventListener` 핸들러가 로그만 남김). 레벨업/길드 레벨업 피드는 **10단위 마일스톤**(Lv 10, 20, 30…)에서만 생성. 길드 창설 피드는 **공개 길드만** (LUT-517).
 
@@ -81,7 +81,7 @@
 | MissionReminderScheduler     | `MissionReminderEvent`             | `NotificationEventListener`          | 미션 리마인더 — 설정 요일·시각(유저 타임존) 푸시 (LUT-282) |
 | GuildChatService             | `GuildChatMessageEvent`            | `NotificationEventListener`          | 길드 채팅 알림 (발송자 제외 멤버 전원) — 차단 관계 스킵 (LUT-373), 사진만이면 `notification.preview.photo` (LUT-590) |
 | GuildDirectMessageService    | `GuildDirectMessageEvent`          | `NotificationEventListener`          | 길드 DM 알림 — 레코드+실시간+푸시 통합 (LUT-224). 수신자가 방 열람 중(LUT-263)·발신자 차단(shadow block, LUT-383)이면 미발행. 사진만이면 `notification.preview.photo` (LUT-590) |
-| MissionService               | `GuildMissionArrivedEvent`         | `NotificationEventListener`          | 길드 미션 모집 시작(OPEN) 시 길드원 자동 참여 후 도착 알림 (생성자 제외 길드원 전원) |
+| MissionService               | `GuildMissionArrivedEvent`         | `NotificationEventListener`          | 길드 미션 생성·모집 시작(OPEN) 시 길드원 자동 참여 후 도착 알림 (생성자 제외 길드원 전원) |
 | GuildPostService             | `GuildBulletinCreatedEvent`        | `NotificationEventListener`          | 길드 공지 알림 (작성자 제외 길드원 전원)                  |
 | GuildMemberService           | `GuildJoinRequestedEvent`          | `NotificationEventListener`          | 길드 가입 신청 알림 (임원 전원)                     |
 | GuildMemberService           | `GuildJoinApprovedEvent`           | `NotificationEventListener`          | 길드 가입 승인 알림 (신청자) (LUT-300)             |

@@ -1,7 +1,7 @@
 # DB 마이그레이션 — Flyway + 릴리스 SQL (LUT-595)
 
 product-service 10개 DB 의 스키마 변경을 **서버 기동 시 Flyway 가 적용**하고, 큰 데이터 보정은 지금처럼 **`level-up-together-sql` 레포 + 사람이 수동 적용**한다.
-결정 배경은 [ADR-007](adr/ADR-007-Flyway%20Per-Database%20Migrations-20261023.md). 기준: `epic/v1.2.1`, 2026-12-10.
+결정 배경은 [ADR-007](adr/ADR-007-Flyway%20Per-Database%20Migrations-20261023.md). 기준: `main`(v1.2.2), 2027-01-01.
 
 ## 1. 한눈에
 
@@ -9,7 +9,7 @@ product-service 10개 DB 의 스키마 변경을 **서버 기동 시 Flyway 가 
 |---|---|---|
 | 스키마 변경(표·컬럼·인덱스) · 작은 멱등 수정 | `app/src/main/resources/db/migration/<db>/` | Flyway — product 기동 시 (`app.flyway.enabled=true` 환경만) |
 | 큰 데이터 보정(재산정·소급·백필) | `level-up-together-sql/queries/developing/<버전>/` → 적용 후 `done/migration/<버전>/` | 사람 — psql 수동, 런북에 시점 명시 |
-| `admin_db` (admin-service) | admin-service 레포 `app/src/main/resources/db/migration/admin/` (LUT-676, v1.1.4 부터 — 그 전은 SQL 레포) | admin-service 기동 시 Flyway (dev 2026-10-30 on, prod 는 v1.1.4 운영 배포 때 on). baseline `1.1.3.13`, 첫 파일 `V1_1_4_001` |
+| `admin_db` (admin-service) | admin-service 레포 `app/src/main/resources/db/migration/admin/` (LUT-676, v1.1.4 부터 — 그 전은 SQL 레포) | admin-service 기동 시 Flyway (dev 는 2026-10-30, prod 는 2026-11-03 v1.1.4 운영 설정부터 on). baseline `1.1.3.13`, 첫 파일 `V1_1_4_001` |
 | `saga_db` | — | **삭제됨**(2026-10-29, LUT-665) — 한 번도 쓰이지 않아 dev·prod 모두 백업 후 `DROP DATABASE`(ADR-003 갱신). 백업은 로컬 `~/lut-backup/saga_db_{dev,prod}_20261029_*.sql` |
 
 ## 2. 동작 구조 (코드)

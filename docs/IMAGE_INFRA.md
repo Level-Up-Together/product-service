@@ -26,7 +26,7 @@ ONNX Runtime 기반 NSFW 이미지 자동 검증 시스템 (`global.moderation`)
 
 | Provider          | 클래스                               | 설명                               |
 |-------------------|-----------------------------------|----------------------------------|
-| `none` (기본값)      | `NoOpImageModerationService`      | 비활성화 (test·local — dev 는 2026-11-02 부터 `onnx-nsfw`) |
+| `none` (기본값)      | `NoOpImageModerationService`      | 비활성화 (test·local — dev 는 2026-11-02, prod 는 2026-11-03 설정부터 `onnx-nsfw`) |
 | `onnx-nsfw`       | `OnnxNsfwModerationService`       | ONNX Runtime + Yahoo open_nsfw 모델 ($0) |
 | `aws-rekognition` | `AwsRekognitionModerationService` | AWS Rekognition (스켈레톤)           |
 
@@ -52,7 +52,7 @@ moderation:
 | `true` (기본, 현행 유지) | 그 파일은 통과 | error 로그 `이미지 검수 실패 → 통과(fail-open)` + 카운터 |
 | `false` | `ImageModerationException.unavailable()` → HTTP 503 `000011 error.moderation.unavailable` 로 차단 (LUT-714) | error 로그 `… → 차단(fail-closed)` + 카운터 |
 
-예전엔 세 경우 모두 `safe()` 를 돌려줘 검수가 조용히 무력화돼도 알 수 없었다. 운영 검수를 켤 때(LUT-651) fail-closed 로 바꿀지는 결정 사항 — 설정만 바꾸면 된다.
+예전엔 세 경우 모두 `safe()` 를 돌려줘 검수가 조용히 무력화돼도 알 수 없었다. 운영 검수(LUT-651)는 dev·prod 모두 `fail-open: true` 로 켰다. fail-closed 로 바꾸려면 설정만 바꾸면 된다.
 
 Micrometer 카운터(`ImageModerationMetrics`, `/showmethemoney/prometheus`):
 

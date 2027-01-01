@@ -33,7 +33,7 @@
 
 ```
  도메인 서비스 (DB 커밋)
-   └▶ ApplicationEvent ──AFTER_COMMIT + @Async──▶ NotificationEventListener (34개 핸들러)
+   └▶ ApplicationEvent ──AFTER_COMMIT + @Async──▶ NotificationEventListener (36개 핸들러)
                                                     └▶ NotificationService
                                                         ① 카테고리 토글 off → 끝 (저장 안 함)
                                                         ② 수신자 locale 로 제목·본문 현지화 → notification 행 저장
@@ -50,7 +50,7 @@
 
 | 단계 | 규칙 | 근거 |
 |---|---|---|
-| 수신 | `NotificationEventListener` 의 핸들러 34개는 모두 `@TransactionalEventListener(AFTER_COMMIT)` + `@Async` 다. 도메인 트랜잭션이 롤백되면 알림도 없다 | ADR-002 |
+| 수신 | `NotificationEventListener` 의 핸들러 36개는 모두 `@TransactionalEventListener(AFTER_COMMIT)` + `@Async` 다. 도메인 트랜잭션이 롤백되면 알림도 없다 | ADR-002 |
 | 카테고리 토글 | `NotificationPreference.isCategoryEnabled` 가 false 면 저장도 푸시도 하지 않는다 | `NotificationService.createNotificationInternal` |
 | 현지화 | 제목·본문은 **발송 시점**에 수신자 `preferredLocale` 로 만든다. 저장된 문장이 곧 푸시 문장이다 | `sendLocalizedNotification` |
 | 중복 방지 | `NotificationType.requiresDeduplication` 타입만 (user, type, referenceId) 존재를 먼저 보고, insert 는 `NotificationCreator`(REQUIRES_NEW)에서 한다. DB 제약 위반은 건너뛴다 | LUT-539 `ac5edc8b` |
