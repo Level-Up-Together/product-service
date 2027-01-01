@@ -159,7 +159,7 @@ class SeasonScheduledTaskManagerTest {
         @DisplayName("같은 시즌을 다시 schedule하면 이전 작업이 취소된다")
         void schedule_sameSeasonTwice_cancelsPrevious() {
             // given
-            LocalDateTime endAt = LocalDateTime.of(2027, 1, 1, 0, 0);
+            LocalDateTime endAt = LocalDateTime.of(2099, 1, 1, 0, 0);
             Season season = buildSeason(8L, endAt, true);
             when(taskScheduler.schedule(any(Runnable.class), any(Instant.class)))
                     .thenAnswer(inv -> scheduledFuture);
@@ -183,7 +183,7 @@ class SeasonScheduledTaskManagerTest {
         @DisplayName("등록된 작업을 취소한다")
         void cancel_existingTask() {
             // given
-            LocalDateTime endAt = LocalDateTime.of(2027, 1, 1, 0, 0);
+            LocalDateTime endAt = LocalDateTime.of(2099, 1, 1, 0, 0);
             Season season = buildSeason(8L, endAt, true);
             when(taskScheduler.schedule(any(Runnable.class), any(Instant.class)))
                     .thenAnswer(inv -> scheduledFuture);
